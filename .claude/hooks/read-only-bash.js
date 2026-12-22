@@ -4,6 +4,18 @@
 // 終了コード 2 で終わると、そのコマンドは実行されず、標準エラーの文が理由として伝わる。
 // このスクリプトは、コマンドを実行しない。文面を調べて、通すか止めるかを決めるだけである。
 
+// 捕まえていない例外や、処理されなかった Promise の失敗で、止める側に倒すための受け皿。
+// Claude Code は、終了コードが 2 のときだけコマンドを止める。
+// 想定外の例外で node が落ちると終了コードは 1 になり、コマンドが止まらずに通ってしまう。
+// そこで、どんな異常でも、理由を出して終了コード 2 で終わるようにする。
+function failClosed(error) {
+  const message = error && error.message ? error.message : String(error);
+  console.error('hook の中で想定外の異常が起きたため、止めました: ' + message);
+  process.exit(2);
+}
+process.on('uncaughtException', failClosed);
+process.on('unhandledRejection', failClosed);
+
 // 止める理由を標準エラーに書いて、終了コード 2 で終わる。
 function block(reason) {
   console.error('止めました: ' + reason);

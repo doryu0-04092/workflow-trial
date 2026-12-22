@@ -17,6 +17,18 @@
 const path = require('path');
 const { spawnSync } = require('child_process');
 
+// 捕まえていない例外や、処理されなかった Promise の失敗で、止める側に倒すための受け皿。
+// Claude Code は、終了コードが 2 のときだけ操作を止める。
+// 想定外の例外で node が落ちると終了コードは 1 になり、操作が止まらずに通ってしまう。
+// そこで、どんな異常でも、理由を出して終了コード 2 で終わるようにする。
+function failClosed(error) {
+  const message = error && error.message ? error.message : String(error);
+  console.error('hook の中で想定外の異常が起きたため、止めました: ' + message);
+  process.exit(2);
+}
+process.on('uncaughtException', failClosed);
+process.on('unhandledRejection', failClosed);
+
 // リポジトリの一番上。このスクリプトの場所（.claude/hooks/）から2つ上。
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
