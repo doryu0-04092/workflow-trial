@@ -82,24 +82,24 @@ function isReadOnly(command) {
   // ほかのコマンドのつなぎや置き換えがありうるので、通さない。
   if (!/^[A-Za-z0-9 \-=,./_:]+$/.test(command)) return false;
 
-  const tokens = command.trim().split(/ +/);
-  if (!/^gcloud(\.cmd|\.ps1)?$/i.test(tokens[0])) return false; // bq、gsutil、パス付き、前に付けた環境変数
+  const words = command.trim().split(/ +/);
+  if (!/^gcloud(\.cmd|\.ps1)?$/i.test(words[0])) return false; // bq、gsutil、パス付き、前に付けた環境変数
 
   // オプションと、それ以外の語（グループ、動詞、ものの名前）に分ける。
   const positionals = [];
   const flags = new Set();
-  for (let i = 1; i < tokens.length; i++) {
-    const token = tokens[i];
-    if (!token.startsWith('-')) {
-      positionals.push(token);
+  for (let i = 1; i < words.length; i++) {
+    const word = words[i];
+    if (!word.startsWith('-')) {
+      positionals.push(word);
       continue;
     }
-    const eq = token.indexOf('=');
-    const name = eq < 0 ? token : token.slice(0, eq);
+    const eq = word.indexOf('=');
+    const name = eq < 0 ? word : word.slice(0, eq);
     flags.add(name);
     if (BOOL_FLAGS.has(name) && eq < 0) continue;
     if (!VALUE_FLAGS.has(name)) return false;
-    let value = eq < 0 ? tokens[++i] : token.slice(eq + 1);
+    let value = eq < 0 ? words[++i] : word.slice(eq + 1);
     if (value === undefined || value === '' || (eq < 0 && value.startsWith('-'))) return false;
     if (name === '--verbosity' && !SAFE_VERBOSITY.has(value)) return false;
   }
