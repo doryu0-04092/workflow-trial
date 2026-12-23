@@ -208,7 +208,7 @@
 - HSTS（以後は暗号化した通信だけを使わせる指定）を使う。
 - Cloud Run は、手前の仕組みで暗号化を外してアプリに渡す（[コンテナの決まり](https://docs.cloud.google.com/run/docs/container-contract) "TLS is terminated by Cloud Run for HTTPS and gRPC, and then requests are proxied as HTTP/1 or gRPC to the container without TLS."）。Spring Security は、"the HSTS header is injected only into HTTPS responses."（[守りのヘッダー](https://docs.spring.io/spring-security/reference/features/exploits/headers.html)）。
 - そのため、手前の仕組みが付けるヘッダーで、暗号化した通信だったかを判断させる設定を、明示する。Spring Boot の設定は `server.request.header.forwarded.strategy`（値は `web-server`、`framework`、`none`）で、`web-server` を指定する。[Spring Boot の手引き](https://docs.spring.io/spring-boot/how-to/webserver.html)の「Running Behind a Front-end Proxy Server」には、"If your application runs in a supported Cloud Platform, the `server.request.header.forwarded.strategy` property defaults to `web-server`. In all other instances, it defaults to `none`." とある。どの基盤が当たるかは書かれていないので、明示する。設定の名前は、使う版を固定するときに確かめる（確かめた説明は 4.2.0 のもの）。
-- Cloud Run がそのヘッダー（`X-Forwarded-Proto`）を付けることは、読んだ Cloud Run の資料には書かれていない。HSTS と Secure が実際に付いているかは、公開のあとに、応答のヘッダーで確かめる。
+- Cloud Run がそのヘッダー（`X-Forwarded-Proto`）を付けることは、読んだ Cloud Run の資料には書かれていない。HSTS と Secure が実際に付いているかは、Cloud Run に載せたあと、公開の前に、応答のヘッダーで確かめる（[テスト計画書](../05-test-plan/test-plan.md)の「公開の前の確認」）。
 - Spring Security が既定で付ける守りのヘッダー（Cache-Control、Pragma、Expires、X-Content-Type-Options: nosniff、Strict-Transport-Security、X-Frame-Options: DENY、X-XSS-Protection: 0）は、外さない。
 
 ### 読み込んでよいものの指定（Content-Security-Policy）
