@@ -9,6 +9,7 @@ hooks:
       hooks:
         - type: command
           command: 'node "${CLAUDE_PROJECT_DIR}/.claude/hooks/block-publish.js"'
+          onFailure: block
 ---
 
 # 役割

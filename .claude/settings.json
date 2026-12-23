@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(~/AppData/Roaming/gcloud)",
+      "Read(~/AppData/Roaming/gcloud/**)",
+      "Read(~/.config/gcloud)",
+      "Read(~/.config/gcloud/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/gcloud-guard.js\"",
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/gcloud-guard.js\"",
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}
