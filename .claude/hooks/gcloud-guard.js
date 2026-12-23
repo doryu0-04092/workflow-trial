@@ -107,8 +107,9 @@ function isReadOnly(command) {
   // gcloud --version のような、グループも動詞もない形。
   if (positionals.length === 0) return flags.has('--version') || flags.has('-v') || flags.has('--help');
 
-  // 版の区分（alpha、beta）は読み飛ばして、一覧に当てる。
-  if (positionals[0] === 'alpha' || positionals[0] === 'beta') positionals.shift();
+  // 版の区分（alpha、beta）が付いたら、見るだけの操作でも確認の画面にする。未導入の部品は、使うと
+  // 手元への導入を求めることがあり、その動きを公式で確かめていないので、判断できないものとして扱う。
+  if (positionals[0] === 'alpha' || positionals[0] === 'beta') return false;
   return READ_ONLY_COMMANDS.some((path) => path.every((part, i) => positionals[i] === part));
 }
 
