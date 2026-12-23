@@ -16,6 +16,9 @@ function failClosed(error) {
 process.on('uncaughtException', failClosed);
 process.on('unhandledRejection', failClosed);
 
+// gcloud がログインの情報を保存するフォルダの見分け方。読み込みに失敗しても止まるように、受け皿のあとで読み込む。
+const { mentionsCredentialFolder } = require('./gcloud-detect.js');
+
 // 止める理由を標準エラーに書いて、終了コード 2 で終わる。
 function block(reason) {
   console.error('止めました: ' + reason);
@@ -238,6 +241,12 @@ process.stdin.on('end', () => {
     command = JSON.parse(input).tool_input.command || '';
   } catch (e) {
     block('hook の入力を読めませんでした');
+  }
+
+  // gcloud がログインの情報を保存するフォルダは、読むだけのコマンドでも読ませない。
+  // 文面そのものを調べる（\ を使った Windows のパスは、下の語の分け方では \ が消えるため）。
+  if (mentionsCredentialFolder(command)) {
+    block('gcloud がログインの情報を保存するフォルダは読めません');
   }
 
   // 改行（\n と \r）は、次の行を別のコマンドとして実行させられるので、引用符の中も含めて許さない。

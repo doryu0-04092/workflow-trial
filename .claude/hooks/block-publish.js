@@ -1,8 +1,9 @@
-// 実行役（executor）の道具の呼び出しのうち、次の3種類を止める hook のスクリプト。
+// 実行役（executor）の道具の呼び出しのうち、次の4種類を止める hook のスクリプト。
 //   1. 外に出す操作（git push、gh）
 //   2. 作業やコミットを消す git の操作（git clean、git reset --hard など）
 //   3. 守りの仕組みのファイルと、Git が無視するファイル（公開しないファイル）の書き込みや参照
 //      （外に出す前の検査や権限の設定を、作業の途中で弱めないため）
+//   4. Google Cloud の道具（gcloud、bq、gsutil）の呼び出しと、そのログインの情報のフォルダの参照
 // この hook は、工程として必ず通す最低限の守りと、うっかりの事故を防ぐためのものである。
 // わざと書き方を変えてすり抜ける形（変数でパスを組む、リンクや短い名前を使うなど）までは防がない。
 // Claude Code は、Bash・Edit・Write を実行する前に、このスクリプトを呼ぶ（PreToolUse）。
@@ -28,6 +29,9 @@ function failClosed(error) {
 }
 process.on('uncaughtException', failClosed);
 process.on('unhandledRejection', failClosed);
+
+// Google Cloud の道具の見分け方。読み込みに失敗しても止まるように、上の受け皿のあとで読み込む。
+const { findCloudCall, mentionsCredentialFolder } = require('./gcloud-detect.js');
 
 // リポジトリの一番上。このスクリプトの場所（.claude/hooks/）から2つ上。
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -297,6 +301,10 @@ process.stdin.on('end', () => {
     }
     checkDestructiveGit(command);
     checkProtectedInCommand(command);
+    // 4. Google Cloud の道具（見るだけの操作も含む）と、ログインの情報のフォルダ。
+    //    道具は呼び出しだけを止める（ブランチ名やコミットの文面に名前があるだけでは止めない）。
+    if (mentionsCredentialFolder(command)) block('gcloud がログインの情報を保存するフォルダは、実行役では読みません');
+    if (findCloudCall(command)) block('Google Cloud の道具（gcloud、bq、gsutil）は、実行役では使いません');
     process.exit(0);
   }
 
