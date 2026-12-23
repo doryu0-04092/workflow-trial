@@ -10,7 +10,7 @@ flowchart TB
     Browser["利用する人のブラウザー"]
 
     subgraph GCP["Google Cloud（地域は東京）"]
-        Service["Cloud Run のサービス（画面と API）<br>だれでも呼べる<br>アプリ用のアカウントで動く"]
+        Service["Cloud Run のサービス（画面と API）<br>だれでも呼べる、台の数の上限は1台<br>アプリ用のアカウントで動く"]
         Scheduler["Cloud Scheduler（10分ごと）<br>Scheduler 用のアカウントで起こす"]
         Job["Cloud Run のジョブ（知らせ直しと片付け）<br>ジョブ用のアカウントで動く"]
         SQL[("Cloud SQL<br>PostgreSQL 18（Enterprise）<br>許可するネットワークは登録しない")]
@@ -49,6 +49,10 @@ flowchart TB
 Cloud Run のサービスとジョブ、Cloud Scheduler、Cloud SQL は、東京に置く。根拠は、利用する人が日本にいることだけである。
 
 PostgreSQL 18 は、Cloud SQL の既定の版である（[Cloud SQL の版の一覧](https://docs.cloud.google.com/sql/docs/db-versions)で、PostgreSQL 18 に "(default)" が付いている）。
+
+## サービスの台の数の上限
+
+Cloud Run のサービスの台の数の上限は、1台にする（根拠なし。試運転の値）。ログインを大量に送られたときに、パスワードの照合で使うメモリーが、台の数だけ増えないようにするためである。[台の数の上限の説明](https://docs.cloud.google.com/run/docs/configuring/max-instances)には、"this maximum setting can be exceeded for a brief period due to circumstances such as traffic spikes." とあり、急な混雑などで、短い間は上限を超えることがある。
 
 ## データベースへのつなぎ方
 

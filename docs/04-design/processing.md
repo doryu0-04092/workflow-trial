@@ -79,6 +79,13 @@
 3. ログインの名前があるときは、照合のあとで、利用する人の行を他の処理が変えられないように押さえて読み、ログインできない期限と失敗の回数を確かめて書き換える（下の「失敗の回数とログインできない期限」）。
 4. 失敗は、理由にかかわらず、同じ E-8 の応答を返す。
 
+### 照合の方式と、同時に行う数
+
+- 照合には、Argon2id の照合の部品（`Argon2PasswordEncoder`）だけを使う。保存した値の先頭の印で方式を見分けて照合する仕組み（`DelegatingPasswordEncoder`）は使わない。`{noop}` の印が付いた値を、そのままの文字として照合してしまうためである。
+- パスワードの照合を同時に行うのは、アプリの中で4件までにする。5件目からは、前の照合が終わるのを待つ。偽のハッシュとの照合も、同じ数に含める。
+- Argon2id のメモリー（19 MiB）は、計算の間だけ使う。ただし、照合が同時に重なると、その分が足し算になる。4件までなら、約76 MiB である。
+- ログインを大量に送られたときのメモリーを抑えるため、あわせて Cloud Run のサービスの台の数の上限を1台にする（[システム構成図](architecture.md)）。
+
 - しばらくログインできない状態でも、パスワードの照合を行ってから、同じ失敗の応答を返す。期限の確かめを照合の前に置いて、応答を早めない。部品の「使えないアカウント」の仕組みは、照合との前後が公式の資料に書かれていないので使わず、照合のあとに自分で確かめる。
 - 実装のときに、しばらくログインできない状態、ログインの名前がない、パスワードが違う、の3つで、応答が同じで、かかる時間に目立つ差がないかを確かめる（名前がないときは、行の書き換えがない分の差が残りうる）。
 
@@ -104,6 +111,14 @@
 - ログアウトしたら、ログインの状態を消す。
 - 30分操作しなければ、ログインの状態を消す。ログインの前の状態も同じである。
 - 期限が切れた状態を読み出したときに使わないことは、実装のときに確かめる。
+- ログインしてからの最長の時間は置かない。消すのは、ログアウトしたときと、30分操作しないときである。
+
+### ログインの状態の保存の形
+
+- 試運転では、部品（Spring Session JDBC）の初めの形のまま保存する。ログインの状態の中身を、Java の直列化（Java のものをバイトの並びに変える仕組み）で変えて、BYTEA の列に入れる。部品の説明（[JDBC の設定](https://docs.spring.io/spring-session/reference/configuration/jdbc.html)）には、"By default, Spring Session JDBC saves the session attributes values as an array of bytes"、"such array is result from the JDK Serialization of the attribute value." とある。
+- 危険は、データベースの値を書き換えられると、読み戻すとき（直列化を元に戻すとき）に悪用されうることである。[OWASP の Deserialization Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html)には、"Filtering does not make arbitrary untrusted deserialization safe." とあり、"switching to a pure data format like JSON or XML, you lessen the chance" とある。Jackson（JSON を扱う部品）については "can be used safely as long as polymorphism is not used" とある。
+- 試運転で受け入れる理由は、データベースに外からつなげるネットワークを登録せず、つなぐ役割を付けるのはアプリのサービスとジョブのアカウントだけであることである（Google Cloud のプロジェクトを管理する人の権限は、この決まりの外である）。保存するときの暗号化は、Cloud SQL が初めから行う（[Cloud SQL の暗号化の鍵の説明](https://docs.cloud.google.com/sql/docs/postgres/cmek) "By default, Cloud SQL for PostgreSQL encrypts customer content at rest."）。ただし、これはディスクの守りで、値の書き換えは防がない。
+- 本番では、JSON にする。部品の説明の「Saving Session Attributes as JSON」の節は、列を JSONB にするやり方を示している。Spring Security の Jackson の対応（[Jackson の説明](https://docs.spring.io/spring-security/reference/features/integrations/jackson.html)）は、型の名前を確かめる仕組み（`PolymorphicTypeValidator`）を使う。同じ説明に "Jackson 2 support is still available but deprecated for removal" とある。部品の JSON の例は Jackson 2 で書かれていて、Jackson 3 でのやり方は読んだページに書かれていないので、本番で JSON にするときに確かめる。
 
 ### 期限が切れたログインの状態の片付け
 
@@ -159,7 +174,7 @@
 
 - 利用する人の一覧（ログインの名前、表示の名前、役割、メールアドレス、パスワードのハッシュ）は、Secret Manager に置く。
 - アプリのサービスが起動するときに、一覧をデータベースに入れる。同じログインの名前がすでにあれば、入れない（書き換えもしない）。2つの台が同時に起動しても、重ならない。ジョブは、この登録をしない。
-- 一覧が読めないか、形が崩れているときは、起動を止める。形の確かめは、項目が欠けていない、ログインの名前が一覧の中で重ならない、役割が1つ以上ある、ハッシュが決めた方式の形である、などである。
+- 一覧が読めないか、形が崩れているときは、起動を止める。形の確かめは、項目が欠けていない、ログインの名前が一覧の中で重ならない、役割が1つ以上ある、ハッシュが決めた方式（Argon2id）の形で、設定の値が決めた値（m=19456、t=2、p=1）である、などである。
 - 起動を止めるときの記録には、一覧の中身を書かない（何番目のどの項目かだけを書く）。部品が出すエラーの文に中身の一部が含まれることがあるので、そのまま書かない。
 - ログインの名前と表示の名前は、別の列にする。画面と知らせに出すのは、表示の名前だけにする。
 
@@ -178,6 +193,9 @@
 | ログインの失敗 | 続けて5回で、15分ログインできない。成功したら回数を0に戻す。ログインできない間の失敗は回数に数えない（期限を延ばさない） | 根拠なし（試運転の値） |
 | しばらく操作しないとき | 30分でログインの状態を消す | [OWASP の Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) の「低リスクのアプリで15〜30分」とする要約による。元の文では確かめていない |
 | 知らせ直し | 10分ごと、6回まで（最初の1回と合わせて合計7回） | 根拠なし（試運転の値） |
+| パスワードの照合を同時に行う数 | アプリの中で4件まで。超えた分は待つ | 根拠なし（試運転の値） |
+| Cloud Run のサービスの台の数の上限 | 1台 | 根拠なし（試運転の値） |
+| ログインしてからの最長の時間 | 置かない（30分操作しないときだけ消す） | 根拠なし（試運転の決定） |
 | 金額の上限 | 1,000,000円 | 根拠なし（試運転の値） |
 | 内容の長さの上限 | 200文字 | 根拠なし（試運転の値） |
 | アプリが一緒に送る数の上限 | 5件（ジョブは数の上限なしで、すべて送る）。残りは捨てない | 根拠なし（試運転の値） |
@@ -192,6 +210,12 @@
 - そのため、手前の仕組みが付けるヘッダーで、暗号化した通信だったかを判断させる設定を、明示する。Spring Boot の設定は `server.request.header.forwarded.strategy`（値は `web-server`、`framework`、`none`）で、`web-server` を指定する。[Spring Boot の手引き](https://docs.spring.io/spring-boot/how-to/webserver.html)の「Running Behind a Front-end Proxy Server」には、"If your application runs in a supported Cloud Platform, the `server.request.header.forwarded.strategy` property defaults to `web-server`. In all other instances, it defaults to `none`." とある。どの基盤が当たるかは書かれていないので、明示する。設定の名前は、使う版を固定するときに確かめる（確かめた説明は 4.2.0 のもの）。
 - Cloud Run がそのヘッダー（`X-Forwarded-Proto`）を付けることは、読んだ Cloud Run の資料には書かれていない。HSTS と Secure が実際に付いているかは、公開のあとに、応答のヘッダーで確かめる。
 - Spring Security が既定で付ける守りのヘッダー（Cache-Control、Pragma、Expires、X-Content-Type-Options: nosniff、Strict-Transport-Security、X-Frame-Options: DENY、X-XSS-Protection: 0）は、外さない。
+
+### 読み込んでよいものの指定（Content-Security-Policy）
+
+- Content-Security-Policy（画面が読み込んでよいスクリプトなどを、ブラウザーに指定するヘッダー）を足し、自分のサイトのものに絞る。
+- Spring Security が既定で付けるヘッダーの一覧（[守りのヘッダー](https://docs.spring.io/spring-security/reference/servlet/exploits/headers.html)）には入っていないので、指定して足す。
+- 指定の細かい値は、実装のときに決める。
 
 ### 偽の送信と、ほかのサイトからの読み取り
 
@@ -213,7 +237,7 @@
 | 分け方 | 記録する操作 |
 |---|---|
 | 正しく受け付けた操作 | ログインの成功、ログアウト、申請、承認、却下、知らせを送った結果（送れた、送れない） |
-| 失敗や拒んだ操作 | ログインの失敗、しばらくログインできなくしたこと、偽の送信とみなして拒んだ操作、権限がなく拒んだ操作（E-3、E-4、E-6、挙げていない URL） |
+| 失敗や拒んだ操作 | ログインの失敗、しばらくログインできなくしたこと、偽の送信とみなして拒んだ操作、ログインしていない人の拒んだ操作（E-2）、権限がなく拒んだ操作（E-3、E-4、E-6、挙げていない URL） |
 
 - 残す項目は、日時、だれが、何をしたか、どの申請か（申請に関わるとき）である。
 - 「だれが」は、利用する人の番号で書く。ログインの失敗で、そのログインの名前の人がいるときも番号で書き、いないときは何も書かない。打ち込まれたログインの名前は書かない（パスワードを名前の欄に打ち間違えると、パスワードが記録に残るため）。
@@ -230,3 +254,7 @@
 - ログインの前の状態を、大量に作られることがある。今回は受け入れる。理由は、中身が合言葉だけで、操作しなければ消えるためである。
 - 知らせが2通届くことがある（[決定の記録 0003](../adr/0003-notification-retry.md)）。
 - ほかの人がわざと失敗を重ねて、ログインできなくする嫌がらせ（上の「失敗の回数とログインできない期限」）。
+- パスワードの差し替えと、利用する人を止める手段は、試運転では扱わない。起動のときの登録は、すでにいる人を書き換えない。そのため、パスワードが漏れたときや、人を外すときは、データベースを直接直すしかない。
+- ログインしてからの最長の時間は置かない。操作を続けている間は、ログインの状態が続く。
+- 送れない知らせや、ログインの失敗の急な増え方に気づくための警告の仕組みは置かない。気づくには、記録を見る。
+- ログインの状態を、Java の直列化の形で保存する（上の「ログインの状態の保存の形」）。本番では JSON にする。
