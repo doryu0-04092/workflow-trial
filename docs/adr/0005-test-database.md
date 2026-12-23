@@ -44,6 +44,7 @@ Testcontainers は、テストのプログラムからデータベースを立�
 
 案2にする。
 
+- H2 は、テストのときだけ使い、本番のアプリには入れない（Maven の依存の範囲を `test` にする）。
 - 単体のテストで、データベースが要るものは、H2 をメモリの上で使う（`jdbc:h2:mem:`）。PostgreSQL に似せる設定は、`MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH` とする。
 - E2E テストは、本物の PostgreSQL 18 を使う。CI では、GitHub のサービスのコンテナで立てる。手元で動かしたいときだけ、Docker Desktop で PostgreSQL を立てる。
 - CI のサービスのコンテナに渡すパスワードは、その場限りの試験の値とし、本物の秘密と同じ値にしない。
