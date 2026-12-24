@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  役割: 経費の申請と承認のアプリの組み立て方(使う部品と版、テストの動かし方)を決める。
+  版は、親(spring-boot-starter-parent)の版を固定することで、そこが決める部品の版もまとめて固定する。
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>4.2.1</version>
+    <!-- 手元のフォルダでなく、配布元から親を取る -->
+    <relativePath/>
+  </parent>
+
+  <groupId>com.example</groupId>
+  <artifactId>expense</artifactId>
+  <version>0.0.1-SNAPSHOT</version>
+
+  <properties>
+    <java.version>21</java.version>
+    <!-- 親が版を決めない部品の版 -->
+    <archunit.version>1.5.1</archunit.version>
+    <jacoco.version>0.8.16</jacoco.version>
+  </properties>
+
+  <dependencies>
+    <!-- Web(HTTP の要求を受ける) -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-webmvc</artifactId>
+    </dependency>
+    <!-- DB につなぐ部品(JDBC) -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-jdbc</artifactId>
+    </dependency>
+    <!-- PostgreSQL につなぐためのドライバー(実行するときだけ使う) -->
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+
+    <!-- テストの部品(JUnit、Mockito など) -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- 単体と結合のテストで使う、メモリの上で動く DB(ADR 0005) -->
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- 層の決まりを確かめる部品(親が使う JUnit 6 に合わせて junit6 の方) -->
+    <dependency>
+      <groupId>com.tngtech.archunit</groupId>
+      <artifactId>archunit-junit6</artifactId>
+      <version>${archunit.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+
+      <!--
+        テストの分け方: 単体のテスト(名前が Test で終わる)と結合のテスト(名前が IntegrationTest で終わる)は test の段で surefire が動かす。
+        E2E テスト(名前が IT で終わる)は、integration-test の段で failsafe が動かす。
+        failsafe の実行の指定は、親が持っている。
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+      </plugin>
+      <!-- 単体と結合のテストを動かす。下の JaCoCo が用意する「記録を取る指定」を、この2つのテストにだけ渡す -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <!-- @{名前} は、前の手順が入れた値を、テストを動かす時点で読む書き方 -->
+          <argLine>@{unitRecordArgLine}</argLine>
+        </configuration>
+      </plugin>
+
+      <!--
+        テストが一度も通らない分岐(if と switch の分かれ道)が1つでもあれば、失敗にする(テスト計画書の K-3)。
+        数えるのは、単体のテストと、部品をつないで確かめるテスト(名前が IntegrationTest で終わる)の記録だけ。
+        部品をつないで確かめるテストも surefire が動かすので、設定を足さなくても同じ記録に入る。
+        E2E テストの記録は取らない。
+        数える対象から外すものは、今はない。
+      -->
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <version>${jacoco.version}</version>
+        <executions>
+          <!-- 単体と結合のテストの記録を取る指定を用意する(記録は jacoco.exec にできる) -->
+          <execution>
+            <id>record-unit</id>
+            <goals>
+              <goal>prepare-agent</goal>
+            </goals>
+            <configuration>
+              <!-- 指定を入れる名前。上の surefire だけが読むので、E2E テストの記録は取られない -->
+              <propertyName>unitRecordArgLine</propertyName>
+            </configuration>
+          </execution>
+          <!-- どこを通らなかったかを読める形で出す(site/jacoco/) -->
+          <execution>
+            <id>report-unit</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>report</goal>
+            </goals>
+          </execution>
+          <!-- 通らない分岐の数が 0 を超えたら失敗にする -->
+          <execution>
+            <id>check-branches</id>
+            <goals>
+              <goal>check</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <rule>
+                  <element>BUNDLE</element>
+                  <limits>
+                    <limit>
+                      <counter>BRANCH</counter>
+                      <value>MISSEDCOUNT</value>
+                      <maximum>0</maximum>
+                    </limit>
+                  </limits>
+                </rule>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>
