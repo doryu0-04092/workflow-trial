@@ -1,7 +1,7 @@
 /*
  * 役割: E2E テスト(テスト計画書の T-3)の土台。アプリが起動して、本物の PostgreSQL 18 につながることを確かめる。
  * 存在理由: 名前が IT で終わるテストは、単体のテストと分けて、verify の段で動く(maven-failsafe-plugin)。
- * つなぐ先は、環境変数 SPRING_DATASOURCE_URL などで渡す。このファイルや設定には書かない。
+ * つなぐ先は、環境変数(E2E_DB_URL など)で渡す。値は、このファイルや設定には書かない。
  */
 package com.example.expense;
 
@@ -14,10 +14,13 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
 
 /** アプリを起動して、つないだ DB の種類と版を確かめる。 */
 // webEnvironment = RANDOM_PORT は、空いている番号の口で、サーバーを本当に起こす指定
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+// application-e2e.properties(つなぐ先を環境変数から読む指定)を使う
+@ActiveProfiles("e2e")
 class DatabaseConnectionIT {
 
     /** アプリが使う DB への接続の入口。 */
@@ -26,7 +29,7 @@ class DatabaseConnectionIT {
 
     /**
      * つないだ先が PostgreSQL の 18 版であることを確かめる。
-     * 接続先を渡し忘れると、メモリの上の H2 につながるので、種類の確かめで失敗になる。
+     * 接続先の環境変数を渡し忘れると、起動に失敗して、テストは失敗になる。
      */
     @Test
     void connectsToPostgresql18() throws SQLException {

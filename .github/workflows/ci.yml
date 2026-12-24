@@ -1,0 +1,61 @@
+# 役割: CI(GitHub の上で、自動で組み立てとテストを動かす仕組み)。
+# 存在理由: 単体のテスト、層の決まり、E2E テスト、通らない分岐の確かめを、
+# main に入れる前(プルリクエスト)と、入れたあと(main への取り込み)に必ず通すため。
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+# このワークフローに渡す権限は、中身を読むことだけにする
+permissions:
+  contents: read
+
+jobs:
+  # このジョブの名前が、マージの条件(必須のチェック)に指定する名前になる
+  build-and-test:
+    runs-on: ubuntu-24.04
+
+    # サービスのコンテナ: ジョブの間だけ立てるデータベース(E2E テストがつなぐ先)
+    services:
+      postgres:
+        image: postgres:18.7
+        env:
+          POSTGRES_DB: expense
+          POSTGRES_USER: expense
+          # このジョブの中だけで使う試験の値。本物の秘密ではなく、本物の秘密と同じ値にしない
+          POSTGRES_PASSWORD: ci-throwaway
+        ports:
+          - 5432:5432
+        # データベースが受け付けられるようになるまで、次の手順に進ませない
+        options: >-
+          --health-cmd "pg_isready -U expense -d expense"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      # 外の部品は、タグでなくコミットの SHA で固定する(中身がすり替わらないように)
+      - name: ソースを取り出す
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # このあと git の操作はしないので、認証の情報を作業フォルダに残さない
+          persist-credentials: false
+
+      - name: Java を用意する
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21.0.13'
+
+      # verify は、組み立て、単体のテスト、E2E テスト、通らない分岐の確かめの順にすべて動かす
+      - name: 組み立てとテスト
+        run: ./mvnw -B -ntp verify
+        env:
+          # E2E テストがつなぐ先(上のサービスのコンテナ)。application-e2e.properties が読む。
+          # SPRING_ で始まる名前にすると、単体のテストの H2 の指定より優先されるので、使わない
+          E2E_DB_URL: jdbc:postgresql://localhost:5432/expense
+          E2E_DB_USERNAME: expense
+          E2E_DB_PASSWORD: ci-throwaway
