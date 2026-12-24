@@ -4,6 +4,7 @@
  */
 package com.example.expense;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 
@@ -22,9 +23,9 @@ class LayerDependencyTest {
     static final ArchRule LAYERS_ARE_CALLED_IN_ONE_DIRECTION = layeredArchitecture()
             // 層のクラスどうしの依存だけを調べる(起動のクラスや設定は、層に数えない)
             .consideringOnlyDependenciesInLayers()
-            // 層のクラスがまだないので、今は空の層を許す。
-            // コントローラー・サービス・リポジトリの3つの層がそろう最初の機能の Issue で、次の1行を外す。
-            // 外さないと、下のパッケージ名が実際の置き場所と違っていても、何も調べないまま通る
+            // 実装がない層は調べない(テストを行わない)のが、正式な形(テスト計画書の K-4)。
+            // 置き場所の名前を間違えて、層ができたのに調べないまま通ることは、
+            // 下の CLASSES_ARE_IN_DECIDED_PACKAGES で防ぐ
             .withOptionalLayers(true)
             .layer("Controller").definedBy("com.example.expense.controller..")
             .layer("Service").definedBy("com.example.expense.service..")
@@ -32,6 +33,21 @@ class LayerDependencyTest {
             .whereLayer("Controller").mayNotBeAccessedByAnyLayer()
             .whereLayer("Service").mayOnlyBeAccessedByLayers("Controller")
             .whereLayer("Repository").mayOnlyBeAccessedByLayers("Service");
+
+    /**
+     * 本番のクラスは、3つの層と設定の置き場所にだけ置く(例外は起動のクラス)。
+     * ほかの場所に置くと上の層の決まりが調べないので、置いた時点で失敗にする。
+     * 新しい置き場所が要るクラスを作るときは、この決まりに足すか、層に入れる。
+     */
+    // 「すべてのクラスは、どれかに当てはまる」の形にして、調べる対象が空にならないようにしている
+    @ArchTest
+    static final ArchRule CLASSES_ARE_IN_DECIDED_PACKAGES = classes()
+            .should().resideInAnyPackage(
+                    "com.example.expense.controller..",
+                    "com.example.expense.service..",
+                    "com.example.expense.repository..",
+                    "com.example.expense.config..")
+            .orShould().be(ExpenseApplication.class);
 
     /**
      * 層に数えないクラス(ジョブの入口、起動のときの登録など)からも、リポジトリを直接呼ばせない。
