@@ -48,7 +48,8 @@ jobs:
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '21.0.13'
+          # ビルドの番号(+9)まで書いて、取れる Java を1つに決める
+          java-version: '21.0.13+9'
 
       # verify は、組み立て、単体のテスト、E2E テスト、通らない分岐の確かめの順にすべて動かす
       - name: 組み立てとテスト
@@ -59,3 +60,14 @@ jobs:
           E2E_DB_URL: jdbc:postgresql://localhost:5432/expense
           E2E_DB_USERNAME: expense
           E2E_DB_PASSWORD: ci-throwaway
+
+      # JaCoCo の確かめは、記録がないと飛ばされて成功になる。
+      # そのまま通さないように、単体と E2E の両方の記録があることを確かめる(中身が空でも失敗)
+      - name: 分岐の記録があることを確かめる
+        run: |
+          for record in target/jacoco.exec target/jacoco-it.exec; do
+            if [ ! -s "$record" ]; then
+              echo "::error::テストの記録がありません: $record"
+              exit 1
+            fi
+          done
