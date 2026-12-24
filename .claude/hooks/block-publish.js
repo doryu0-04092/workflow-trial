@@ -198,9 +198,10 @@ const PROTECTED_NAME_TEXT = /\.claude[\\/]+(settings\.json|hooks|agents)/i;
 // またはその中のファイルか。(^|\/) は「先頭か / のあと」、(\/|$) は「/ が続くか、終わり」。
 const GUARD_FOLDER_PATH = /(^|\/)\.claude\/(hooks|agents)(\/|$)/;
 
-// 区切りをそろえたパスが、上のフォルダ .claude そのものか、その直下をまとめて指す形（.claude/* など）か。
+// 区切りをそろえたパスが、上のフォルダ .claude そのものか、その直下をまとめて指す形（.claude/* や .claude/{hooks,agents} など）か。
 // 上のフォルダを消す・移す・上書きすると、中の守りのファイルもまとめて変わるため。
-const GUARD_PARENT_PATH = /(^|\/)\.claude(\/[^/]*[*?[][^/]*)?$/;
+// まとめて指す語の後ろに、さらにパスが続く形（.claude/{hooks,agents}/x.js など）も当てる。
+const GUARD_PARENT_PATH = /(^|\/)\.claude(\/[^/]*[*?[{][^/]*(\/.*)?)?$/;
 
 // パスの文字列を、区切りを / にそろえ、小文字にし、. や .. を整える。
 // Windows は末尾の . や空白を無視するので、それも落とす。
