@@ -22,7 +22,9 @@ class LayerDependencyTest {
     static final ArchRule LAYERS_ARE_CALLED_IN_ONE_DIRECTION = layeredArchitecture()
             // 層のクラスどうしの依存だけを調べる(起動のクラスや設定は、層に数えない)
             .consideringOnlyDependenciesInLayers()
-            // 【仮】層のクラスがまだないので、空の層を許す。扱いは相談役の判断を待つ
+            // 層のクラスがまだないので、今は空の層を許す。
+            // コントローラー・サービス・リポジトリの3つの層がそろう最初の機能の Issue で、次の1行を外す。
+            // 外さないと、下のパッケージ名が実際の置き場所と違っていても、何も調べないまま通る
             .withOptionalLayers(true)
             .layer("Controller").definedBy("com.example.expense.controller..")
             .layer("Service").definedBy("com.example.expense.service..")
