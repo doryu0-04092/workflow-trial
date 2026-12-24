@@ -1,8 +1,10 @@
 // 実行役（executor）の道具の呼び出しのうち、次の4種類を止める hook のスクリプト。
 //   1. 外に出す操作（git push、gh）
 //   2. 作業やコミットを消す git の操作（git clean、git reset --hard など）
-//   3. 守りの仕組みのファイルと、Git が無視するファイル（公開しないファイル）の書き込みや参照
-//      （外に出す前の検査や権限の設定を、作業の途中で弱めないため）
+//   3. 守りの仕組みのファイル（権限の設定、hook のスクリプト、各役の定義）と、その上のフォルダ、
+//      Git が無視するファイル（公開しないファイル）の書き込みや参照
+//      （外に出す前の検査や権限の設定、実行役自身を止める仕組みを、作業の途中で弱めないため。
+//       hook のスクリプトと各役の定義は、相談役が直す）
 //   4. Google Cloud の道具（gcloud、bq、gsutil）の呼び出しと、そのログインの情報のフォルダの参照
 // この hook は、工程として必ず通す最低限の守りと、うっかりの事故を防ぐためのものである。
 // わざと書き方を変えてすり抜ける形（変数でパスを組む、リンクや短い名前を使うなど）までは防がない。
@@ -187,9 +189,18 @@ function checkDestructiveGit(command) {
 // ---------------------------------------------------------------
 const PROTECTED_REASON = '守りの仕組みのファイルと、公開しないファイルは、実行役では変えません';
 
-// Git が無視しないが、守る対象のファイルの名前（権限の設定）。区切りは \ でも / でもよい。
-// /i は大文字小文字を区別しない指定。[\\/]+ は「\ か / が1つ以上」。
-const PROTECTED_NAME_TEXT = /\.claude[\\/]+settings\.json/i;
+// Git が無視しないが、守る対象のファイルの名前（権限の設定、hook のスクリプト、各役の定義）。
+// 区切りは \ でも / でもよい。/i は大文字小文字を区別しない指定。[\\/]+ は「\ か / が1つ以上」。
+// hooks と agents はフォルダなので、その中のファイルも、フォルダの名前そのものも当たる。
+const PROTECTED_NAME_TEXT = /\.claude[\\/]+(settings\.json|hooks|agents)/i;
+
+// 区切りをそろえたパス（normalizeName の結果）が、hook のスクリプトか各役の定義のフォルダ、
+// またはその中のファイルか。(^|\/) は「先頭か / のあと」、(\/|$) は「/ が続くか、終わり」。
+const GUARD_FOLDER_PATH = /(^|\/)\.claude\/(hooks|agents)(\/|$)/;
+
+// 区切りをそろえたパスが、上のフォルダ .claude そのものか、その直下をまとめて指す形（.claude/* など）か。
+// 上のフォルダを消す・移す・上書きすると、中の守りのファイルもまとめて変わるため。
+const GUARD_PARENT_PATH = /(^|\/)\.claude(\/[^/]*[*?[][^/]*)?$/;
 
 // パスの文字列を、区切りを / にそろえ、小文字にし、. や .. を整える。
 // Windows は末尾の . や空白を無視するので、それも落とす。
@@ -201,7 +212,15 @@ function normalizeName(filePath) {
 
 // Edit・Write の書き込み先が、名前で守るファイルか。
 function isProtectedName(filePath) {
-  return normalizeName(filePath).endsWith('.claude/settings.json');
+  const p = normalizeName(filePath);
+  return p.endsWith('.claude/settings.json') || GUARD_FOLDER_PATH.test(p) || GUARD_PARENT_PATH.test(p);
+}
+
+// コマンドの中の語が、守りのフォルダ（hooks・agents と、その上の .claude）を指すか。
+// 末尾の区切り（.claude/ や .claude\）は落としてから比べる。
+function isGuardWord(word) {
+  const p = normalizeName(word).replace(/\/+$/, '');
+  return GUARD_FOLDER_PATH.test(p) || GUARD_PARENT_PATH.test(p);
 }
 
 // パスを、リポジトリの一番上からの相対パス（区切りは /）にする。
@@ -259,6 +278,7 @@ function checkProtectedInCommand(command) {
       for (const part of word.split(/[=<>]/)) {
         if (part === '' || !looksLikePath(part) || seen.has(part)) continue;
         seen.add(part);
+        if (isGuardWord(part)) block(PROTECTED_REASON);
         if (ignoreStatus(part) !== 'tracked') block(PROTECTED_REASON);
       }
     }
