@@ -51,7 +51,7 @@
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
-    <!-- 単体のテストで使う、メモリの上で動く DB(ADR 0005) -->
+    <!-- 単体と結合のテストで使う、メモリの上で動く DB(ADR 0005) -->
     <dependency>
       <groupId>com.h2database</groupId>
       <artifactId>h2</artifactId>
@@ -74,7 +74,7 @@
       </plugin>
 
       <!--
-        テストの分け方: 単体のテスト(名前が Test で終わる)は test の段で surefire が動かす。
+        テストの分け方: 単体のテスト(名前が Test で終わる)と結合のテスト(名前が IntegrationTest で終わる)は test の段で surefire が動かす。
         E2E テスト(名前が IT で終わる)は、integration-test の段で failsafe が動かす。
         failsafe の実行の指定は、親が持っている。
       -->
@@ -82,7 +82,7 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>
       </plugin>
-      <!-- 単体のテストを動かす。下の JaCoCo が用意する「記録を取る指定」を、単体のテストにだけ渡す -->
+      <!-- 単体と結合のテストを動かす。下の JaCoCo が用意する「記録を取る指定」を、この2つのテストにだけ渡す -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
@@ -104,7 +104,7 @@
         <artifactId>jacoco-maven-plugin</artifactId>
         <version>${jacoco.version}</version>
         <executions>
-          <!-- 単体のテストの記録を取る指定を用意する(記録は jacoco.exec にできる) -->
+          <!-- 単体と結合のテストの記録を取る指定を用意する(記録は jacoco.exec にできる) -->
           <execution>
             <id>record-unit</id>
             <goals>
