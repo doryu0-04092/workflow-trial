@@ -62,12 +62,11 @@ jobs:
           E2E_DB_PASSWORD: ci-throwaway
 
       # JaCoCo の確かめは、記録がないと飛ばされて成功になる。
-      # そのまま通さないように、単体と E2E の両方の記録があることを確かめる(中身が空でも失敗)
+      # そのまま通さないように、分岐を数えるのに使う記録(単体のテストのもの)があることを確かめる(中身が空でも失敗)
       - name: 分岐の記録があることを確かめる
         run: |
-          for record in target/jacoco.exec target/jacoco-it.exec; do
-            if [ ! -s "$record" ]; then
-              echo "::error::テストの記録がありません: $record"
-              exit 1
-            fi
-          done
+          record=target/jacoco.exec
+          if [ ! -s "$record" ]; then
+            echo "::error::テストの記録がありません: $record"
+            exit 1
+          fi
