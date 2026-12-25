@@ -25,12 +25,14 @@ import tools.jackson.databind.json.JsonMapper;
 @ExtendWith(OutputCaptureExtension.class)
 class StartupIntegrationTest {
 
+    /** 指定の一覧を渡して、アプリを起こす。 */
     private static ConfigurableApplicationContext start(String json) {
         return new SpringApplicationBuilder(ExpenseApplication.class)
                 .profiles("test")
                 .run("--server.port=0", "--app.users-json=" + json);
     }
 
+    /** 1人だけの一覧を、表示の名前を指定して JSON にする。 */
     private static String list(UserAccount user, String displayName) {
         return JsonMapper.shared().writeValueAsString(List.of(Map.of(
                 "loginName", user.loginName(),
@@ -40,6 +42,7 @@ class StartupIntegrationTest {
                 "passwordHash", user.passwordHash())));
     }
 
+    /** 起動で登録し、次の起動では書き換えないことを確かめる。 */
     @Test
     void registersAndDoesNotOverwrite() {
         UserAccount user = TestUsers.applicant(TestUsers.uniqueName(), TestUsers.newPassword());
@@ -52,6 +55,7 @@ class StartupIntegrationTest {
         }
     }
 
+    /** 崩れた項目で起動が止まり、記録に中身が出ないことを確かめる。 */
     @Test
     void brokenItemStopsStartupWithoutLoggingContent(CapturedOutput output) {
         UserAccount user = TestUsers.applicant(TestUsers.uniqueName(), TestUsers.newPassword());
@@ -65,6 +69,7 @@ class StartupIntegrationTest {
         }
     }
 
+    /** 読めない一覧で起動が止まり、記録に中身が出ないことを確かめる。 */
     @Test
     void unreadableListStopsStartupWithoutLoggingContent(CapturedOutput output) {
         String marker = TestUsers.newPassword();

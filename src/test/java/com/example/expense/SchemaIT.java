@@ -39,16 +39,19 @@ class SchemaIT {
         Flyway.configure().dataSource(URL, USERNAME, PASSWORD).load().migrate();
     }
 
+    /** テストごとに、データベースにつなぐ。 */
     @BeforeEach
     void connect() throws SQLException {
         connection = DriverManager.getConnection(URL, USERNAME, PASSWORD);
     }
 
+    /** つないだ接続を閉じる。 */
     @AfterEach
     void close() throws SQLException {
         connection.close();
     }
 
+    /** 値を順に差し込んで、SQL を1つ動かす。 */
     private void execute(String sql, Object... values) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             for (int i = 0; i < values.length; i++) {
@@ -64,6 +67,7 @@ class SchemaIT {
         assertEquals(state, error.getSQLState(), error.getMessage());
     }
 
+    // 引用符3つで囲む書き方は、改行を含む文をそのまま書ける
     private static final String INSERT_USER = """
             INSERT INTO users (login_name, display_name, email, password_hash, is_applicant, is_approver,
                                failed_login_count, locked_until)
@@ -75,12 +79,14 @@ class SchemaIT {
         return new Object[] {"s-" + UUID.randomUUID(), "d", "a@example.com", "h", true, false, 0, null};
     }
 
+    /** 合う値のうち、指定の1か所だけを差し替える。 */
     private static Object[] user(int column, Object value) {
         Object[] values = user();
         values[column] = value;
         return values;
     }
 
+    /** 表の列の名前、型、長さ、空を許すかを、順に読む。 */
     private List<String> columns(String table) throws SQLException {
         List<String> columns = new ArrayList<>();
         try (PreparedStatement statement = connection.prepareStatement("""
@@ -98,6 +104,7 @@ class SchemaIT {
         return columns;
     }
 
+    /** users の列が、テーブル定義書のとおりであることを確かめる。 */
     @Test
     void usersColumns() throws SQLException {
         assertEquals(List.of(
@@ -112,6 +119,7 @@ class SchemaIT {
                 "locked_until timestamp with time zone null YES"), columns("users"));
     }
 
+    /** 合う値と、境界の値が入ることを確かめる。 */
     @Test
     void usersAcceptsValidValues() throws SQLException {
         execute(INSERT_USER, user());
@@ -129,6 +137,7 @@ class SchemaIT {
         }
     }
 
+    /** 長さ超過、空、必須、値の範囲、重なりを拒むことを確かめる。 */
     @Test
     void usersRejectsInvalidValues() throws SQLException {
         // 長さ超過
@@ -150,6 +159,7 @@ class SchemaIT {
         assertRejected("23505", INSERT_USER, first);
     }
 
+    /** ログインの状態の2つの表の列を確かめる。 */
     @Test
     void sessionTablesColumns() throws SQLException {
         assertEquals(List.of(
@@ -166,6 +176,7 @@ class SchemaIT {
                 "attribute_bytes bytea null NO"), columns("spring_session_attributes"));
     }
 
+    /** ログインの状態の2つの表の制約と、行を消したときの動きを確かめる。 */
     @Test
     void sessionTableConstraints() throws SQLException {
         String insert = "INSERT INTO spring_session VALUES (?, ?, 1, 1, 1800, 1, ?)";

@@ -56,11 +56,13 @@ class ControllerTest {
 
     private final ErrorRecorder recorder = mock(ErrorRecorder.class);
 
+    /** テストで入れたログインの情報を、ほかのテストに残さない。 */
     @AfterEach
     void clearContext() {
         SecurityContextHolder.clearContext();
     }
 
+    /** 入力の形が違うときは、サービスを呼ばないことを確かめる。 */
     @Test
     void invalidInputDoesNotCallService() {
         ResponseEntity<Object> result = controller.login(new LoginRequest("", "x"), request, response);
@@ -70,6 +72,7 @@ class ControllerTest {
         verifyNoInteractions(loginService);
     }
 
+    /** ログインに失敗したとき、今の状態に触れないことを確かめる。 */
     @Test
     void failureDoesNotTouchSession() {
         MockHttpSession session = new MockHttpSession();
@@ -83,6 +86,7 @@ class ControllerTest {
         assertEquals(false, session.isInvalid());
     }
 
+    /** 成功したら前の状態を捨て、新しい状態と合言葉を作ることを確かめる。 */
     @Test
     void successCreatesNewSessionWithToken() {
         MockHttpSession previous = new MockHttpSession();
@@ -97,6 +101,7 @@ class ControllerTest {
         assertNotNull(csrf.loadToken(request));
     }
 
+    /** 前の状態がなくても、ログインの状態ができることを確かめる。 */
     @Test
     void successWithoutPreviousSession() {
         when(loginService.login("name", "pw")).thenReturn(Optional.of(user));
@@ -106,6 +111,7 @@ class ControllerTest {
         assertNotNull(request.getSession(false));
     }
 
+    /** サービスの例外はそのまま上がり、ログインの状態を作らないことを確かめる。 */
     @Test
     void serviceFailureIsNotCaughtAndMakesNoSession() {
         when(loginService.login("name", "pw")).thenThrow(new IllegalStateException());
@@ -115,6 +121,7 @@ class ControllerTest {
         assertNull(request.getSession(false));
     }
 
+    /** ログアウトで状態が消え、記録されることを確かめる。 */
     @Test
     void logoutInvalidatesSession() {
         MockHttpSession session = new MockHttpSession();
@@ -127,6 +134,7 @@ class ControllerTest {
         verify(log).loggedOut(1);
     }
 
+    /** 自分の確認と、合言葉の受け取りの応答の中身を確かめる。 */
     @Test
     void meAndCsrfToken() {
         assertEquals("表示", controller.me(user).displayName());
@@ -135,6 +143,7 @@ class ControllerTest {
         assertEquals("X-CSRF-TOKEN", controller.csrfToken(token).headerName());
     }
 
+    /** 予期しない例外は番号だけを返し、ほかは決まった状態コードになることを確かめる。 */
     @Test
     void exceptionHandlerHidesUnexpectedError() {
         when(recorder.record(any())).thenReturn("id");
@@ -150,6 +159,7 @@ class ControllerTest {
         assertEquals(400, handler.unreadableBody().getStatusCode().value());
     }
 
+    /** 400 番台は、本文も記録もなしで状態コードを保つことを確かめる。 */
     @Test
     void errorPageKeepsClientStatusWithoutBody() {
         request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 400);
@@ -161,6 +171,7 @@ class ControllerTest {
         verifyNoInteractions(recorder);
     }
 
+    /** 500 番台は、記録して問い合わせ番号を返すことを確かめる。 */
     @Test
     void errorPageReturnsInquiryNumberForServerError() {
         IllegalStateException error = new IllegalStateException();
@@ -174,6 +185,7 @@ class ControllerTest {
         assertEquals("id", result.getBody().inquiryId());
     }
 
+    /** 状態コードがないときは、500 として扱うことを確かめる。 */
     @Test
     void errorPageWithoutStatusIsServerError() {
         when(recorder.record(null)).thenReturn("id");

@@ -17,6 +17,7 @@ public class ErrorResponseWriter {
 
     private final JsonMapper jsonMapper;
 
+    /** 本文を JSON にする部品を受け取る。 */
     public ErrorResponseWriter(JsonMapper jsonMapper) {
         this.jsonMapper = jsonMapper;
     }

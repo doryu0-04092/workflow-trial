@@ -15,6 +15,7 @@ import org.apache.ibatis.annotations.Update;
 
 /** 利用する人の読み書き。 */
 // @Mapper を付けたインターフェースの中身は、MyBatis が起動のときに作る
+// 引用符3つで囲む書き方は、改行を含む文をそのまま書ける
 @Mapper
 public interface UserRepository {
 

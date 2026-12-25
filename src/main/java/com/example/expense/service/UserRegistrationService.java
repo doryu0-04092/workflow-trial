@@ -36,6 +36,7 @@ public class UserRegistrationService {
 
     private final Validator validator;
 
+    /** 利用する人の読み書き、JSON の解析、形の確かめの部品を受け取る。 */
     public UserRegistrationService(UserRepository users, JsonMapper jsonMapper, Validator validator) {
         this.users = users;
         this.jsonMapper = jsonMapper;
@@ -62,6 +63,7 @@ public class UserRegistrationService {
         }
     }
 
+    /** 一覧の全体を読んで確かめ、登録する形の並びにする。1人でも崩れていれば例外にし、登録の前に止める。 */
     private List<UserAccount> read(String json) {
         if (InputRules.isBlank(json)) {
             throw new UserListException("利用する人の一覧がありません");
@@ -88,6 +90,7 @@ public class UserRegistrationService {
         return accounts;
     }
 
+    /** 一覧の1人分を確かめて、表の行の形にする。 */
     private UserAccount toAccount(JsonNode node, int number) {
         if (!node.isObject()) {
             throw new UserListException("利用する人の一覧の " + number + " 番目が項目の組ではありません");
@@ -150,10 +153,12 @@ public class UserRegistrationService {
         return names;
     }
 
+    /** 決めた役割の名前なら真。 */
     private static boolean isRoleName(String name) {
         return Role.APPLICANT.name().equals(name) || Role.APPROVER.name().equals(name);
     }
 
+    /** 何番目のどの項目が崩れているかだけを持つ例外を作る(値は入れない)。 */
     private static UserListException broken(int number, String field) {
         return new UserListException("利用する人の一覧の " + number + " 番目の " + field + " が正しくありません");
     }

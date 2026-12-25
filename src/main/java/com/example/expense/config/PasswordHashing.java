@@ -25,6 +25,7 @@ public final class PasswordHashing {
     /** 繰り返し t。 */
     static final int ITERATIONS = 2;
 
+    /** 値と静的メソッドだけのクラスなので、外から作らせない。 */
     private PasswordHashing() {
     }
 

@@ -16,12 +16,14 @@ public class LimitedPasswordEncoder implements PasswordEncoder {
     /** 使える「席」の数を数える仕組み。 */
     private final Semaphore permits;
 
+    /** 中で使う照合の部品と、同時に動かす数の上限を受け取る。 */
     public LimitedPasswordEncoder(PasswordEncoder delegate, int limit) {
         this.delegate = delegate;
         // true は、待った順に通す指定
         this.permits = new Semaphore(limit, true);
     }
 
+    /** ハッシュを作る。照合と同じだけメモリーを使うので、同じ数の制限を掛ける。 */
     @Override
     public String encode(CharSequence rawPassword) {
         return limited(() -> delegate.encode(rawPassword));

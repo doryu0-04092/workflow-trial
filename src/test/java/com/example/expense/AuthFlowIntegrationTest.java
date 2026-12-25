@@ -56,28 +56,34 @@ class AuthFlowIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    /** 役割を指定して、新しい人をデータベースに入れ、ログインの名前を返す。 */
     private String register(String password, boolean applicant, boolean approver) {
         String name = TestUsers.uniqueName();
         users.insertIfAbsent(TestUsers.account(name, password, applicant, approver));
         return name;
     }
 
+    /** ログインの名前の人を、データベースから読み直す。 */
     private UserAccount account(String name) {
         return users.findByLoginName(name).orElseThrow();
     }
 
+    /** 応答の状態コード。 */
     private static int status(MvcResult result) {
         return result.getResponse().getStatus();
     }
 
+    /** 応答の本文を UTF-8 の文字にする。 */
     private static String body(MvcResult result) throws Exception {
         return result.getResponse().getContentAsString(StandardCharsets.UTF_8);
     }
 
+    /** 応答の JSON にある項目の名前の一覧。 */
     private static Set<String> keys(MvcResult result) throws Exception {
         return JsonPath.<java.util.Map<String, Object>>read(body(result), "$").keySet();
     }
 
+    /** ログイン、自分の確認、ログアウトの順に通り、ログアウトの後は前の状態と合言葉が使えないことを確かめる。 */
     @Test
     void loginMeLogout() throws Exception {
         String password = TestUsers.newPassword();
@@ -107,6 +113,7 @@ class AuthFlowIntegrationTest {
         assertNotEquals(oldToken, client.fetchToken());
     }
 
+    /** 合言葉の応答が合言葉とヘッダーの名前だけを持ち、ログインの前の状態ができることを確かめる。 */
     @Test
     void csrfTokenResponseHasTokenAndHeaderName() throws Exception {
         ApiClient client = new ApiClient(mockMvc);
@@ -119,6 +126,7 @@ class AuthFlowIntegrationTest {
         assertTrue(client.session != null);
     }
 
+    /** ログインで状態と合言葉が作り直され、前のものが使えないことを確かめる。 */
     @Test
     void loginRecreatesSessionAndToken() throws Exception {
         String password = TestUsers.newPassword();
@@ -141,6 +149,7 @@ class AuthFlowIntegrationTest {
         assertEquals(401, status(client.send(get("/api/me"))));
     }
 
+    /** ログインしたまま別の人でログインすると、状態が入れ替わることを確かめる。 */
     @Test
     void loginWhileLoggedInSucceedsAndReplacesState() throws Exception {
         String first = TestUsers.newPassword();
@@ -163,6 +172,7 @@ class AuthFlowIntegrationTest {
         assertEquals(401, status(client.send(get("/api/me"))));
     }
 
+    /** ログインしたままログインに失敗しても、今の状態と合言葉が残ることを確かめる。 */
     @Test
     void failedLoginWhileLoggedInKeepsState() throws Exception {
         String password = TestUsers.newPassword();
@@ -181,6 +191,7 @@ class AuthFlowIntegrationTest {
         assertEquals(204, status(client.send(client.postWithToken("/api/logout"))));
     }
 
+    /** 入力の形が違うときは欄の名前だけを返し、失敗の回数に数えないことを確かめる。 */
     @Test
     void invalidInputReturnsFieldNamesOnlyAndIsNotCounted() throws Exception {
         String password = TestUsers.newPassword();
@@ -201,6 +212,7 @@ class AuthFlowIntegrationTest {
         assertEquals(0, account(name).failedLoginCount());
     }
 
+    /** 応答が E-7 で、指定の欄の名前を持つことを確かめる。 */
     private static void assertFields(MvcResult result, String... fields) throws Exception {
         assertEquals(400, status(result));
         assertEquals(Set.of("code", "message", "fields"), keys(result));
@@ -208,6 +220,7 @@ class AuthFlowIntegrationTest {
         assertEquals(List.of(fields), JsonPath.read(body(result), "$.fields"));
     }
 
+    /** 長さの上限を、コードポイントで数えることを確かめる。 */
     @Test
     void lengthLimitsAreCountedInCodePoints() throws Exception {
         String password = WIDE.repeat(128);
@@ -219,6 +232,7 @@ class AuthFlowIntegrationTest {
         assertEquals(401, status(client.login(WIDE.repeat(100), password)));
     }
 
+    /** 名前とパスワードの前後の空白を削らないことを確かめる。 */
     @Test
     void spacesAreNotTrimmed() throws Exception {
         String spaced = "  " + TestUsers.newPassword() + "　";
@@ -234,11 +248,13 @@ class AuthFlowIntegrationTest {
         assertEquals(401, status(client.login(blankName + "　", blankPassword)));
     }
 
+    /** NUL の文字を含む名前が、いない人と同じ扱いになることを確かめる。 */
     @Test
     void nameWithNulIsTreatedAsUnknown() throws Exception {
         assertEquals(401, status(new ApiClient(mockMvc).login("a\0b", "x")));
     }
 
+    /** 読めない本文と、違う形式の要求は、本文のない応答になることを確かめる。 */
     @Test
     void unreadableBodyAndWrongContentTypeHaveNoBody() throws Exception {
         ApiClient client = new ApiClient(mockMvc);
@@ -253,6 +269,7 @@ class AuthFlowIntegrationTest {
         assertEquals("", body(form));
     }
 
+    /** ログインの失敗の理由が違っても、応答が同じになることを確かめる。 */
     @Test
     void failureResponsesAreTheSame() throws Exception {
         String password = TestUsers.newPassword();
@@ -276,6 +293,7 @@ class AuthFlowIntegrationTest {
         }
     }
 
+    /** 同時の失敗も漏れなく数え、ログインできなくなることを確かめる。 */
     @Test
     void concurrentFailuresLockTheAccount() throws Exception {
         String password = TestUsers.newPassword();
@@ -295,6 +313,7 @@ class AuthFlowIntegrationTest {
         assertEquals(401, status(new ApiClient(mockMvc).login(name, password)));
     }
 
+    /** 合言葉がないか違う送信は E-1 で拒み、何も変えないことを確かめる。 */
     @Test
     void missingOrWrongTokenIsRejectedWithoutChange() throws Exception {
         String password = TestUsers.newPassword();
@@ -319,6 +338,7 @@ class AuthFlowIntegrationTest {
         assertEquals(200, status(client.send(get("/api/me"))));
     }
 
+    /** 合言葉の確かめが、ログインの確かめより先であることを確かめる。 */
     @Test
     void forgedCheckComesBeforeLoginCheck() throws Exception {
         ApiClient client = new ApiClient(mockMvc);
@@ -336,6 +356,7 @@ class AuthFlowIntegrationTest {
         assertNull(me.getResponse().getCookie("SESSION"));
     }
 
+    /** 挙げていない URL は、ログインの有無に応じて 401 か 403 で拒むことを確かめる。 */
     @Test
     void unlistedUrlsAreDenied() throws Exception {
         String password = TestUsers.newPassword();
@@ -359,6 +380,7 @@ class AuthFlowIntegrationTest {
         }
     }
 
+    /** 守りのヘッダーが付き、ほかのサイトからの読み取りを許さないことを確かめる。 */
     @Test
     void securityHeadersAndNoCors() throws Exception {
         MvcResult result = mockMvc.perform(get("/api/csrf-token").secure(true)
@@ -382,6 +404,7 @@ class AuthFlowIntegrationTest {
         assertNotEquals(200, status(preflight));
     }
 
+    /** ログインの状態の Cookie に、HttpOnly、Secure、SameSite=Lax が付くことを確かめる。 */
     @Test
     void sessionCookieAttributes() throws Exception {
         MvcResult result = mockMvc.perform(get("/api/csrf-token")).andReturn();
@@ -394,6 +417,7 @@ class AuthFlowIntegrationTest {
         assertTrue(cookie.contains("; SameSite=Lax"), cookie);
     }
 
+    /** 保存したログインの状態に、パスワードもハッシュも入らないことを確かめる。 */
     @Test
     void sessionHoldsNeitherPasswordNorHash() throws Exception {
         String password = TestUsers.newPassword();
@@ -414,6 +438,7 @@ class AuthFlowIntegrationTest {
         }
     }
 
+    /** 操作が記録に残り、書かないと決めた値が出ないことを確かめる。 */
     @Test
     void operationsAreRecordedWithoutSecrets(CapturedOutput output) throws Exception {
         String password = TestUsers.newPassword();

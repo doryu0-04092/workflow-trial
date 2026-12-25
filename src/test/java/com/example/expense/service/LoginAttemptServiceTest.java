@@ -35,19 +35,23 @@ class LoginAttemptServiceTest {
     private final LoginAttemptService service =
             new LoginAttemptService(users, Clock.fixed(NOW, ZoneOffset.UTC));
 
+    /** 指定の失敗の回数と期限を持つ人が、保存されていることにする。 */
     private void stored(int failures, Instant lockedUntil) {
         when(users.findByLoginNameForUpdate("name")).thenReturn(Optional.of(new UserAccount(
                 1L, "name", "d", "a@example.com", "hash", true, false, failures, lockedUntil)));
     }
 
+    /** 照合の結果を渡して、扱いの結果を受け取る。 */
     private LoginAttemptService.Outcome record(boolean matched) {
         return service.record("name", matched).outcome();
     }
 
+    /** 回数と期限を書き換えていないことを確かめる。 */
     private void verifyNoUpdate() {
         verify(users, never()).updateLoginFailure(anyLong(), anyInt(), any());
     }
 
+    /** いない名前は、書き換えずに「いない」となることを確かめる。 */
     @Test
     void unknownName() {
         when(users.findByLoginNameForUpdate("name")).thenReturn(Optional.empty());
@@ -59,12 +63,14 @@ class LoginAttemptServiceTest {
         verifyNoUpdate();
     }
 
+    /** NUL の文字を含む名前は、読み出さないことを確かめる。 */
     @Test
     void nameWithNulIsNotRead() {
         assertEquals(LoginAttemptService.Outcome.UNKNOWN, service.record("a\0", false).outcome());
         verify(users, never()).findByLoginNameForUpdate(anyString());
     }
 
+    /** 4回目の失敗は、回数を数えるだけであることを確かめる。 */
     @Test
     void fourthFailureCounts() {
         stored(3, null);
@@ -73,6 +79,7 @@ class LoginAttemptServiceTest {
         verify(users).updateLoginFailure(1, 4, null);
     }
 
+    /** 5回目の失敗で、期限を決めて回数を戻すことを確かめる。 */
     @Test
     void fifthFailureLocksAndResetsCount() {
         stored(4, null);
@@ -81,6 +88,7 @@ class LoginAttemptServiceTest {
         verify(users).updateLoginFailure(1, 0, NOW.plusSeconds(900));
     }
 
+    /** 期限内は、合否にかかわらず何も変えないことを確かめる。 */
     @Test
     void lockedDoesNotChangeAnything() {
         stored(0, NOW.plusSeconds(1));
@@ -90,6 +98,7 @@ class LoginAttemptServiceTest {
         verifyNoUpdate();
     }
 
+    /** 期限ちょうどは、ログインできることを確かめる。 */
     @Test
     void deadlineItselfIsNotLocked() {
         stored(0, NOW);
@@ -98,6 +107,7 @@ class LoginAttemptServiceTest {
         verify(users).updateLoginFailure(1, 0, null);
     }
 
+    /** 書き換えの例外を、握りつぶさないことを確かめる。 */
     @Test
     void updateFailureIsNotSwallowed() {
         stored(0, null);

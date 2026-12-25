@@ -42,6 +42,7 @@ class SessionExpiryIntegrationTest {
 
     private final String password = TestUsers.newPassword();
 
+    /** 新しい人を入れて、ログインした状態の呼び出し役を返す。 */
     private ApiClient loggedIn() throws Exception {
         String name = TestUsers.uniqueName();
         users.insertIfAbsent(TestUsers.applicant(name, password));
@@ -63,16 +64,19 @@ class SessionExpiryIntegrationTest {
         }
     }
 
+    /** 29分59秒では、状態が残ることを確かめる。 */
     @Test
     void remainsAt29Minutes59Seconds() throws Exception {
         assertEquals(200, statusAfter(loggedIn(), 29 * 60 + 59));
     }
 
+    /** 30分で、状態が切れることを確かめる。 */
     @Test
     void expiresAt30Minutes() throws Exception {
         assertEquals(401, statusAfter(loggedIn(), 30 * 60));
     }
 
+    /** 使い続けていれば、作ってからの長さでは切れないことを確かめる。 */
     @Test
     void noMaximumLifetimeWhileUsed() throws Exception {
         ApiClient client = loggedIn();
@@ -81,12 +85,14 @@ class SessionExpiryIntegrationTest {
         assertEquals(200, statusAfter(client, 60));
     }
 
+    /** ログインの前の状態は合言葉だけを持ち、同じ期限であることを確かめる。 */
     @Test
     void stateBeforeLoginAlsoExpiresAndHoldsOnlyToken() throws Exception {
         ApiClient client = new ApiClient(mockMvc);
         client.fetchToken();
         String sessionId = new String(java.util.Base64.getDecoder().decode(client.session.getValue()));
 
+        // 引用符3つで囲む書き方は、改行を含む文をそのまま書ける
         assertEquals(java.util.List.of("org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository.CSRF_TOKEN"),
                 jdbc.queryForList("""
                         SELECT ATTRIBUTE_NAME FROM SPRING_SESSION_ATTRIBUTES
@@ -96,6 +102,7 @@ class SessionExpiryIntegrationTest {
                 "SELECT MAX_INACTIVE_INTERVAL FROM SPRING_SESSION WHERE SESSION_ID = ?", Integer.class, sessionId));
     }
 
+    /** 期限切れの片付けの定期の実行が、止まっていることを確かめる。 */
     @Test
     void periodicCleanUpIsStopped() {
         assertEquals("-", ReflectionTestUtils.getField(sessions, "cleanupCron"));

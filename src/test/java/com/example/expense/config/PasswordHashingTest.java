@@ -26,6 +26,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 /** 照合の部品。 */
 class PasswordHashingTest {
 
+    /** 作るハッシュが、決めた方式、設定の値、長さであることを確かめる。 */
     @Test
     void hashUsesDecidedSettings() {
         String[] parts = PasswordHashing.argon2().encode("pw").split("\\$");
@@ -37,6 +38,7 @@ class PasswordHashingTest {
         assertEquals(32, Base64.getDecoder().decode(parts[5]).length);
     }
 
+    /** アプリの照合の部品が、数を限った Argon2id だけであることを確かめる。 */
     @Test
     void applicationEncoderIsLimitedArgon2Only() {
         PasswordEncoder encoder = new SecurityConfig().passwordEncoder();
@@ -49,12 +51,14 @@ class PasswordHashingTest {
         assertFalse(encoder.matches("pw", "{noop}pw"));
     }
 
+    /** パスワードの長さの上限の境目を確かめる。 */
     @Test
     void passwordLengthLimit() {
         assertFalse(PasswordHashing.isTooLong("\uD842\uDFB7".repeat(128)));
         assertTrue(PasswordHashing.isTooLong("a".repeat(129)));
     }
 
+    /** 照合と、ハッシュを作る処理を合わせて、同時に動くのが4件までであることを確かめる。 */
     @Test
     void atMostFourRunAtOnce() throws Exception {
         AtomicInteger running = new AtomicInteger();
@@ -63,12 +67,14 @@ class PasswordHashingTest {
         CountDownLatch release = new CountDownLatch(1);
         // 照合の代わりに、合図があるまで止まる偽物
         PasswordEncoder slow = new PasswordEncoder() {
+            /** 照合と同じように止まるため、下の matches を呼ぶ。 */
             @Override
             public String encode(CharSequence raw) {
                 matches(raw, null);
                 return "x";
             }
 
+            /** 同時に動いている数を数え、合図があるまで止まる。 */
             @Override
             public boolean matches(CharSequence raw, String encoded) {
                 max.accumulateAndGet(running.incrementAndGet(), Math::max);
@@ -102,14 +108,17 @@ class PasswordHashingTest {
         assertEquals(4, max.get());
     }
 
+    /** 照合が例外を出しても、席が返ることを確かめる。 */
     @Test
     void permitIsReturnedWhenMatchingThrows() {
         PasswordEncoder broken = new PasswordEncoder() {
+            /** 失敗する部品の代わりに、例外を出す。 */
             @Override
             public String encode(CharSequence raw) {
                 throw new IllegalStateException();
             }
 
+            /** 失敗する部品の代わりに、例外を出す。 */
             @Override
             public boolean matches(CharSequence raw, String encoded) {
                 throw new IllegalStateException();

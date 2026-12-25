@@ -11,6 +11,7 @@ import java.util.UUID;
 /** テスト用の利用する人を作る部品。 */
 public final class TestUsers {
 
+    /** 静的メソッドだけの部品なので、外から作らせない。 */
     private TestUsers() {
     }
 

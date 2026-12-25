@@ -20,6 +20,7 @@ class ErrorRecorderTest {
 
     private final ErrorRecorder recorder = new ErrorRecorder();
 
+    /** 種類と場所と SQL の番号を書き、例外の文は書かないことを確かめる。 */
     @Test
     void writesTypeAndPlaceButNotMessage(CapturedOutput output) {
         Exception error = new IllegalStateException("outer-secret",
@@ -35,6 +36,7 @@ class ErrorRecorderTest {
         assertFalse(text.contains("secret"));
     }
 
+    /** 原因が輪になっていても、記録が終わることを確かめる。 */
     @Test
     void stopsWhenCausesMakeLoop(CapturedOutput output) {
         Exception first = new Exception("a");
@@ -46,6 +48,7 @@ class ErrorRecorderTest {
         assertTrue(output.getOut().contains("種類=java.lang.Exception"));
     }
 
+    /** 例外がなくても番号を返し、毎回違うことを確かめる。 */
     @Test
     void acceptsNoException() {
         assertNotEquals(recorder.record(null), recorder.record(null));

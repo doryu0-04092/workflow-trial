@@ -45,6 +45,7 @@ class LoginServiceTest {
     private final UserAccount user =
             new UserAccount(7L, "name", "表示", "a@example.com", "stored", true, true, 0, null);
 
+    /** 偽の部品をそろえて、確かめる対象を作る。 */
     @BeforeEach
     void setUp() {
         when(encoder.encode(anyString())).thenReturn("dummy");
@@ -52,11 +53,13 @@ class LoginServiceTest {
         service = new LoginService(users, attempts, log, encoder);
     }
 
+    /** 回数の扱いが返す結果を決める。 */
     private void outcome(LoginAttemptService.Outcome outcome, UserAccount found) {
         when(attempts.record(anyString(), org.mockito.ArgumentMatchers.anyBoolean()))
                 .thenReturn(new LoginAttemptService.Attempt(outcome, found));
     }
 
+    /** 照合のあとで回数を扱い、成功なら利用する人を返すことを確かめる。 */
     @Test
     void successReturnsUserAfterMatchingThenRecording() {
         when(encoder.matches("pw", "stored")).thenReturn(true);
@@ -71,6 +74,7 @@ class LoginServiceTest {
         verify(log).loginSucceeded(7);
     }
 
+    /** 役割のない行は、空の役割になることを確かめる。 */
     @Test
     void userWithoutRolesGetsEmptyRoles() {
         UserAccount none = new UserAccount(8L, "name", "d", "e", "stored", false, false, 0, null);
@@ -80,6 +84,7 @@ class LoginServiceTest {
         assertEquals(List.of(), service.login("name", "pw").orElseThrow().roles());
     }
 
+    /** いない名前でも、偽のハッシュと1回照合することを確かめる。 */
     @Test
     void unknownNameStillMatchesOnceWithDummyHash() {
         when(users.findByLoginName("nobody")).thenReturn(Optional.empty());
@@ -91,6 +96,7 @@ class LoginServiceTest {
         verify(log).loginFailed(null);
     }
 
+    /** NUL の文字を含む名前は、読まずに照合だけすることを確かめる。 */
     @Test
     void nameWithNulIsNotReadButStillMatched() {
         outcome(LoginAttemptService.Outcome.UNKNOWN, null);
@@ -101,6 +107,7 @@ class LoginServiceTest {
         verify(encoder).matches("pw", "dummy");
     }
 
+    /** パスワードの違いと期限内の、どちらでも照合が1回で、空を返すことを確かめる。 */
     @Test
     void wrongPasswordAndLockedMatchOnce() {
         outcome(LoginAttemptService.Outcome.WRONG_PASSWORD, user);
@@ -116,6 +123,7 @@ class LoginServiceTest {
         verify(log, never()).locked(7);
     }
 
+    /** この失敗でログインできなくなったことを、記録することを確かめる。 */
     @Test
     void newlyLockedIsRecorded() {
         outcome(LoginAttemptService.Outcome.NOW_LOCKED, user);
@@ -126,6 +134,7 @@ class LoginServiceTest {
         verify(log).locked(7);
     }
 
+    /** 読み出しの失敗は、パスワードの違いとせず例外になることを確かめる。 */
     @Test
     void databaseFailureIsNotTreatedAsWrongPassword() {
         when(users.findByLoginName("name")).thenThrow(new IllegalStateException());

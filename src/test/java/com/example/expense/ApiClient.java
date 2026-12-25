@@ -27,6 +27,7 @@ public class ApiClient {
     /** 最後に受け取った合言葉。 */
     public String token;
 
+    /** 要求を送る先のテスト用の部品を受け取る。 */
     public ApiClient(MockMvc mockMvc) {
         this.mockMvc = mockMvc;
     }

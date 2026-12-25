@@ -20,6 +20,7 @@ public class ErrorPageController implements ErrorController {
 
     private final ErrorRecorder errorRecorder;
 
+    /** エラーを記録する部品を受け取る。 */
     public ErrorPageController(ErrorRecorder errorRecorder) {
         this.errorRecorder = errorRecorder;
     }
@@ -28,6 +29,7 @@ public class ErrorPageController implements ErrorController {
     @RequestMapping("/error")
     public ResponseEntity<InquiryResponse> error(HttpServletRequest request) {
         Object code = request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE);
+        // instanceof の後ろの名前は、型が合ったときにその型として使える変数
         int status = code instanceof Integer number ? number : 500;
         if (status < 500) {
             return ResponseEntity.status(status).build();

@@ -17,6 +17,7 @@ class InputRulesTest {
     /** 2つ分の大きさを使う文字(サロゲートペア)。 */
     private static final String WIDE = "\uD842\uDFB7";
 
+    /** 無い、空、全角を含む空白だけを、空欄とみなすことを確かめる。 */
     @Test
     void blankIncludesFullWidthSpace() {
         assertTrue(InputRules.isBlank(null));
@@ -25,18 +26,21 @@ class InputRulesTest {
         assertFalse(InputRules.isBlank(" a "));
     }
 
+    /** 長さをコードポイントで数える境目を確かめる。 */
     @Test
     void lengthIsCountedInCodePoints() {
         assertFalse(InputRules.exceeds(WIDE.repeat(100), 100));
         assertTrue(InputRules.exceeds(WIDE.repeat(101), 100));
     }
 
+    /** 上限ちょうどの入力と、空白のパスワードを受け付けることを確かめる。 */
     @Test
     void loginRequestAcceptsBoundaries() {
         assertEquals(List.of(), new LoginRequest("a", " ").invalidFields());
         assertEquals(List.of(), new LoginRequest(WIDE.repeat(100), WIDE.repeat(128)).invalidFields());
     }
 
+    /** 無い、空、上限超えの欄の名前を返すことを確かめる。 */
     @Test
     void loginRequestReportsInvalidFields() {
         List<String> both = List.of("loginName", "password");
@@ -45,17 +49,20 @@ class InputRulesTest {
         assertEquals(both, new LoginRequest(WIDE.repeat(101), WIDE.repeat(129)).invalidFields());
     }
 
+    /** 文字にしても、打ち込まれた値が出ないことを確かめる。 */
     @Test
     void toStringDoesNotShowValues() {
         assertEquals("LoginRequest", new LoginRequest("name", "secret").toString());
         assertEquals("UserEntry", new UserEntry("n", "d", List.of(), "e", "h").toString());
     }
 
+    /** 認証された人の名前が、ログインの名前であることを確かめる。 */
     @Test
     void loginUserNameIsLoginName() {
         assertEquals("login", new LoginUser(1, "login", "display", List.of()).getName());
     }
 
+    /** E-7 の本文が、記号と欄の名前を持つことを確かめる。 */
     @Test
     void invalidInputResponseHasCodeAndFields() {
         ErrorResponse response = ErrorResponse.invalidInput(List.of("password"));

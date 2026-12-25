@@ -39,14 +39,17 @@ class UserRepositoryIT {
     @Autowired
     private PlatformTransactionManager transactions;
 
+    /** 両方の役割を持つ、新しい人を作る。 */
     private UserAccount newUser() {
         return TestUsers.account(TestUsers.uniqueName(), TestUsers.newPassword(), true, true);
     }
 
+    /** users の表の行を、直接読む。 */
     private Map<String, Object> row(String name) {
         return jdbc.queryForMap("SELECT * FROM users WHERE login_name = ?", name);
     }
 
+    /** 入れた値が表に書かれ、読み出せることを確かめる。 */
     @Test
     void insertsAndReads() {
         UserAccount user = newUser();
@@ -65,6 +68,7 @@ class UserRepositoryIT {
         assertTrue(users.findByLoginName(TestUsers.uniqueName()).isEmpty());
     }
 
+    /** 同じ名前があるときは、書き換えないことを確かめる。 */
     @Test
     void doesNotOverwriteExistingName() {
         UserAccount user = newUser();
@@ -77,6 +81,7 @@ class UserRepositoryIT {
         assertEquals(user.displayName(), row(user.loginName()).get("display_name"));
     }
 
+    /** 失敗の回数と期限が、書き換わることを確かめる。 */
     @Test
     void updatesFailureCountAndDeadline() {
         UserAccount user = newUser();

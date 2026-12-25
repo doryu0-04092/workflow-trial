@@ -20,6 +20,7 @@ import java.util.List;
 public record LoginUser(long id, String loginName, String displayName, List<Role> roles)
         implements Principal, Serializable {
 
+    /** 認証された人の名前として、ログインの名前を返す。 */
     @Override
     public String getName() {
         return loginName;

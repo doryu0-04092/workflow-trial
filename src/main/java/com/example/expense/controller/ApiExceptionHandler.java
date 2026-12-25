@@ -20,6 +20,7 @@ public class ApiExceptionHandler {
 
     private final ErrorRecorder errorRecorder;
 
+    /** エラーを記録する部品を受け取る。 */
     public ApiExceptionHandler(ErrorRecorder errorRecorder) {
         this.errorRecorder = errorRecorder;
     }
@@ -33,6 +34,7 @@ public class ApiExceptionHandler {
     /** 部品が状態コードを決めている例外(415 など)はその番号を、ほかは予期しないエラーを返す。 */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<InquiryResponse> handle(Exception error) {
+        // instanceof の後ろの名前は、型が合ったときにその型として使える変数
         if (error instanceof ErrorResponse known) {
             return ResponseEntity.status(known.getStatusCode()).build();
         }

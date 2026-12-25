@@ -28,6 +28,7 @@ public class LoginAttemptService {
 
     private final Clock clock;
 
+    /** 利用する人の読み書きと、今の時刻を知る部品を受け取る。 */
     public LoginAttemptService(UserRepository users, Clock clock) {
         this.users = users;
         this.clock = clock;

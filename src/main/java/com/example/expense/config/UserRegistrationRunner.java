@@ -23,11 +23,13 @@ public class UserRegistrationRunner implements ApplicationRunner {
 
     private final UserRegistrationService registration;
 
+    /** 設定を読む元と、登録のサービスを受け取る。 */
     public UserRegistrationRunner(ConfigurableEnvironment environment, UserRegistrationService registration) {
         this.environment = environment;
         this.registration = registration;
     }
 
+    /** 起動の最後に、設定の一覧を登録のサービスに渡す。 */
     @Override
     public void run(ApplicationArguments args) {
         registration.register(rawValue());

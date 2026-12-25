@@ -46,15 +46,18 @@ class ConfigPartsTest {
 
     private final MockHttpServletResponse response = new MockHttpServletResponse();
 
+    /** テストで入れたログインの情報を、ほかのテストに残さない。 */
     @AfterEach
     void clearContext() {
         SecurityContextHolder.clearContext();
     }
 
+    /** 指定の値の人が、ログインしていることにする。 */
     private void loggedInAs(Object principal) {
         SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(principal, null));
     }
 
+    /** ログインしていない人の要求は E-2 になり、記録されることを確かめる。 */
     @Test
     void entryPointReturnsE2() throws Exception {
         handlers.commence(request, response, new BadCredentialsException("x"));
@@ -64,6 +67,7 @@ class ConfigPartsTest {
         verify(log).unauthenticatedRejected("POST", "/api/logout");
     }
 
+    /** 合言葉の失敗は E-1 になり、記録されることを確かめる。 */
     @Test
     void csrfFailureReturnsE1() throws Exception {
         handlers.handle(request, response, new MissingCsrfTokenException("x"));
@@ -73,6 +77,7 @@ class ConfigPartsTest {
         verify(log).forgedRequestRejected(null, "POST", "/api/logout");
     }
 
+    /** ほかの拒否は本文のない 403 で、利用する人の番号を記録することを確かめる。 */
     @Test
     void otherDenialHasNoBodyAndRecordsUser() throws Exception {
         loggedInAs(new LoginUser(9, "n", "d", List.of()));
@@ -84,6 +89,7 @@ class ConfigPartsTest {
         verify(log).forbiddenRejected(9L, "POST", "/api/logout");
     }
 
+    /** ログインの情報が決めた形でないときは、番号なしで記録することを確かめる。 */
     @Test
     void unknownPrincipalHasNoNumber() throws Exception {
         loggedInAs("someone");
@@ -93,6 +99,7 @@ class ConfigPartsTest {
         verify(log).forbiddenRejected(null, "POST", "/api/logout");
     }
 
+    /** 後ろの処理の例外が、問い合わせ番号だけの 500 になることを確かめる。 */
     @Test
     void filterTurnsExceptionIntoInquiryNumber() throws Exception {
         ErrorRecorder recorder = mock(ErrorRecorder.class);
@@ -108,6 +115,7 @@ class ConfigPartsTest {
         assertEquals("{\"inquiryId\":\"id-1\"}", response.getContentAsString());
     }
 
+    /** 応答を送ったあとの例外は、記録だけにすることを確かめる。 */
     @Test
     void filterOnlyRecordsAfterResponseIsSent() throws Exception {
         ErrorRecorder recorder = mock(ErrorRecorder.class);
@@ -123,6 +131,7 @@ class ConfigPartsTest {
         verify(recorder).record(any());
     }
 
+    /** 例外がなければ、要求がそのまま後ろに渡ることを確かめる。 */
     @Test
     void filterPassesNormalRequest() throws Exception {
         MockFilterChain chain = new MockFilterChain();
@@ -132,6 +141,7 @@ class ConfigPartsTest {
         assertEquals(request, chain.getRequest());
     }
 
+    /** 設定の値を、中の置き換えをせずに登録に渡すことを確かめる。 */
     @Test
     void runnerPassesRawValue() {
         UserRegistrationService registration = mock(UserRegistrationService.class);
@@ -144,6 +154,7 @@ class ConfigPartsTest {
         verify(registration).register("[\"${unknown}\"]");
     }
 
+    /** 設定がないときは、null を登録に渡すことを確かめる。 */
     @Test
     void runnerPassesNullWhenNotSet() {
         UserRegistrationService registration = mock(UserRegistrationService.class);
@@ -153,6 +164,7 @@ class ConfigPartsTest {
         verify(registration).register(null);
     }
 
+    /** 合言葉の保存先、時計、Cookie の指定が、決めたとおりであることを確かめる。 */
     @Test
     void securityParts() {
         SecurityConfig config = new SecurityConfig();

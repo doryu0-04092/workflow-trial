@@ -16,6 +16,7 @@ public final class InputRules {
     /** メールアドレスの長さの上限(根拠は処理の設計書)。 */
     public static final int EMAIL_MAX = 254;
 
+    /** 値と静的メソッドだけのクラスなので、外から作らせない。 */
     private InputRules() {
     }
 

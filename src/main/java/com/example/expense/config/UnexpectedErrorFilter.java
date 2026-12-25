@@ -25,11 +25,13 @@ public class UnexpectedErrorFilter extends OncePerRequestFilter {
 
     private final ErrorResponseWriter writer;
 
+    /** エラーを記録する部品と、応答を書く部品を受け取る。 */
     public UnexpectedErrorFilter(ErrorRecorder errorRecorder, ErrorResponseWriter writer) {
         this.errorRecorder = errorRecorder;
         this.writer = writer;
     }
 
+    /** 後ろの処理を呼び、例外が出たら記録して、問い合わせ番号だけの応答に置き換える。 */
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws IOException {

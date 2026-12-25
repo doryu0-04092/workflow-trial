@@ -19,6 +19,7 @@ import java.util.function.IntConsumer;
 /** パスワードをハッシュにする道具。 */
 public final class PasswordHashTool {
 
+    /** 入口のメソッドだけを持つので、外から作らせない。 */
     private PasswordHashTool() {
     }
 
@@ -66,11 +67,13 @@ public final class PasswordHashTool {
         return 0;
     }
 
+    /** 端末から、画面に表示せずにパスワードを読む。入力が閉じられたら null。 */
     private static String readHidden(Console console) {
         char[] typed = console.readPassword("パスワード: ");
         return typed == null ? null : new String(typed);
     }
 
+    /** 標準入力から UTF-8 の1行を読む。入力がなければ null。 */
     private static String readLine(InputStream in) throws IOException {
         // newDecoder を渡すと、読めないバイトを別の文字に置き換えず、例外にする
         return new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8.newDecoder())).readLine();

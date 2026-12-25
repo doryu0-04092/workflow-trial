@@ -62,6 +62,7 @@ class LoginTimeIntegrationTest {
 
     private String name;
 
+    /** テストごとに新しい人を入れ、時計を始めの時刻にする。 */
     @BeforeEach
     void registerUser() {
         name = TestUsers.uniqueName();
@@ -69,14 +70,17 @@ class LoginTimeIntegrationTest {
         when(clock.instant()).thenReturn(START);
     }
 
+    /** 指定のパスワードでログインし、状態コードを返す。 */
     private int login(String entered) throws Exception {
         return new ApiClient(mockMvc).login(name, entered).getResponse().getStatus();
     }
 
+    /** テストの人を、データベースから読み直す。 */
     private UserAccount account() {
         return users.findByLoginName(name).orElseThrow();
     }
 
+    /** 5回の失敗のあと、15分の境目の前後の動きを確かめる。 */
     @Test
     void locksForFifteenMinutesAfterFiveFailures() throws Exception {
         for (int i = 1; i <= 4; i++) {
@@ -98,6 +102,7 @@ class LoginTimeIntegrationTest {
         assertEquals(null, account().lockedUntil());
     }
 
+    /** 成功で失敗の回数が0に戻ることを確かめる。 */
     @Test
     void successResetsFailureCount() throws Exception {
         for (int i = 0; i < 4; i++) {
@@ -111,6 +116,7 @@ class LoginTimeIntegrationTest {
         assertEquals(200, login(password));
     }
 
+    /** 回数の書き換えに失敗したら 500 になり、ログインの状態を作らないことを確かめる。 */
     @Test
     void failureToUpdateCountIsUnexpectedErrorAndMakesNoSession(CapturedOutput output) throws Exception {
         doThrow(new DataAccessResourceFailureException("row holds someone@example.com"))

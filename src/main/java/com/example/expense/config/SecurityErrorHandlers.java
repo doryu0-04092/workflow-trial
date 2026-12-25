@@ -27,6 +27,7 @@ public class SecurityErrorHandlers implements AuthenticationEntryPoint, AccessDe
 
     private final OperationLog operationLog;
 
+    /** 応答を書く部品と、操作の記録の部品を受け取る。 */
     public SecurityErrorHandlers(ErrorResponseWriter writer, OperationLog operationLog) {
         this.writer = writer;
         this.operationLog = operationLog;
@@ -56,6 +57,7 @@ public class SecurityErrorHandlers implements AuthenticationEntryPoint, AccessDe
     /** ログインしている人の番号。ログインしていなければ null。 */
     private static Long currentUserId() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        // instanceof の後ろの名前は、型が合ったときにその型として使える変数
         if (authentication != null && authentication.getPrincipal() instanceof LoginUser user) {
             return user.id();
         }

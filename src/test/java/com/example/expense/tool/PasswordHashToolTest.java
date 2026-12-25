@@ -30,11 +30,13 @@ class PasswordHashToolTest {
 
     private final ByteArrayOutputStream err = new ByteArrayOutputStream();
 
+    /** 道具を、指定の端末と入力で動かす。 */
     private int run(Console console, byte[] input) throws IOException {
         return PasswordHashTool.run(
                 console, new ByteArrayInputStream(input), new PrintStream(out, true), new PrintStream(err, true));
     }
 
+    /** 出力が、指定のパスワードのハッシュ1行だけであることを確かめる。 */
     private void assertHashOf(String password) {
         List<String> lines = out.toString().lines().toList();
         assertEquals(1, lines.size());
@@ -43,12 +45,14 @@ class PasswordHashToolTest {
         assertEquals("", err.toString());
     }
 
+    /** 何も出力せず、理由を出して失敗したことを確かめる。 */
     private void assertRefused(int status) {
         assertEquals(1, status);
         assertEquals("", out.toString());
         assertFalse(err.toString().isEmpty());
     }
 
+    /** 1行目だけを、空白を削らずに読むことを確かめる。 */
     @Test
     void readsOneLineAndPrintsOnlyHash() throws IOException {
         assertEquals(0, run(null, "  pw　 \r\nsecond\n".getBytes(StandardCharsets.UTF_8)));
@@ -56,6 +60,7 @@ class PasswordHashToolTest {
         assertHashOf("  pw　 ");
     }
 
+    /** 上限ちょうどの長さを受け付けることを確かめる。 */
     @Test
     void accepts128CodePoints() throws IOException {
         String password = "\uD842\uDFB7".repeat(128);
@@ -65,27 +70,32 @@ class PasswordHashToolTest {
         assertHashOf(password);
     }
 
+    /** 上限を超える長さを断り、値を出さないことを確かめる。 */
     @Test
     void refuses129CodePoints() throws IOException {
         assertRefused(run(null, "a".repeat(129).getBytes(StandardCharsets.UTF_8)));
         assertFalse(err.toString().contains("aaaa"));
     }
 
+    /** 入力がないときに断ることを確かめる。 */
     @Test
     void refusesNoInput() throws IOException {
         assertRefused(run(null, new byte[0]));
     }
 
+    /** 空の行を断ることを確かめる。 */
     @Test
     void refusesEmptyLine() throws IOException {
         assertRefused(run(null, "\n".getBytes(StandardCharsets.UTF_8)));
     }
 
+    /** UTF-8 として読めない入力を断ることを確かめる。 */
     @Test
     void refusesBytesThatAreNotUtf8() throws IOException {
         assertRefused(run(null, new byte[] {(byte) 0x82, (byte) 0xA0}));
     }
 
+    /** 端末があるときは、表示しない読み方を使うことを確かめる。 */
     @Test
     void readsFromConsoleWithoutEcho() throws IOException {
         Console console = mock(Console.class);
@@ -96,11 +106,13 @@ class PasswordHashToolTest {
         assertHashOf("typed");
     }
 
+    /** 端末の入力が閉じられたときに断ることを確かめる。 */
     @Test
     void refusesClosedConsole() throws IOException {
         assertRefused(run(mock(Console.class), new byte[0]));
     }
 
+    /** 失敗のときだけ、終える処理を呼ぶことを確かめる。 */
     @Test
     void exitIsCalledOnlyOnFailure() throws IOException {
         List<Integer> exits = new ArrayList<>();
@@ -113,6 +125,7 @@ class PasswordHashToolTest {
         assertEquals(List.of(1), exits);
     }
 
+    /** 入口が、標準入力と標準出力につながっていることを確かめる。 */
     @Test
     void mainReadsStandardInput() throws IOException {
         InputStream originalIn = System.in;

@@ -59,11 +59,13 @@ public class OperationLog {
         LOG.info("操作=権限がなく拒んだ 入口={} 利用する人={}", endpoint(method, path), who(userId));
     }
 
+    /** 記録に書く入口の名前を作る。決めた入口でなければ、送った人の打った文字を出さない言い方にする。 */
     private static String endpoint(String method, String path) {
         String endpoint = method + " " + path;
         return KNOWN_ENDPOINTS.contains(endpoint) ? endpoint : "挙げていない URL";
     }
 
+    /** 記録の「だれが」に書く文字を作る。 */
     private static String who(Long userId) {
         return userId == null ? "番号なし(ログインしていない)" : userId.toString();
     }

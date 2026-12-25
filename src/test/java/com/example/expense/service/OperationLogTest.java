@@ -18,6 +18,7 @@ class OperationLogTest {
 
     private final OperationLog log = new OperationLog();
 
+    /** 各操作の書き方と、決めた入口でない URL を出さないことを確かめる。 */
     @Test
     void writesUserNumberAndOperation(CapturedOutput output) {
         log.loginSucceeded(1);

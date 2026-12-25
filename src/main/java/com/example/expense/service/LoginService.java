@@ -34,6 +34,7 @@ public class LoginService {
     /** 部品の照合の仕組み。名前がないときは、偽のハッシュと照合する。 */
     private final DaoAuthenticationProvider provider;
 
+    /** 使う部品を受け取り、部品の照合の仕組みを組み立てる。 */
     public LoginService(
             UserRepository users,
             LoginAttemptService attempts,
@@ -67,6 +68,7 @@ public class LoginService {
         return Optional.empty();
     }
 
+    /** 名前とパスワードが合うかを、部品の照合の仕組みで確かめる。データベースの失敗は「違う」とせず、例外のまま上げる。 */
     private boolean matches(String loginName, String password) {
         try {
             provider.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(loginName, password));
@@ -77,6 +79,7 @@ public class LoginService {
         }
     }
 
+    /** 照合の仕組みが呼ぶ読み出し。名前がないときは例外にする(仕組みは偽のハッシュと照合する)。 */
     private UserDetails loadUser(String loginName) {
         Optional<UserAccount> found = loginName.indexOf('\0') >= 0
                 ? Optional.empty()
@@ -89,6 +92,7 @@ public class LoginService {
                 .orElseThrow(() -> new UsernameNotFoundException("利用する人がいない"));
     }
 
+    /** 表の1行から、ログインの状態に覚える形を作る。パスワードのハッシュは移さない。 */
     private static LoginUser toLoginUser(UserAccount user) {
         List<Role> roles = new ArrayList<>();
         if (user.isApplicant()) {

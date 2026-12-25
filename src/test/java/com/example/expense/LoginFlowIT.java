@@ -62,6 +62,7 @@ class LoginFlowIT {
         registry.add("app.users-json", () -> list(STARTUP_USER));
     }
 
+    /** 1人だけの一覧を JSON にする。 */
     private static String list(UserAccount user) {
         return JsonMapper.shared().writeValueAsString(List.of(Map.of(
                 "loginName", user.loginName(),
@@ -92,6 +93,7 @@ class LoginFlowIT {
 
         private String token;
 
+        /** 覚えている Cookie と合言葉を付けて送り、返った Cookie を覚える。 */
         private HttpResponse<String> send(String method, String path, String body)
                 throws IOException, InterruptedException {
             HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
@@ -113,15 +115,18 @@ class LoginFlowIT {
             return response;
         }
 
+        /** GET で送る。 */
         private HttpResponse<String> get(String path) throws IOException, InterruptedException {
             return send("GET", path, null);
         }
 
+        /** 合言葉を受け取って覚える。 */
         private String fetchToken() throws IOException, InterruptedException {
             token = JsonPath.read(get("/api/csrf-token").body(), "$.token");
             return token;
         }
 
+        /** 合言葉を受け取ってから、ログインする。 */
         private HttpResponse<String> login(String name, String password)
                 throws IOException, InterruptedException {
             fetchToken();
@@ -129,27 +134,32 @@ class LoginFlowIT {
                     .writeValueAsString(Map.of("loginName", name, "password", password)));
         }
 
+        /** Cookie の値から、ログインの状態の番号を取り出す。 */
         private String sessionId() {
             return new String(Base64.getDecoder().decode(cookie.substring("SESSION=".length())),
                     StandardCharsets.UTF_8);
         }
     }
 
+    /** 新しい申請者を入れて、ログインの名前を返す。 */
     private String register(String password) {
         String name = TestUsers.uniqueName();
         users.insertIfAbsent(TestUsers.applicant(name, password));
         return name;
     }
 
+    /** その番号のログインの状態の行の数。 */
     private int sessions(String sessionId) {
         return jdbc.queryForObject(
                 "SELECT COUNT(*) FROM spring_session WHERE session_id = ?", Integer.class, sessionId);
     }
 
+    /** users の表の行を、直接読む。 */
     private Map<String, Object> row(String name) {
         return jdbc.queryForMap("SELECT * FROM users WHERE login_name = ?", name);
     }
 
+    /** 起動で登録した人が、ログインからログアウトまで通ることを確かめる。 */
     @Test
     void startupRegisteredUserCanLoginAndLogout() throws Exception {
         Browser browser = new Browser();
@@ -181,6 +191,7 @@ class LoginFlowIT {
         assertEquals(401, browser.get("/api/me").statusCode());
     }
 
+    /** 30分使っていないログインの状態が、使えないことを確かめる。 */
     @Test
     void sessionUnusedFor30MinutesIsNotAccepted() throws Exception {
         String password = TestUsers.newPassword();
@@ -192,6 +203,7 @@ class LoginFlowIT {
         assertEquals(401, browser.get("/api/me").statusCode());
     }
 
+    /** 合言葉のない送信で、何も変わらないことを確かめる。 */
     @Test
     void requestWithoutTokenChangesNothing() throws Exception {
         String password = TestUsers.newPassword();
@@ -212,6 +224,7 @@ class LoginFlowIT {
         assertEquals(200, browser.get("/api/me").statusCode());
     }
 
+    /** 続けた失敗でログインできなくなり、応答は変わらず、期限のあとは入れることを確かめる。 */
     @Test
     void repeatedFailuresLockWithSameResponse() throws Exception {
         String password = TestUsers.newPassword();
@@ -240,6 +253,7 @@ class LoginFlowIT {
         assertEquals(null, row(name).get("locked_until"));
     }
 
+    /** ログインした人の再ログインで、失敗なら状態が残り、成功なら入れ替わることを確かめる。 */
     @Test
     void loggedInPersonCanLoginAgain() throws Exception {
         String password = TestUsers.newPassword();
@@ -257,6 +271,7 @@ class LoginFlowIT {
         assertEquals(0, sessions(first));
     }
 
+    /** 同時の失敗を、1つずつ数えることを確かめる。 */
     @Test
     void concurrentFailuresAreCountedOneByOne()throws Exception {
         String password = TestUsers.newPassword();
@@ -282,6 +297,7 @@ class LoginFlowIT {
         assertEquals(401, new Browser().login(name, password).statusCode());
     }
 
+    /** 本物のサーバーで、挙げていない URL の拒み方とエラーの形を確かめる。 */
     @Test
     void unlistedUrlsAreDeniedAndErrorsKeepTheirShape() throws Exception {
         Browser anonymous = new Browser();
@@ -306,6 +322,7 @@ class LoginFlowIT {
         assertEquals("", rejected.body());
     }
 
+    /** 予期しないエラーは問い合わせ番号だけを返し、ログインしないことを確かめる。 */
     @Test
     void unexpectedErrorReturnsOnlyInquiryNumber() throws Exception {
         String password = TestUsers.newPassword();
@@ -322,6 +339,7 @@ class LoginFlowIT {
         assertEquals(401, browser.get("/api/me").statusCode());
     }
 
+    /** 2つの登録が同時でも、行が重ならないことを確かめる。 */
     @Test
     void registrationByTwoInstancesAtOnceDoesNotDuplicate() throws Exception {
         UserAccount user = TestUsers.applicant(TestUsers.uniqueName(), TestUsers.newPassword());

@@ -44,6 +44,7 @@ class UserRegistrationServiceTest {
     private final UserRegistrationService service =
             new UserRegistrationService(users, JsonMapper.shared(), VALIDATOR);
 
+    /** 形の正しい1人分を作る。 */
     private static Map<String, Object> item() {
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("loginName", "taro");
@@ -54,6 +55,7 @@ class UserRegistrationServiceTest {
         return item;
     }
 
+    /** 値を JSON の文字にする。 */
     private static String json(Object value) {
         return JsonMapper.shared().writeValueAsString(value);
     }
@@ -69,6 +71,7 @@ class UserRegistrationServiceTest {
         verify(users, never()).insertIfAbsent(any());
     }
 
+    /** 正しい一覧の全員を、項目のとおりに登録することを確かめる。 */
     @Test
     void registersValidList() {
         Map<String, Object> second = item();
@@ -85,6 +88,7 @@ class UserRegistrationServiceTest {
         assertEquals(false, saved.getAllValues().get(1).isApplicant());
     }
 
+    /** 空の一覧は、だれも登録しないことを確かめる。 */
     @Test
     void emptyListRegistersNobody() {
         service.register("[]");
@@ -92,6 +96,7 @@ class UserRegistrationServiceTest {
         verify(users, never()).insertIfAbsent(any());
     }
 
+    /** 無い一覧や、並びや組の形でない一覧で止まることを確かめる。 */
     @Test
     void unreadableListStops() {
         for (String json : new String[] {null, "", "　", "{", "{}", "\"text\"", "[] []", "[1]", "[null]"}) {
@@ -101,6 +106,7 @@ class UserRegistrationServiceTest {
         verify(users, never()).insertIfAbsent(any());
     }
 
+    /** 項目が欠けている、空、文字でないときに止まることを確かめる。 */
     @Test
     void missingBlankOrNonTextItemsStop() {
         for (String field : new String[] {"loginName", "displayName", "email", "passwordHash"}) {
@@ -112,6 +118,7 @@ class UserRegistrationServiceTest {
         }
     }
 
+    /** 役割がない、形が違う、知らない名前のときに止まることを確かめる。 */
     @Test
     void badRolesStop() {
         assertStops("roles", item -> item.remove("roles"));
@@ -122,6 +129,7 @@ class UserRegistrationServiceTest {
         assertStops("roles", item -> item.put("roles", List.of("applicant")));
     }
 
+    /** ログインの名前の長さの境目と、前後の空白を確かめる。 */
     @Test
     void loginNameLengthAndSurroundingSpaces() {
         assertStops("loginName", item -> item.put("loginName", WIDE.repeat(101)));
@@ -134,6 +142,7 @@ class UserRegistrationServiceTest {
         verify(users).insertIfAbsent(any());
     }
 
+    /** 一覧の中で名前が重なると止まることを確かめる。 */
     @Test
     void duplicateLoginNameStops() {
         UserListException error = assertThrows(UserListException.class,
@@ -143,12 +152,14 @@ class UserRegistrationServiceTest {
         verify(users, never()).insertIfAbsent(any());
     }
 
+    /** 指定の長さの、形の正しいメールアドレスを作る。 */
     private static String emailOfLength(int length) {
         // 「@」の前は64文字まで、「@」の後ろの区切りは63文字までという形の決まりの中で長さを作る
         String domain = "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(length - 64 - 1 - 128);
         return "a".repeat(64) + "@" + domain;
     }
 
+    /** メールアドレスの長さの境目を確かめる。 */
     @Test
     void emailLengthBoundary() {
         assertEquals(254, emailOfLength(254).length());
@@ -159,6 +170,7 @@ class UserRegistrationServiceTest {
         verify(users).insertIfAbsent(any());
     }
 
+    /** 形の違うメールアドレスと、制御文字を含むもので止まることを確かめる。 */
     @Test
     void brokenEmailStops() {
         for (String email : new String[] {
@@ -169,6 +181,7 @@ class UserRegistrationServiceTest {
         }
     }
 
+    /** 方式や設定の値が違うハッシュで止まることを確かめる。 */
     @Test
     void wrongHashStops() {
         for (String hash : new String[] {
@@ -187,6 +200,7 @@ class UserRegistrationServiceTest {
         }
     }
 
+    /** 後ろの1人が崩れていれば、前の人も登録しないことを確かめる。 */
     @Test
     void brokenLaterItemPreventsAllInserts() {
         List<Object> list = new ArrayList<>(List.of(item()));
@@ -197,6 +211,7 @@ class UserRegistrationServiceTest {
         verify(users, never()).insertIfAbsent(any());
     }
 
+    /** 登録の失敗の例外に、データベースの文を持ち込まないことを確かめる。 */
     @Test
     void databaseErrorMessageIsNotCarried() {
         when(users.insertIfAbsent(any())).thenThrow(new DataIntegrityViolationException("row taro@example.com"));

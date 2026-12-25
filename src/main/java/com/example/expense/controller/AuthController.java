@@ -48,6 +48,7 @@ public class AuthController {
     /** ログインの情報を、ログインの状態に保存する部品。 */
     private final SecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
 
+    /** ログインのサービス、操作の記録、合言葉の保存先を受け取る。 */
     public AuthController(LoginService loginService, OperationLog operationLog, CsrfTokenRepository csrfTokens) {
         this.loginService = loginService;
         this.operationLog = operationLog;
@@ -113,6 +114,7 @@ public class AuthController {
         csrfTokens.saveToken(csrfTokens.generateToken(request), request, response);
     }
 
+    /** ログインしている人から、応答に出してよい表示の名前と役割だけを取り出す。 */
     private static UserResponse toResponse(LoginUser user) {
         return new UserResponse(user.displayName(), user.roles());
     }
