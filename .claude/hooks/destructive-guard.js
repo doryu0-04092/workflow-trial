@@ -1,19 +1,26 @@
-// 会話全体に掛ける、消す操作の守りの hook。
+// 会話全体に掛ける、破壊的な操作の守りの hook。
 // 存在理由: AI が打つコマンドで、作業のフォルダやホーム、Git の記録、守りのファイルまで、
-// まとめて消してしまう事故を防ぐ。また、手元の Docker のデータ（テスト用のデータベースなど）を
-// 消す操作を、エージェントにはさせず、相談役のときはユーザーの確認を挟む。
+// まとめて消してしまう事故や、ディスクを壊す事故を防ぐ。また、取り返しのつかない操作
+// （手元の Docker のデータを消す、作ったものを外に公開する、まだコミットしていない変更を捨てる、
+// データベースの表を消す、GitHub のリリースやリポジトリを消す、探す道具で見つけたものを消す）を、
+// エージェントにはさせず、相談役のときはユーザーの確認を挟む。
 //
 // Claude Code は、Bash・PowerShell・Monitor を使う前に、このスクリプトを呼ぶ（PreToolUse）。
 // 標準入力に JSON（tool_name、tool_input、サブエージェントの中なら agent_id）が渡される。
 // 返し方は次のとおり。
-//   終了コード 2: 止める（一括の削除、エージェントの Docker の消す操作、想定外の異常）
-//   標準出力の JSON の "ask": 確認の画面を出す（相談役の Docker の消す操作）
+//   終了コード 2: 止める（だれの操作でも止めるもの、エージェントの確認の要る操作、想定外の異常）
+//   標準出力の JSON の "ask": 確認の画面を出す（相談役の確認の要る操作）
 //   何も出さず終了コード 0: 何も決めない（それ以外のコマンド）
+// 1つのコマンドの文に、止める操作と確認の要る操作が一緒にあるときは、止めるほうを優先する。
 // このスクリプトは、渡されたコマンドを実行しない。
 // node が見つからない、時間切れなど、スクリプトの外の異常は、設定の onFailure: "block" で止める。
-// わざと書き方を変えてすり抜ける形（別のシェルに文字列で渡すなど）までは防がない。
+// わざと書き方を変えてすり抜ける形（別のシェルに文字列で渡す、$( … ) の中、パイプで消し先を渡すなど）
+// までは防がない。
 
+// 'use strict' は、書き間違い（宣言していない変数への代入など）を、黙って通さずに異常として扱う指定。
 'use strict';
+
+const path = require('path');
 
 // 止める理由を標準エラーに書いて、終了コード 2 で終わる。
 function block(reason) {
@@ -31,14 +38,27 @@ function failClosed(error) {
 process.on('uncaughtException', failClosed);
 process.on('unhandledRejection', failClosed);
 
+// だれの操作でも止めるものの理由。
 const BULK_REASON =
-  'まとめて消す操作（ルート、ホーム、ドライブ、今のフォルダ、上のフォルダ、Git の記録、すべての指定）は、どの役も行いません';
-const DOCKER_AGENT_REASON = 'Docker のデータなどを消す操作は、エージェントでは行いません';
-const DOCKER_ASK_REASON =
-  'Docker のデータなどを消す操作です（使っていないものの一括削除、データの保存場所の削除など）。消してよいか確認してください';
+  'まとめて消す操作（ルート、ホーム、ドライブ、今のフォルダ、上のフォルダ、作業のフォルダとその上のフォルダ、Git の記録、守りのファイルを置くフォルダ .claude、すべての指定）は、どの役も行いません';
+const SUDO_REASON = '管理者の権限を付けて中身ごと消す操作は、どの役も行いません';
+const DISK_REASON = 'ディスクを書きつぶす操作や作り直す操作は、どの役も行いません';
+
+// 確認の要る操作の種類と、その説明。エージェントでは止め、相談役では確認の画面を出す。
+const CONFIRM_LABELS = {
+  docker: 'Docker のデータなどを消す操作（使っていないものの一括削除、データの保存場所の削除など）',
+  publish: '作ったものを外に公開する操作（部品の配布先や、Docker のイメージ置き場への送り出し）',
+  git: 'まだコミットしていない変更や退避した変更を、まとめて捨てる Git の操作',
+  database: 'データベースの表などを丸ごと消す操作',
+  github: 'GitHub のリリースやリポジトリを消す操作',
+  find: 'ファイルを探す道具で、見つかったものを消す操作',
+};
 
 // 削除の命令の名前（小文字で比べる）。rm は Bash の命令で、PowerShell では Remove-Item の別名でもある。
 const DELETE_COMMANDS = new Set(['rm', 'remove-item', 'ri', 'rd', 'rmdir', 'del', 'erase']);
+
+// ディスクを書きつぶす、作り直す命令の名前（小文字で比べる）。mkfs.ext4 のような形は、別に見る。
+const DISK_COMMANDS = new Set(['dd', 'mkfs', 'format-volume', 'clear-disk', 'initialize-disk', 'diskpart']);
 
 // 命令の前に付けて、後ろの命令を動かすだけの言葉。これらは読み飛ばして、後ろの命令を見る。
 // 値には、その言葉の指定のうち、後ろに値を1つ取るもの（sudo -u root の root など）を並べる。
@@ -57,6 +77,22 @@ const WRAPPERS = new Map([
 // Docker で、後ろに prune を付けると使っていないものをまとめて消す対象の名前。
 const PRUNE_TARGETS = new Set(['system', 'container', 'image', 'volume', 'network', 'builder', 'buildx']);
 
+// 部品を配布先に送り出す命令の名前（後ろに publish を付けたとき）。
+const PUBLISH_TOOLS = new Set(['npm', 'pnpm', 'yarn']);
+
+// Maven と、このプロジェクトの Maven の入り口（Maven Wrapper）の名前。
+const MAVEN_TOOLS = new Set(['mvn', 'mvnw']);
+
+// Git の命令の前に付く指定のうち、後ろに値を1つ取るもの（git -C フォルダ など）。
+const GIT_GLOBAL_VALUE_FLAGS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
+
+// 作業のフォルダの場所。Claude Code が hook に渡す CLAUDE_PROJECT_DIR を使い、
+// ないときは、このスクリプトの場所（.claude/hooks/）から2つ上をたどる。
+// 比べやすいように、下の normalizeAbsolute の形にそろえておく。
+const WORKSPACE = normalizeAbsolute(
+  process.env.CLAUDE_PROJECT_DIR || path.resolve(__dirname, '..', '..'),
+);
+
 // コマンドの文を、命令ごとのかたまりに分ける。
 // ; & | と改行で区切る（&& と || も、この2文字の繰り返しとして区切られる）。
 // 引用符の中も区切るので、文字の中に区切りがあると、余分に分かれる（止める側に寄る）。
@@ -72,21 +108,24 @@ function tokenize(segment) {
     .filter((w) => w !== '');
 }
 
-// 命令の名前を取り出す。パス付き（/bin/rm）や .exe 付きでも、名前だけにして小文字にする。
+// 命令の名前を取り出す。パス付き（/bin/rm、./mvnw）や .exe・.cmd・.bat 付きでも、名前だけにして小文字にする。
 function commandName(word) {
   const base = word.replace(/\\/g, '/').split('/').pop();
-  return base.replace(/\.exe$/i, '').toLowerCase();
+  return base.replace(/\.(exe|cmd|bat)$/i, '').toLowerCase();
 }
 
 // 前に付く言葉（sudo など）、その言葉の指定（-u など）、環境変数の代入（A=b）を読み飛ばし、
-// 命令の位置を返す。
-function findCommandIndex(words) {
+// 命令の位置（index）と、読み飛ばした言葉に sudo があったか（sudo）を返す。命令がなければ index は -1。
+function findCommand(words) {
   let i = 0;
+  let sudo = false;
   while (i < words.length) {
     const w = words[i];
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) { i++; continue; }
-    const valueFlags = WRAPPERS.get(commandName(w));
+    const name = commandName(w);
+    const valueFlags = WRAPPERS.get(name);
     if (valueFlags) {
+      if (name === 'sudo') sudo = true;
       i++;
       while (i < words.length && words[i].startsWith('-')) {
         // 値を取る指定なら、その値も飛ばす（-u root）。-uroot のように続けて書いた形は、1語なので飛ばさない。
@@ -94,9 +133,9 @@ function findCommandIndex(words) {
       }
       continue;
     }
-    return i;
+    return { index: i, sudo };
   }
-  return -1;
+  return { index: -1, sudo };
 }
 
 // 削除の指定のうち、中身ごと（再帰で）消す指定があるかを調べる。
@@ -111,14 +150,36 @@ function isRecursiveFlag(word) {
   return lower.length >= 2 && '-recurse'.startsWith(lower);
 }
 
+// 省略なしの場所の指定を、比べやすい形にそろえる。
+//   \ を / に、大文字を小文字に、Windows のドライブの書き方（C:/…）を Git Bash の書き方（/c/…）にそろえ、
+//   . と .. をたたみ、後ろの / と /* を外す。
+// 省略なしの場所の指定でない（/ でもドライブでも始まらない）ときは、null を返す。
+function normalizeAbsolute(word) {
+  let t = word.replace(/\\/g, '/').toLowerCase();
+  const drive = /^([a-z]):(\/|$)/.exec(t);
+  if (drive) t = '/' + drive[1] + t.slice(2);
+  if (!t.startsWith('/')) return null;
+  // path.posix.normalize は、/ で区切る書き方のまま、. と .. と続いた / をたたむ（/a/./b/../c → /a/c）。
+  t = path.posix.normalize(t);
+  let prev;
+  do {
+    prev = t;
+    t = t.replace(/\/\*$/, '').replace(/\/+$/, '');
+  } while (t !== prev);
+  return t;
+}
+
 // 消し先が、まとめて消してはいけない場所かを調べる。
 // 区切りの \ を / にそろえ、後ろの /* や / を外してから、次のどれかなら危ないとする。
 //   ルート（/）、ホーム（~、$HOME）、今のフォルダ（.）、上のフォルダ（..）、Git の記録（.git）、
-//   すべての指定（*）、Windows のドライブ（C:\、/c/ など）
-// 作業のフォルダの中の小さなフォルダ（dir や dir/*）は、ふつうの削除として通す。
+//   すべての指定（*）、Windows のドライブ（C:\、/c/ など）、
+//   守りのファイルを置くフォルダ（.claude）とその下、
+//   作業のフォルダか、それを含む上のフォルダを、省略なしの場所の指定で指したもの
+// 作業のフォルダの中の小さなフォルダ（dir や dir/*、省略なしの場所の指定で指したものも）は、ふつうの削除として通す。
 function isDangerousTarget(word) {
   let t = word.replace(/\\/g, '/').toLowerCase();
   // ${HOME} の形をそろえる。語の後ろのかっこを外す処理（tokenize）で ${home になっていることもある。
+  // replace の2つ目に関数を渡すと、当たった部分ごとに関数が呼ばれ、( ) で取り出した部分（name）が渡される。
   t = t.replace(/^\$\{([a-z_]+)\}?/, (_, name) => '$' + name);
   if (t === '*' || t === '.*') return true;
   // 後ろの "/*" と "/" を、なくなるまで外す（"./*" → "."、"/c/" → "/c"、"/" → ""）。
@@ -134,39 +195,182 @@ function isDangerousTarget(word) {
   const parts = t.split('/').filter((p) => p !== '');
   if (parts.length > 0 && parts.every((p) => p === '.' || p === '..')) return true; // 今と上のフォルダ
   if (parts.length > 0 && parts[parts.length - 1] === '.git') return true; // Git の記録
+  if (parts.includes('.claude')) return true; // 守りのファイルを置くフォルダとその下
+  // 作業のフォルダそのものか、それを含む上のフォルダ（作業のフォルダがその下にある場所）。
+  const absolute = normalizeAbsolute(word);
+  if (absolute !== null && WORKSPACE !== null) {
+    if (absolute === WORKSPACE || WORKSPACE.startsWith(absolute + '/')) return true;
+  }
   return false;
+}
+
+// 1つのかたまりが、中身ごと消す削除の命令か（再帰の指定があるか）を調べる。
+function isRecursiveDelete(words, at) {
+  if (!DELETE_COMMANDS.has(commandName(words[at]))) return false;
+  return words.slice(at + 1).some(isRecursiveFlag);
 }
 
 // 1つのかたまりが、まとめて消す操作かを調べる。
 function isBulkDelete(words, at) {
-  if (!DELETE_COMMANDS.has(commandName(words[at]))) return false;
-  const rest = words.slice(at + 1);
-  if (!rest.some(isRecursiveFlag)) return false;
+  if (!isRecursiveDelete(words, at)) return false;
   // 指定（- で始まる語）でないものを、消し先とみなす。"--" は、指定の終わりの印なので外す。
-  return rest.filter((w) => w !== '--' && !w.startsWith('-')).some(isDangerousTarget);
+  return words.slice(at + 1).filter((w) => w !== '--' && !w.startsWith('-')).some(isDangerousTarget);
+}
+
+// 1つのかたまりが、ディスクを書きつぶす、作り直す命令かを調べる（mkfs.ext4 のような形も）。
+function isDiskCommand(words, at) {
+  const name = commandName(words[at]);
+  return DISK_COMMANDS.has(name) || name.startsWith('mkfs.');
 }
 
 // 1つのかたまりが、Docker の消す操作かを調べる。
 //   prune: system・container・image・volume・network・builder（buildx）の後ろの prune
 //   volume rm（volume remove）
 //   compose down に -v か --volumes を付けたもの（docker compose と docker-compose の両方）
+//   rm（container rm、container remove）に -v か --volumes を付けたもの（入れ物をデータの保存場所ごと消す）
 function isDockerDelete(words, at) {
   const name = commandName(words[at]);
   if (name !== 'docker' && name !== 'docker-compose') return false;
   const rest = words.slice(at + 1);
   // 指定でない語だけを並べる（-H host のような値付きの指定の値も混ざるが、並びで見るので困らない）。
-  const positionals = rest.filter((w) => !w.startsWith('-'));
+  const positionals = rest.filter((w) => !w.startsWith('-')).map((w) => w.toLowerCase());
   const flags = rest.filter((w) => w.startsWith('-')).map((w) => w.toLowerCase());
   for (let i = 1; i < positionals.length; i++) {
-    const before = positionals[i - 1].toLowerCase();
-    const here = positionals[i].toLowerCase();
+    const before = positionals[i - 1];
+    const here = positionals[i];
     if (here === 'prune' && PRUNE_TARGETS.has(before)) return true;
     if (before === 'volume' && (here === 'rm' || here === 'remove')) return true;
   }
-  const isCompose = name === 'docker-compose' || positionals.some((w) => w.toLowerCase() === 'compose');
-  const isDown = positionals.some((w) => w.toLowerCase() === 'down');
+  const isCompose = name === 'docker-compose' || positionals.includes('compose');
+  const isDown = positionals.includes('down');
   const removesVolumes = flags.some((f) => f === '-v' || f.split('=')[0] === '--volumes');
-  return isCompose && isDown && removesVolumes;
+  if (isCompose && isDown && removesVolumes) return true;
+  // docker rm の短い指定は -f・-l・-v で、-fv のようにまとめても書ける。v を含めば保存場所ごと消す。
+  const rmVolumes = flags.some((f) => /^-[flv]+$/.test(f) && f.includes('v')) ||
+    flags.some((f) => f.split('=')[0] === '--volumes');
+  const isRm = name === 'docker' && (positionals[0] === 'rm' ||
+    positionals.some((w, i) => i > 0 && positionals[i - 1] === 'container' && (w === 'rm' || w === 'remove')));
+  return isRm && rmVolumes;
+}
+
+// 1つのかたまりが、作ったものを外に公開する操作かを調べる。
+//   npm publish（pnpm publish、yarn publish、yarn npm publish も）
+//   mvn deploy（mvn clean deploy のように、ほかの段階と並べた形や、deploy:deploy の形も）。./mvnw と mvnw.cmd も
+//   docker push、docker image push、docker compose push（docker manifest push など、push を含む形も）、
+//   docker buildx build --push（作ってすぐ送り出す形）
+function isPublish(words, at) {
+  const name = commandName(words[at]);
+  const rest = words.slice(at + 1);
+  const positionals = rest.filter((w) => !w.startsWith('-')).map((w) => w.toLowerCase());
+  if (PUBLISH_TOOLS.has(name)) return positionals.includes('publish');
+  if (MAVEN_TOOLS.has(name)) return positionals.some((w) => w === 'deploy' || w.startsWith('deploy:'));
+  if (name === 'docker' || name === 'docker-compose') {
+    if (positionals.includes('push')) return true;
+    return rest.some((w) => w.toLowerCase().split('=')[0] === '--push');
+  }
+  return false;
+}
+
+// 語が、作業のフォルダ全体を指す Git の場所の指定（.、./、*、:/ など）かを調べる。
+function isWholeTreePathspec(word) {
+  let t = word;
+  let prev;
+  do {
+    prev = t;
+    t = t.replace(/\/\*$/, '').replace(/\/+$/, '');
+  } while (t !== prev);
+  return t === '.' || t === '*' || t === ':' || t === ':*';
+}
+
+// git clean の指定に、試すだけの指定（-n、--dry-run）があるかを調べる。
+// -nfd のようにまとめた短い指定の中の n も拾う。-e（除外の型）の値は、指定として見ない
+// （git clean -fd -e -n の -n は型の値で、試すだけの指定ではない）。
+// まとめた短い指定の中で e が出たら、その後ろの文字はすべて型の値になる（-fen の n は値）。
+function isCleanDryRun(args) {
+  for (let i = 0; i < args.length; i++) {
+    const w = args[i];
+    if (w === '--') return false; // ここから後ろは場所の指定
+    if (w === '--dry-run') return true;
+    if (w === '--exclude') { i++; continue; } // 次の語は値
+    if (w.startsWith('--')) continue;
+    if (/^-[a-zA-Z]+$/.test(w)) {
+      for (let j = 1; j < w.length; j++) {
+        if (w[j] === 'n') return true;
+        if (w[j] === 'e') {
+          if (j === w.length - 1) i++; // -e だけ、または -fde のように末尾が e なら、次の語が値
+          break;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+// 1つのかたまりが、まだコミットしていない変更や退避した変更をまとめて捨てる Git の操作かを調べる。
+//   checkout: 場所の指定が作業のフォルダ全体（git checkout .、git checkout -- .、git checkout HEAD -- .）か、
+//             -f（--force）を付けたもの
+//   switch: --discard-changes か -f（--force）を付けたもの
+//   restore: 場所の指定が作業のフォルダ全体で、作業のフォルダの中身を戻すもの
+//            （--staged だけの形は、コミットに入れる準備だけを取り消すので外す。--staged --worktree は当たる）
+//   stash drop、stash clear
+//   reset --hard
+//   clean（-n、--dry-run を付けた、試すだけの形は外す）
+function isGitDiscard(words, at) {
+  if (commandName(words[at]) !== 'git') return false;
+  // git の後ろの指定（-C フォルダ など）を飛ばして、git の命令（checkout など）を探す。
+  let i = at + 1;
+  while (i < words.length && words[i].startsWith('-')) {
+    i += GIT_GLOBAL_VALUE_FLAGS.has(words[i]) ? 2 : 1;
+  }
+  if (i >= words.length) return false;
+  const sub = words[i].toLowerCase();
+  const args = words.slice(i + 1);
+  const positionals = args.filter((w) => !w.startsWith('-'));
+  const flags = args.filter((w) => w.startsWith('-'));
+  const hasShort = (letter) => flags.some((f) => /^-[a-zA-Z]+$/.test(f) && f.includes(letter));
+  const wholeTree = positionals.some(isWholeTreePathspec);
+  switch (sub) {
+    case 'checkout':
+      return wholeTree || flags.includes('--force') || hasShort('f');
+    case 'switch':
+      return flags.includes('--discard-changes') || flags.includes('--force') || hasShort('f');
+    case 'restore': {
+      if (!wholeTree) return false;
+      const staged = flags.includes('--staged') || hasShort('S');
+      const worktree = flags.includes('--worktree') || hasShort('W');
+      return !staged || worktree;
+    }
+    case 'stash':
+      return positionals.length > 0 && ['drop', 'clear'].includes(positionals[0].toLowerCase());
+    case 'reset':
+      return flags.includes('--hard');
+    case 'clean':
+      return !isCleanDryRun(args);
+    default:
+      return false;
+  }
+}
+
+// 1つのかたまりが、GitHub のリリースかリポジトリを消す操作（gh release delete、gh repo delete）かを調べる。
+function isGithubDelete(words, at) {
+  if (commandName(words[at]) !== 'gh') return false;
+  const positionals = words.slice(at + 1).filter((w) => !w.startsWith('-')).map((w) => w.toLowerCase());
+  return positionals.some((w, i) => i > 0 && w === 'delete' && ['release', 'repo'].includes(positionals[i - 1]));
+}
+
+// 1つのかたまりが、ファイルを探す道具（find）で、見つかったものを消す操作かを調べる。
+//   -delete、または -exec・-execdir・-ok・-okdir の後ろに削除の命令（rm など）を呼ぶ形
+function isFindDelete(words, at) {
+  if (commandName(words[at]) !== 'find') return false;
+  const rest = words.slice(at + 1);
+  return rest.some((w, i) => {
+    if (w === '-delete') return true;
+    if (!['-exec', '-execdir', '-ok', '-okdir'].includes(w)) return false;
+    // -exec の後ろの命令にも、sudo などの前に付く言葉がありうるので、同じ読み飛ばしを使う。
+    const inner = rest.slice(i + 1);
+    const found = findCommand(inner);
+    return found.index >= 0 && DELETE_COMMANDS.has(commandName(inner[found.index]));
+  });
 }
 
 // "ask" を返す。標準出力には、この JSON だけを出す。
@@ -187,19 +391,39 @@ function judge(text) {
   const command = toolInput.command;
   if (typeof command !== 'string') block('hook の入力を読めませんでした');
 
-  let docker = false;
+  // 確認の要る操作の種類を集める（Set は、同じ種類を1つにまとめる入れ物）。
+  const confirm = new Set();
+  let hasPsql = false;
   for (const segment of splitSegments(command)) {
     const words = tokenize(segment);
-    const at = findCommandIndex(words);
+    const found = findCommand(words);
+    const at = found.index;
     if (at < 0) continue;
-    if (isBulkDelete(words, at)) block(BULK_REASON); // だれの操作でも止める
-    if (isDockerDelete(words, at)) docker = true;
+    // だれの操作でも止めるものは、見つけた時点で止める（確認の要る操作より先に決まる）。
+    if (isBulkDelete(words, at)) block(BULK_REASON);
+    // 管理者の権限を付けた、探す道具で見つけたものを消す形（sudo find / -delete など）も、
+    // 中身ごと消す操作と同じ働きなので、確認の画面にせずに止める。
+    if (found.sudo && (isRecursiveDelete(words, at) || isFindDelete(words, at))) block(SUDO_REASON);
+    if (isDiskCommand(words, at)) block(DISK_REASON);
+    if (isDockerDelete(words, at)) confirm.add('docker');
+    if (isPublish(words, at)) confirm.add('publish');
+    if (isGitDiscard(words, at)) confirm.add('git');
+    if (isGithubDelete(words, at)) confirm.add('github');
+    if (isFindDelete(words, at)) confirm.add('find');
+    const name = commandName(words[at]);
+    if (name === 'psql') hasPsql = true;
+    if (name === 'dropdb') confirm.add('database');
   }
-  if (!docker) return; // 消す操作がなければ、何も決めない
+  // psql の SQL は引用符の中に ; を含むことがあり、かたまりに分けると切れるので、
+  // コマンドの文の全体で DROP を探す（大文字と小文字を区別しない。\b は語の切れ目で、dropdb には当たらない）。
+  if (hasPsql && /\bdrop\b/i.test(command)) confirm.add('database');
+  if (confirm.size === 0) return; // 確認の要る操作がなければ、何も決めない
 
+  // [...confirm] は、Set の中身を並び（配列）に移す書き方。
+  const labels = [...confirm].map((key) => CONFIRM_LABELS[key]).join('、');
   // agent_id は、サブエージェントの中で呼ばれたときだけ付く（今の Google Cloud の道具の守りと同じ見分け方）。
-  if (parsed.agent_id) block(DOCKER_AGENT_REASON);
-  ask(DOCKER_ASK_REASON);
+  if (parsed.agent_id) block(labels + 'は、エージェントでは行いません');
+  ask(labels + 'です。行ってよいか確認してください');
 }
 
 let input = '';
