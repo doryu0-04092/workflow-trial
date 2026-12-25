@@ -51,13 +51,45 @@ function isUnderTestJava(projectDir, absolutePath) {
   return normalizeForCompare(absolutePath).startsWith(base);
 }
 
+// 本物の Git の場所（絶対パス）を、PATH から探して返す。見つからなければ null を返す。
+//   存在理由: Windows では、コマンドの名前だけ（'git'）で呼ぶと、PATH より先に、今のフォルダや
+//   cwd に置いた同じ名前のファイルが動くことがある（2026-12-26 に手元で測った。環境の変数
+//   NoDefaultCurrentDirectoryInExePath がないときは、作業のフォルダに置いた偽物の git.exe が動いた）。
+//   そこで、PATH の中の絶対パスのフォルダだけを順に見て、作業のフォルダの外にある git を絶対パスで使う。
+//   相対の書き方（. など）のフォルダと、作業のフォルダの中のフォルダは、壊す役が物を置けるので使わない。
+function findRealGit(projectDir) {
+  const exeName = process.platform === 'win32' ? 'git.exe' : 'git';
+  const projectBase = normalizeForCompare(path.resolve(projectDir)) + '/';
+  const dirs = (process.env.PATH || '').split(path.delimiter);
+  for (const dir of dirs) {
+    if (dir === '' || !path.isAbsolute(dir)) continue;
+    const resolvedDir = path.resolve(dir);
+    if ((normalizeForCompare(resolvedDir) + '/').startsWith(projectBase)) continue;
+    const candidate = path.join(resolvedDir, exeName);
+    try {
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch (e) {
+      // そのフォルダには git がない（または読めない）。次のフォルダを見る。
+    }
+  }
+  return null;
+}
+
 // ファイルが Git の記録に入っているか（今あるテストか）を確かめる。
 //   git ls-files --error-unmatch は、記録に入っていれば終了コード 0、入っていなければ 1 で終わる
-//   （2026-12-25 に手元で測った。git 自身の異常、たとえばリポジトリでないときは 128 だった）。
+//   （2026-12-26 に手元で測った。git 自身の異常、たとえばリポジトリでないときは 128 だった）。
 //   git が動かない、時間切れ、0 と 1 のほかの終わり方など、確かめられないときは、
 //   記録に入っているものとして扱う（止める側に倒す）。「入っていない」と見なすのは 1 のときだけ。
+//   本物の Git が見つからないときは、確かめられないので止める。
 function isTrackedByGit(projectDir, absolutePath) {
-  const result = spawnSync('git', ['ls-files', '--error-unmatch', '--', absolutePath], {
+  const gitPath = findRealGit(projectDir);
+  if (gitPath === null) block('本物の Git が見つからないため、今あるテストかを確かめられません');
+  // GIT_LITERAL_PATHSPECS=1 は、渡した名前の中の [ ] * ? などを「型」として読ませず、
+  // 書いたとおりの文字として読ませる Git の指定（公式の資料: git の ENVIRONMENT VARIABLES）。
+  // 存在理由: 型として読まれると、記録にない新しいファイルの名前（例: a[bc].java）が、
+  // 記録にある別のファイル（ab.java）に当たり、今あるテストと誤って見なされるため（2026-12-26 に手元で測った）。
+  const result = spawnSync(gitPath, ['ls-files', '--error-unmatch', '--', absolutePath], {
+    env: Object.assign({}, process.env, { GIT_LITERAL_PATHSPECS: '1' }),
     cwd: projectDir,
     encoding: 'utf8',
     timeout: 10000,
@@ -116,6 +148,13 @@ function checkWrite(projectDir, toolInput) {
   const absolutePath = resolveRealPath(path.resolve(projectDir, filePath));
   if (!isUnderTestJava(fs.realpathSync.native(projectDir), absolutePath)) {
     block('書けるのは、作業のフォルダの src/test/java の下だけです（' + filePath + '）');
+  }
+  // 壊す役のテストは、ファイルの名前に Breaker を含める決まり（breaker.md）。
+  //   存在理由: テストの側に本番と同じ名前のクラスを置くと、テストを流すときに本番の代わりに読まれ、
+  //   壊れているのに通ったように見えることがあるため。名前は、本当の場所に直したあとのファイル名
+  //   （path.basename。フォルダの名前は含まない）で、大文字と小文字も区別して確かめる。
+  if (!path.basename(absolutePath).includes('Breaker')) {
+    block('書けるのは、ファイルの名前に Breaker を含むテストだけです（' + filePath + '）');
   }
   if (fs.existsSync(absolutePath) && isTrackedByGit(projectDir, absolutePath)) {
     block('今あるテストは書き換えられません。新しいファイルに書いてください（' + filePath + '）');
