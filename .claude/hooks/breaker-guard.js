@@ -52,8 +52,10 @@ function isUnderTestJava(projectDir, absolutePath) {
 }
 
 // ファイルが Git の記録に入っているか（今あるテストか）を確かめる。
-//   git ls-files --error-unmatch は、記録に入っていれば終了コード 0、入っていなければ 0 以外で終わる。
-//   git が動かないなど、確かめられないときは、記録に入っているものとして扱う（止める側に倒す）。
+//   git ls-files --error-unmatch は、記録に入っていれば終了コード 0、入っていなければ 1 で終わる
+//   （2026-12-25 に手元で測った。git 自身の異常、たとえばリポジトリでないときは 128 だった）。
+//   git が動かない、時間切れ、0 と 1 のほかの終わり方など、確かめられないときは、
+//   記録に入っているものとして扱う（止める側に倒す）。「入っていない」と見なすのは 1 のときだけ。
 function isTrackedByGit(projectDir, absolutePath) {
   const result = spawnSync('git', ['ls-files', '--error-unmatch', '--', absolutePath], {
     cwd: projectDir,
@@ -61,7 +63,8 @@ function isTrackedByGit(projectDir, absolutePath) {
     timeout: 10000,
   });
   if (result.error || result.status === null) return true;
-  return result.status === 0;
+  if (result.status === 1) return false;
+  return true;
 }
 
 // Windows に特有の、別の場所を指したり見分けをずらしたりできる書き方を見つける。
