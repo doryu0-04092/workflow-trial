@@ -1,0 +1,35 @@
+/*
+ * 役割: エラーの応答の本文の形。
+ * 存在理由: どこで出すエラーも、同じ形と同じ文にするため。打ち込まれた値は入れない。
+ */
+package com.example.expense.dto;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.List;
+
+/**
+ * エラーの本文。
+ *
+ * @param code 記号(E-1 など)
+ * @param message 文
+ * @param fields 正しくない欄の名前(E-7 のときだけ)
+ */
+// NON_NULL は、値が無い項目を JSON に出さない指定
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public record ErrorResponse(String code, String message, List<String> fields) {
+
+    /** E-1: 偽の送信とみなした。 */
+    public static final ErrorResponse FORGED_REQUEST =
+            new ErrorResponse("E-1", "この送信は受け付けられません。", null);
+
+    /** E-2: ログインしていない。 */
+    public static final ErrorResponse LOGIN_REQUIRED = new ErrorResponse("E-2", "ログインが必要です。", null);
+
+    /** E-8: ログインに失敗した(理由にかかわらず同じ)。 */
+    public static final ErrorResponse LOGIN_FAILED = new ErrorResponse("E-8", "ログインできません。", null);
+
+    /** E-7: 入力が正しくない。 */
+    public static ErrorResponse invalidInput(List<String> fields) {
+        return new ErrorResponse("E-7", "入力が正しくありません。", fields);
+    }
+}

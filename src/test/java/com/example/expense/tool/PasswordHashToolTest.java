@@ -1,0 +1,130 @@
+/*
+ * 役割: パスワードをハッシュにする道具の単体のテスト。
+ * 存在理由: 標準入力から読むこと、出すのがハッシュだけであること、長さの上限を確かめるため。
+ */
+package com.example.expense.tool;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.example.expense.config.PasswordHashing;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.Console;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** ハッシュにする道具。 */
+class PasswordHashToolTest {
+
+    private final ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+    private final ByteArrayOutputStream err = new ByteArrayOutputStream();
+
+    private int run(Console console, byte[] input) throws IOException {
+        return PasswordHashTool.run(
+                console, new ByteArrayInputStream(input), new PrintStream(out, true), new PrintStream(err, true));
+    }
+
+    private void assertHashOf(String password) {
+        List<String> lines = out.toString().lines().toList();
+        assertEquals(1, lines.size());
+        assertTrue(lines.get(0).startsWith("$argon2id$v=19$m=19456,t=2,p=1$"));
+        assertTrue(PasswordHashing.argon2().matches(password, lines.get(0)));
+        assertEquals("", err.toString());
+    }
+
+    private void assertRefused(int status) {
+        assertEquals(1, status);
+        assertEquals("", out.toString());
+        assertFalse(err.toString().isEmpty());
+    }
+
+    @Test
+    void readsOneLineAndPrintsOnlyHash() throws IOException {
+        assertEquals(0, run(null, "  pw　 \r\nsecond\n".getBytes(StandardCharsets.UTF_8)));
+
+        assertHashOf("  pw　 ");
+    }
+
+    @Test
+    void accepts128CodePoints() throws IOException {
+        String password = "\uD842\uDFB7".repeat(128);
+
+        assertEquals(0, run(null, password.getBytes(StandardCharsets.UTF_8)));
+
+        assertHashOf(password);
+    }
+
+    @Test
+    void refuses129CodePoints() throws IOException {
+        assertRefused(run(null, "a".repeat(129).getBytes(StandardCharsets.UTF_8)));
+        assertFalse(err.toString().contains("aaaa"));
+    }
+
+    @Test
+    void refusesNoInput() throws IOException {
+        assertRefused(run(null, new byte[0]));
+    }
+
+    @Test
+    void refusesEmptyLine() throws IOException {
+        assertRefused(run(null, "\n".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    void refusesBytesThatAreNotUtf8() throws IOException {
+        assertRefused(run(null, new byte[] {(byte) 0x82, (byte) 0xA0}));
+    }
+
+    @Test
+    void readsFromConsoleWithoutEcho() throws IOException {
+        Console console = mock(Console.class);
+        when(console.readPassword(anyString())).thenReturn("typed".toCharArray());
+
+        assertEquals(0, run(console, new byte[0]));
+
+        assertHashOf("typed");
+    }
+
+    @Test
+    void refusesClosedConsole() throws IOException {
+        assertRefused(run(mock(Console.class), new byte[0]));
+    }
+
+    @Test
+    void exitIsCalledOnlyOnFailure() throws IOException {
+        List<Integer> exits = new ArrayList<>();
+
+        PasswordHashTool.launch(null, new ByteArrayInputStream(new byte[0]),
+                new PrintStream(out), new PrintStream(err), exits::add);
+        PasswordHashTool.launch(null, new ByteArrayInputStream("pw".getBytes(StandardCharsets.UTF_8)),
+                new PrintStream(out), new PrintStream(err), exits::add);
+
+        assertEquals(List.of(1), exits);
+    }
+
+    @Test
+    void mainReadsStandardInput() throws IOException {
+        InputStream originalIn = System.in;
+        PrintStream originalOut = System.out;
+        System.setIn(new ByteArrayInputStream("pw".getBytes(StandardCharsets.UTF_8)));
+        System.setOut(new PrintStream(out, true));
+        try {
+            PasswordHashTool.main(new String[0]);
+        } finally {
+            System.setIn(originalIn);
+            System.setOut(originalOut);
+        }
+        assertHashOf("pw");
+    }
+}

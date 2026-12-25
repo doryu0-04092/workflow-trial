@@ -1,0 +1,160 @@
+/*
+ * 役割: 利用する人の一覧(JSON)を確かめて、データベースに登録する。
+ * 存在理由: 崩れた一覧で起動しないようにし、すでにいる人は書き換えないため。
+ */
+package com.example.expense.service;
+
+import com.example.expense.dto.InputRules;
+import com.example.expense.dto.Role;
+import com.example.expense.dto.UserEntry;
+import com.example.expense.entity.UserAccount;
+import com.example.expense.repository.UserRepository;
+import jakarta.validation.Validator;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.springframework.dao.DataAccessException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** 利用する人の登録。 */
+@Service
+public class UserRegistrationService {
+
+    /** Argon2id で、設定が m=19456、t=2、p=1 のハッシュの形(ソルトと出力は、詰め物のない Base64)。 */
+    private static final Pattern ARGON2ID_HASH =
+            Pattern.compile("\\$argon2id\\$v=19\\$m=19456,t=2,p=1\\$[A-Za-z0-9+/]+\\$[A-Za-z0-9+/]+");
+
+    private final UserRepository users;
+
+    private final JsonMapper jsonMapper;
+
+    private final Validator validator;
+
+    public UserRegistrationService(UserRepository users, JsonMapper jsonMapper, Validator validator) {
+        this.users = users;
+        this.jsonMapper = jsonMapper;
+        this.validator = validator;
+    }
+
+    /**
+     * 一覧をすべて確かめてから、まだいない人だけを登録する。
+     *
+     * @param json 一覧(無いときは null)
+     * @throws UserListException 一覧が読めないか、項目が崩れているとき
+     */
+    @Transactional
+    public void register(String json) {
+        List<UserAccount> accounts = read(json);
+        for (int i = 0; i < accounts.size(); i++) {
+            try {
+                users.insertIfAbsent(accounts.get(i));
+            } catch (DataAccessException e) {
+                // データベースの文には行の中身が含まれることがあるので、つながない
+                throw new UserListException("利用する人の一覧の " + (i + 1) + " 番目を登録できません("
+                        + e.getClass().getSimpleName() + ")");
+            }
+        }
+    }
+
+    private List<UserAccount> read(String json) {
+        if (InputRules.isBlank(json)) {
+            throw new UserListException("利用する人の一覧がありません");
+        }
+        JsonNode root;
+        try {
+            root = jsonMapper.readTree(json);
+        } catch (JacksonException e) {
+            // 解析のエラーの文には中身の一部が含まれることがあるので、つながない
+            throw new UserListException("利用する人の一覧を JSON として読めません");
+        }
+        if (!root.isArray()) {
+            throw new UserListException("利用する人の一覧が並び(配列)ではありません");
+        }
+        List<UserAccount> accounts = new ArrayList<>();
+        Set<String> loginNames = new HashSet<>();
+        for (int i = 0; i < root.size(); i++) {
+            UserAccount account = toAccount(root.get(i), i + 1);
+            if (!loginNames.add(account.loginName())) {
+                throw broken(i + 1, "loginName");
+            }
+            accounts.add(account);
+        }
+        return accounts;
+    }
+
+    private UserAccount toAccount(JsonNode node, int number) {
+        if (!node.isObject()) {
+            throw new UserListException("利用する人の一覧の " + number + " 番目が項目の組ではありません");
+        }
+        UserEntry entry = new UserEntry(
+                text(node, "loginName", number),
+                text(node, "displayName", number),
+                roles(node, number),
+                text(node, "email", number),
+                text(node, "passwordHash", number));
+        String loginName = entry.loginName();
+        // strip は、前後の空白(全角の空白を含む)を除く
+        if (InputRules.exceeds(loginName, InputRules.LOGIN_NAME_MAX) || !loginName.equals(loginName.strip())) {
+            throw broken(number, "loginName");
+        }
+        String email = entry.email();
+        if (InputRules.exceeds(email, InputRules.EMAIL_MAX)
+                || email.chars().anyMatch(Character::isISOControl)
+                || !validator.validateProperty(entry, "email").isEmpty()) {
+            throw broken(number, "email");
+        }
+        if (!ARGON2ID_HASH.matcher(entry.passwordHash()).matches()) {
+            throw broken(number, "passwordHash");
+        }
+        return new UserAccount(
+                null,
+                loginName,
+                entry.displayName(),
+                email,
+                entry.passwordHash(),
+                entry.roles().contains(Role.APPLICANT.name()),
+                entry.roles().contains(Role.APPROVER.name()),
+                0,
+                null);
+    }
+
+    /** 文字の項目を取り出す。無い、文字でない、空、空白だけなら、起動を止める。 */
+    private static String text(JsonNode node, String field, int number) {
+        JsonNode value = node.get(field);
+        if (value == null || !value.isString() || InputRules.isBlank(value.stringValue())) {
+            throw broken(number, field);
+        }
+        return value.stringValue();
+    }
+
+    /** 役割を取り出す。1つもない、知らない名前があるなら、起動を止める。 */
+    private static List<String> roles(JsonNode node, int number) {
+        JsonNode value = node.get("roles");
+        if (value == null || !value.isArray() || value.isEmpty()) {
+            throw broken(number, "roles");
+        }
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < value.size(); i++) {
+            JsonNode role = value.get(i);
+            if (!role.isString() || !isRoleName(role.stringValue())) {
+                throw broken(number, "roles");
+            }
+            names.add(role.stringValue());
+        }
+        return names;
+    }
+
+    private static boolean isRoleName(String name) {
+        return Role.APPLICANT.name().equals(name) || Role.APPROVER.name().equals(name);
+    }
+
+    private static UserListException broken(int number, String field) {
+        return new UserListException("利用する人の一覧の " + number + " 番目の " + field + " が正しくありません");
+    }
+}

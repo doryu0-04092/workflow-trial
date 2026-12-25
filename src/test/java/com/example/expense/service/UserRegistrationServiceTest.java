@@ -1,0 +1,210 @@
+/*
+ * 役割: 利用する人の一覧の確かめと登録の単体のテスト(テスト計画書の「パスワードの照合と、利用する人の登録」)。
+ * 存在理由: 崩れた一覧の各場合で起動を止める例外が出て、その文に中身が出ないことを確かめるため。
+ */
+package com.example.expense.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.example.expense.entity.UserAccount;
+import com.example.expense.repository.UserRepository;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataIntegrityViolationException;
+import tools.jackson.databind.json.JsonMapper;
+
+/** 一覧の確かめ。 */
+class UserRegistrationServiceTest {
+
+    /** 2つ分の大きさを使う文字(サロゲートペア)。 */
+    private static final String WIDE = "\uD842\uDFB7";
+
+    /** 決めた形のハッシュ(中身は架空)。 */
+    private static final String HASH = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2g";
+
+    private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();
+
+    private final UserRepository users = mock(UserRepository.class);
+
+    private final UserRegistrationService service =
+            new UserRegistrationService(users, JsonMapper.shared(), VALIDATOR);
+
+    private static Map<String, Object> item() {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("loginName", "taro");
+        item.put("displayName", "表示の名前");
+        item.put("roles", List.of("APPLICANT"));
+        item.put("email", "taro@example.com");
+        item.put("passwordHash", HASH);
+        return item;
+    }
+
+    private static String json(Object value) {
+        return JsonMapper.shared().writeValueAsString(value);
+    }
+
+    /** 1番目の項目を変えた一覧で、その項目の名前を含む例外が出ることを確かめる。 */
+    private void assertStops(String field, Consumer<Map<String, Object>> change) {
+        Map<String, Object> item = item();
+        change.accept(item);
+        UserListException error =
+                assertThrows(UserListException.class, () -> service.register(json(List.of(item))));
+        assertEquals("利用する人の一覧の 1 番目の " + field + " が正しくありません", error.getMessage());
+        assertNull(error.getCause());
+        verify(users, never()).insertIfAbsent(any());
+    }
+
+    @Test
+    void registersValidList() {
+        Map<String, Object> second = item();
+        second.put("loginName", "hanako");
+        second.put("roles", List.of("APPROVER"));
+
+        service.register(json(List.of(item(), second)));
+
+        ArgumentCaptor<UserAccount> saved = ArgumentCaptor.forClass(UserAccount.class);
+        verify(users, org.mockito.Mockito.times(2)).insertIfAbsent(saved.capture());
+        assertEquals(new UserAccount(null, "taro", "表示の名前", "taro@example.com", HASH, true, false, 0, null),
+                saved.getAllValues().get(0));
+        assertEquals(true, saved.getAllValues().get(1).isApprover());
+        assertEquals(false, saved.getAllValues().get(1).isApplicant());
+    }
+
+    @Test
+    void emptyListRegistersNobody() {
+        service.register("[]");
+
+        verify(users, never()).insertIfAbsent(any());
+    }
+
+    @Test
+    void unreadableListStops() {
+        for (String json : new String[] {null, "", "　", "{", "{}", "\"text\"", "[] []", "[1]", "[null]"}) {
+            UserListException error = assertThrows(UserListException.class, () -> service.register(json), json);
+            assertNull(error.getCause());
+        }
+        verify(users, never()).insertIfAbsent(any());
+    }
+
+    @Test
+    void missingBlankOrNonTextItemsStop() {
+        for (String field : new String[] {"loginName", "displayName", "email", "passwordHash"}) {
+            assertStops(field, item -> item.remove(field));
+            assertStops(field, item -> item.put(field, null));
+            assertStops(field, item -> item.put(field, ""));
+            assertStops(field, item -> item.put(field, " 　"));
+            assertStops(field, item -> item.put(field, 1));
+        }
+    }
+
+    @Test
+    void badRolesStop() {
+        assertStops("roles", item -> item.remove("roles"));
+        assertStops("roles", item -> item.put("roles", "APPLICANT"));
+        assertStops("roles", item -> item.put("roles", List.of()));
+        assertStops("roles", item -> item.put("roles", List.of(1)));
+        assertStops("roles", item -> item.put("roles", List.of("ADMIN")));
+        assertStops("roles", item -> item.put("roles", List.of("applicant")));
+    }
+
+    @Test
+    void loginNameLengthAndSurroundingSpaces() {
+        assertStops("loginName", item -> item.put("loginName", WIDE.repeat(101)));
+        for (String name : new String[] {" taro", "taro ", "　taro", "taro　", "taro\n"}) {
+            assertStops("loginName", item -> item.put("loginName", name));
+        }
+        Map<String, Object> item = item();
+        item.put("loginName", WIDE.repeat(100));
+        service.register(json(List.of(item)));
+        verify(users).insertIfAbsent(any());
+    }
+
+    @Test
+    void duplicateLoginNameStops() {
+        UserListException error = assertThrows(UserListException.class,
+                () -> service.register(json(List.of(item(), item()))));
+
+        assertEquals("利用する人の一覧の 2 番目の loginName が正しくありません", error.getMessage());
+        verify(users, never()).insertIfAbsent(any());
+    }
+
+    private static String emailOfLength(int length) {
+        // 「@」の前は64文字まで、「@」の後ろの区切りは63文字までという形の決まりの中で長さを作る
+        String domain = "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(length - 64 - 1 - 128);
+        return "a".repeat(64) + "@" + domain;
+    }
+
+    @Test
+    void emailLengthBoundary() {
+        assertEquals(254, emailOfLength(254).length());
+        assertStops("email", item -> item.put("email", emailOfLength(255)));
+        Map<String, Object> item = item();
+        item.put("email", emailOfLength(254));
+        service.register(json(List.of(item)));
+        verify(users).insertIfAbsent(any());
+    }
+
+    @Test
+    void brokenEmailStops() {
+        for (String email : new String[] {
+            "taro", "taro@", "@example.com", "a b@example.com", "taro@example.com\n", "ta\rro@example.com",
+            "\"a\tb\"@example.com", "taro@example.com\u0085"
+        }) {
+            assertStops("email", item -> item.put("email", email));
+        }
+    }
+
+    @Test
+    void wrongHashStops() {
+        for (String hash : new String[] {
+            "{noop}password",
+            "{argon2}" + HASH,
+            "$2a$10$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234",
+            HASH.replace("argon2id", "argon2i"),
+            HASH.replace("m=19456", "m=4096"),
+            HASH.replace("t=2", "t=3"),
+            HASH.replace("p=1", "p=2"),
+            HASH.replace("v=19", "v=16"),
+            HASH + "$",
+            "$argon2id$v=19$m=19456,t=2,p=1$$aGFzaA"
+        }) {
+            assertStops("passwordHash", item -> item.put("passwordHash", hash));
+        }
+    }
+
+    @Test
+    void brokenLaterItemPreventsAllInserts() {
+        List<Object> list = new ArrayList<>(List.of(item()));
+        list.add(Map.of());
+
+        assertThrows(UserListException.class, () -> service.register(json(list)));
+
+        verify(users, never()).insertIfAbsent(any());
+    }
+
+    @Test
+    void databaseErrorMessageIsNotCarried() {
+        when(users.insertIfAbsent(any())).thenThrow(new DataIntegrityViolationException("row taro@example.com"));
+
+        UserListException error =
+                assertThrows(UserListException.class, () -> service.register(json(List.of(item()))));
+
+        assertFalse(error.getMessage().contains("example.com"));
+        assertNull(error.getCause());
+    }
+}
