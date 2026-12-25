@@ -401,7 +401,9 @@ function judge(text) {
     if (at < 0) continue;
     // だれの操作でも止めるものは、見つけた時点で止める（確認の要る操作より先に決まる）。
     if (isBulkDelete(words, at)) block(BULK_REASON);
-    if (found.sudo && isRecursiveDelete(words, at)) block(SUDO_REASON);
+    // 管理者の権限を付けた、探す道具で見つけたものを消す形（sudo find / -delete など）も、
+    // 中身ごと消す操作と同じ働きなので、確認の画面にせずに止める。
+    if (found.sudo && (isRecursiveDelete(words, at) || isFindDelete(words, at))) block(SUDO_REASON);
     if (isDiskCommand(words, at)) block(DISK_REASON);
     if (isDockerDelete(words, at)) confirm.add('docker');
     if (isPublish(words, at)) confirm.add('publish');
