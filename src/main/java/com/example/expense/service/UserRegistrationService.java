@@ -11,9 +11,11 @@ import com.example.expense.entity.UserAccount;
 import com.example.expense.repository.UserRepository;
 import jakarta.validation.Validator;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
@@ -26,9 +28,12 @@ import tools.jackson.databind.json.JsonMapper;
 @Service
 public class UserRegistrationService {
 
-    /** Argon2id で、設定が m=19456、t=2、p=1 のハッシュの形(ソルトと出力は、詰め物のない Base64)。 */
+    /**
+     * Argon2id で、設定が m=19456、t=2、p=1 のハッシュの形(ソルトと出力は、詰め物のない Base64)。
+     * 丸かっこの2か所で、ソルトと出力を取り出す。
+     */
     private static final Pattern ARGON2ID_HASH =
-            Pattern.compile("\\$argon2id\\$v=19\\$m=19456,t=2,p=1\\$[A-Za-z0-9+/]+\\$[A-Za-z0-9+/]+");
+            Pattern.compile("\\$argon2id\\$v=19\\$m=19456,t=2,p=1\\$([A-Za-z0-9+/]+)\\$([A-Za-z0-9+/]+)");
 
     private final UserRepository users;
 
@@ -112,7 +117,7 @@ public class UserRegistrationService {
                 || !validator.validateProperty(entry, "email").isEmpty()) {
             throw broken(number, "email");
         }
-        if (!ARGON2ID_HASH.matcher(entry.passwordHash()).matches()) {
+        if (!isDecidedHash(entry.passwordHash())) {
             throw broken(number, "passwordHash");
         }
         return new UserAccount(
@@ -125,6 +130,27 @@ public class UserRegistrationService {
                 entry.roles().contains(Role.APPROVER.name()),
                 0,
                 null);
+    }
+
+    /**
+     * 決めた方式の形で、ソルトと出力が決めた長さの Base64 なら真。
+     * 形だけを見て通すと、ログインの照合のときに失敗するため、登録の前に長さまで確かめる。
+     */
+    private static boolean isDecidedHash(String hash) {
+        Matcher matcher = ARGON2ID_HASH.matcher(hash);
+        return matcher.matches()
+                && isBase64OfLength(matcher.group(1), InputRules.HASH_SALT_BYTES)
+                && isBase64OfLength(matcher.group(2), InputRules.HASH_OUTPUT_BYTES);
+    }
+
+    /** Base64 として読めて、読んだ結果が指定のバイト数なら真。 */
+    private static boolean isBase64OfLength(String text, int bytes) {
+        try {
+            return Base64.getDecoder().decode(text).length == bytes;
+        } catch (IllegalArgumentException e) {
+            // 長さが半端で、Base64 として読めない
+            return false;
+        }
     }
 
     /** 文字の項目を取り出す。無い、文字でない、空、空白だけなら、起動を止める。 */

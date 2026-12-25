@@ -11,10 +11,10 @@ import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 public final class PasswordHashing {
 
     /** ソルトの長さ(バイト)。根拠は処理の設計書。 */
-    static final int SALT_LENGTH = 16;
+    static final int SALT_LENGTH = InputRules.HASH_SALT_BYTES;
 
     /** 出力の長さ(バイト)。根拠は処理の設計書。 */
-    static final int HASH_LENGTH = 32;
+    static final int HASH_LENGTH = InputRules.HASH_OUTPUT_BYTES;
 
     /** 並列 p。 */
     static final int PARALLELISM = 1;

@@ -16,6 +16,12 @@ public final class InputRules {
     /** メールアドレスの長さの上限(根拠は処理の設計書)。 */
     public static final int EMAIL_MAX = 254;
 
+    /** パスワードのハッシュのソルトの長さ(バイト)。根拠は処理の設計書。 */
+    public static final int HASH_SALT_BYTES = 16;
+
+    /** パスワードのハッシュの出力の長さ(バイト)。根拠は処理の設計書。 */
+    public static final int HASH_OUTPUT_BYTES = 32;
+
     /** 値と静的メソッドだけのクラスなので、外から作らせない。 */
     private InputRules() {
     }

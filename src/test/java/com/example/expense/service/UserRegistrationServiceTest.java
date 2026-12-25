@@ -19,6 +19,7 @@ import com.example.expense.repository.UserRepository;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,8 +35,11 @@ class UserRegistrationServiceTest {
     /** 2つ分の大きさを使う文字(サロゲートペア)。 */
     private static final String WIDE = "\uD842\uDFB7";
 
-    /** 決めた形のハッシュ(中身は架空)。 */
-    private static final String HASH = "$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2g";
+    /** 決めた方式と設定の部分。 */
+    private static final String PREFIX = "$argon2id$v=19$m=19456,t=2,p=1$";
+
+    /** 決めた形のハッシュ(中身は架空。ソルトは16バイト、出力は32バイト)。 */
+    private static final String HASH = PREFIX + base64(16) + "$" + base64(32);
 
     private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();
 
@@ -43,6 +47,11 @@ class UserRegistrationServiceTest {
 
     private final UserRegistrationService service =
             new UserRegistrationService(users, JsonMapper.shared(), VALIDATOR);
+
+    /** 指定のバイト数の、詰め物のない Base64 を作る。 */
+    private static String base64(int bytes) {
+        return Base64.getEncoder().withoutPadding().encodeToString(new byte[bytes]);
+    }
 
     /** 形の正しい1人分を作る。 */
     private static Map<String, Object> item() {
@@ -197,6 +206,28 @@ class UserRegistrationServiceTest {
             "$argon2id$v=19$m=19456,t=2,p=1$$aGFzaA"
         }) {
             assertStops("passwordHash", item -> item.put("passwordHash", hash));
+        }
+    }
+
+    /** ソルトが16バイト、出力が32バイトから1バイトでもずれるハッシュで止まることを確かめる。 */
+    @Test
+    void wrongSaltOrOutputLengthStops() {
+        for (String parts : new String[] {
+            base64(15) + "$" + base64(32),
+            base64(17) + "$" + base64(32),
+            base64(16) + "$" + base64(31),
+            base64(16) + "$" + base64(33),
+            base64(32) + "$" + base64(16)
+        }) {
+            assertStops("passwordHash", item -> item.put("passwordHash", PREFIX + parts));
+        }
+    }
+
+    /** ソルトか出力の片方だけが Base64 として読めないハッシュでも止まることを確かめる。 */
+    @Test
+    void undecodableSaltOrOutputStops() {
+        for (String parts : new String[] {"a$" + base64(32), base64(16) + "$a"}) {
+            assertStops("passwordHash", item -> item.put("passwordHash", PREFIX + parts));
         }
     }
 
