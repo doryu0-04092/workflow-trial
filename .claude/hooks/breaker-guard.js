@@ -84,7 +84,12 @@ function findRealGit(projectDir) {
 function isTrackedByGit(projectDir, absolutePath) {
   const gitPath = findRealGit(projectDir);
   if (gitPath === null) block('本物の Git が見つからないため、今あるテストかを確かめられません');
+  // GIT_LITERAL_PATHSPECS=1 は、渡した名前の中の [ ] * ? などを「型」として読ませず、
+  // 書いたとおりの文字として読ませる Git の指定（公式の資料: git の ENVIRONMENT VARIABLES）。
+  // 存在理由: 型として読まれると、記録にない新しいファイルの名前（例: a[bc].java）が、
+  // 記録にある別のファイル（ab.java）に当たり、今あるテストと誤って見なされるため（2026-12-26 に手元で測った）。
   const result = spawnSync(gitPath, ['ls-files', '--error-unmatch', '--', absolutePath], {
+    env: Object.assign({}, process.env, { GIT_LITERAL_PATHSPECS: '1' }),
     cwd: projectDir,
     encoding: 'utf8',
     timeout: 10000,
