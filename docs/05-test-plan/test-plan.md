@@ -45,8 +45,15 @@
 - バックエンド（サーバー側のプログラム）からデータベースまでを、業務の流れの順に通して確かめる。
 - 目的は、画面だけを除いた、本物のサーバー側の動きを正確に確かめることである。データベースへの読み書きができることと流れに加えて、実際のデータを流し入れ、想定どおりの結果がデータベースに書き込まれていることを確かめる。
 - リポジトリは、約束（インターフェース）だけの部品で、単体のテストでも、結合のテスト（T-1b）でも確かめられないので、E2E テストで確かめる。
-- すべての処理を E2E テストで確かめることはしない。トランザクションなどで守る重要な処理と、このシステムを作る主な部品に関わるところに絞る。下の対応表で段に T-3 がある項目のうち、どれに絞るかは、最初の機能の Issue のときに見直す。見直すまでは、対応表のとおりに確かめる。
+- すべての処理を E2E テストで確かめることはしない。トランザクションなどで守る重要な処理と、このシステムを作る主な部品に関わるところに絞る。下の対応表で段に T-3 がある項目のうち、どれに絞るかは、機能ごとに決める。ログインの機能の分は、下の「ログインの機能の E2E テストの絞り込み」のとおりである。ほかの機能の分は、対応表のとおりに確かめる。
 - テストが通った範囲の率（割合）は気にせず、主な処理が確かめられているかを見る。通らない分岐の基準（合格の基準の K-3）は、単体のテストと、結合のテスト（T-1b）で満たし、E2E テストの記録は数えない。
+
+#### ログインの機能の E2E テストの絞り込み
+
+- E2E テストで確かめる: 利用する人の表とログインの状態の表の作り、利用する人のリポジトリ、ログインから自分の確認とログアウトまでの流れ、ログインの状態の作り直しと30分の指定、合言葉のない送信の拒否、続けて失敗してログインできなくなること（同時の送信を含む）、失敗の応答が同じであること、起動のときの登録（書き換えないこと、同時の登録）、挙げていない入口と `/error`、本物のサーバーでのエラーの返り方。
+- 単体と結合のテストで確かめ、E2E テストには入れない: E-7、G-3、G-6、G-8。
+- 上の2つに挙げていない項目で、この機能に当たる段が T-3 の行は、対応表のとおり E2E テストでも確かめる。
+- 時間の境目（14分59秒と15分、29分59秒と30分）は、W-1 のとおり、単体と結合のテストで確かめる。
 
 #### T-3 の中の分け方
 
@@ -139,7 +146,7 @@ CI で、すべてのテストが通る。
 ### K-3: 一度も通らない分岐がない
 
 - テストで一度も通らなかった分岐（`if` と `switch` で分かれる道。例外の処理は数えない）を、JaCoCo（テストがコードのどこを通ったかを数える道具）で数える。
-- 単体のテストと、結合のテスト（T-1b）の記録を合わせて数える。E2E テストの記録は数えない。今は、結合のテストのコードがないので、記録に入るのは単体のテストの分だけである。
+- 単体のテストと、結合のテスト（T-1b）の記録を合わせて数える。E2E テストの記録は数えない。結合のテストは、単体のテストと同じ仕組み（surefire）で動くので、同じ記録に入る。
 - リポジトリは、約束（インターフェース）だけの部品で、こちらで書いた分岐を持たないので、数える対象にならない。本物の動きは、T-3 の E2E テストで確かめる。
 - そうした分岐が1つでもあれば、CI を失敗にする。
 - 残す理由がある分岐（Java が自動で作るコードなど）は、理由を書いて、数える対象から外す。
@@ -243,7 +250,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | BR-1 | 申請の状態の移り方 | T-1、T-3 | |
 | BR-2 | 承認と却下は、承認者の役割を持つ人だけ | T-1、T-3 | |
 | BR-3 | 自分の申請は、承認も却下もできない | T-1、T-3 | |
-| BR-4 | 両方の役割を持てる | T-1、T-3 | |
+| BR-4 | 両方の役割を持てる | T-1、T-3 | `LoginServiceTest.successReturnsUserAfterMatchingThenRecording`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | BR-5 | 知らせが届かないときの扱い（成立、知らせ直し、回数の上限） | T-1、T-3、T-5 | |
 | BR-6 | 取り消しと直しはできない（その API と操作がない） | T-1、T-5 | |
 | BR-7 | 他人の申請は、見ることも変えることもできない（承認者の例外を除く） | T-1、T-3 | |
@@ -252,25 +259,25 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 | 番号 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| N-1 | ログインした人だけが使える | T-1、T-3 | |
+| N-1 | ログインした人だけが使える | T-1、T-3 | `AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
 | N-2 | やり取りの中身を暗号化する | T-5 | |
 | N-3 | 知らせ直しを、決まった間隔で行う | T-1、T-3、T-5 | |
-| N-4 | 続けて失敗するとログインできない。ログアウトと操作しないときに、ログインの状態を消す | T-1、T-3 | |
+| N-4 | 続けて失敗するとログインできない。ログアウトと操作しないときに、ログインの状態を消す | T-1、T-3 | `LoginAttemptServiceTest.fifthFailureLocksAndResetsCount`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`SessionExpiryIntegrationTest.expiresAt30Minutes`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.repeatedFailuresLockWithSameResponse`、`LoginFlowIT.sessionUnusedFor30MinutesIsNotAccepted`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 
 ### API
 
 | 番号 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| API-1 | ログイン | T-1、T-3 | |
-| API-2 | ログアウト | T-1、T-3 | |
-| API-3 | 自分の表示の名前と役割 | T-1、T-3 | |
+| API-1 | ログイン | T-1、T-3 | `ControllerTest.successCreatesNewSessionWithToken`、`ControllerTest.failureDoesNotTouchSession`、`AuthFlowIntegrationTest.loginMeLogout`、`AuthFlowIntegrationTest.loginWhileLoggedInSucceedsAndReplacesState`、`AuthFlowIntegrationTest.failedLoginWhileLoggedInKeepsState`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`LoginFlowIT.loggedInPersonCanLoginAgain` |
+| API-2 | ログアウト | T-1、T-3 | `ControllerTest.logoutInvalidatesSession`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
+| API-3 | 自分の表示の名前と役割 | T-1、T-3 | `ControllerTest.meAndCsrfToken`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | API-4 | 経費の申請 | T-1、T-3 | |
 | API-5 | 自分の申請の一覧 | T-1、T-3 | |
 | API-6 | 申請中の申請の一覧 | T-1、T-3 | |
 | API-7 | 申請の詳細 | T-1、T-3 | |
 | API-8 | 承認 | T-1、T-3 | |
 | API-9 | 却下 | T-1、T-3 | |
-| API-10 | 合言葉の受け取り | T-1、T-3 | |
+| API-10 | 合言葉の受け取り | T-1、T-3 | `ControllerTest.meAndCsrfToken`、`AuthFlowIntegrationTest.csrfTokenResponseHasTokenAndHeaderName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 
 ### エラー
 
@@ -278,14 +285,14 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 | 番号 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| E-1 | 偽の送信とみなしたら 403。何も変えない | T-1、T-3 | |
-| E-2 | ログインしていないと 401 | T-1、T-3 | |
+| E-1 | 偽の送信とみなしたら 403。何も変えない | T-1、T-3 | `ConfigPartsTest.csrfFailureReturnsE1`、`AuthFlowIntegrationTest.missingOrWrongTokenIsRejectedWithoutChange`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.requestWithoutTokenChangesNothing` |
+| E-2 | ログインしていないと 401 | T-1、T-3 | `ConfigPartsTest.entryPointReturnsE2`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
 | E-3 | 役割が足りないと 403 | T-1、T-3 | |
 | E-4 | 申請がないか、見る権限がないと 404 | T-1、T-3 | |
 | E-5 | 申請中でない申請の承認か却下は 409 | T-1、T-3 | |
 | E-6 | 自分の申請の承認か却下は 403 | T-1、T-3 | |
-| E-7 | 入力が正しくないと 400 | T-1、T-3 | |
-| E-8 | ログインの失敗は、理由にかかわらず同じ 401 | T-1、T-3 | |
+| E-7 | 入力が正しくないと 400 | T-1、T-3 | `InputRulesTest.loginRequestReportsInvalidFields`、`InputRulesTest.loginRequestAcceptsBoundaries`、`AuthFlowIntegrationTest.invalidInputReturnsFieldNamesOnlyAndIsNotCounted`、`AuthFlowIntegrationTest.lengthLimitsAreCountedInCodePoints`、`AuthFlowIntegrationTest.spacesAreNotTrimmed` |
+| E-8 | ログインの失敗は、理由にかかわらず同じ 401 | T-1、T-3 | `AuthFlowIntegrationTest.failureResponsesAreTheSame`、`LoginFlowIT.repeatedFailuresLockWithSameResponse` |
 
 ### 守りの作り
 
@@ -293,25 +300,25 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 | 番号 | 中身 | 段 | テストの名前 |
 |---|---|---|---|
-| G-1 | ログインの照合の時間と応答を同じにする（W-2） | T-1、T-3 | |
-| G-2 | Cookie の指定と、暗号化した通信の指定 | T-1、T-5 | |
-| G-3 | ほかのサイトに応答を読ませない | T-1、T-3 | |
-| G-4 | 予期しないエラーで内部の情報を出さない | T-1、T-3 | |
+| G-1 | ログインの照合の時間と応答を同じにする（W-2） | T-1、T-3 | `LoginServiceTest.unknownNameStillMatchesOnceWithDummyHash`、`LoginServiceTest.wrongPasswordAndLockedMatchOnce`、`AuthFlowIntegrationTest.failureResponsesAreTheSame`、`LoginFlowIT.repeatedFailuresLockWithSameResponse` |
+| G-2 | Cookie の指定と、暗号化した通信の指定 | T-1、T-5 | `ConfigPartsTest.securityParts`、`AuthFlowIntegrationTest.sessionCookieAttributes`、`AuthFlowIntegrationTest.securityHeadersAndNoCors` |
+| G-3 | ほかのサイトに応答を読ませない | T-1、T-3 | `AuthFlowIntegrationTest.securityHeadersAndNoCors` |
+| G-4 | 予期しないエラーで内部の情報を出さない | T-1、T-3 | `ErrorRecorderTest.writesTypeAndPlaceButNotMessage`、`LoginTimeIntegrationTest.failureToUpdateCountIsUnexpectedErrorAndMakesNoSession`、`LoginFlowIT.unexpectedErrorReturnsOnlyInquiryNumber` |
 | G-5 | 扱った承認者と日時を残す | T-1、T-3 | |
-| G-6 | ログインの前の状態を大量に作られることは受け入れる（受け入れる理由である、中身が合言葉だけで、操作しなければ消えることを確かめる） | T-1、T-3 | |
-| G-7 | わざと失敗を重ねてログインできなくする嫌がらせは受け入れる（ログインできない間の失敗で期限が延びず、期限のあとはログインできることを確かめる） | T-1、T-3 | |
-| G-8 | 操作の記録を残す。記録に書かないもの（パスワード、合言葉、ログインの状態の番号、API の鍵、メールアドレス、申請の内容、打ち込まれたログインの名前、起動を止めるときの利用する人の一覧の中身）が記録に出ないことは、記録を捕まえて確かめる | T-1、T-3、T-5 | |
+| G-6 | ログインの前の状態を大量に作られることは受け入れる（受け入れる理由である、中身が合言葉だけで、操作しなければ消えることを確かめる） | T-1、T-3 | `SessionExpiryIntegrationTest.stateBeforeLoginAlsoExpiresAndHoldsOnlyToken` |
+| G-7 | わざと失敗を重ねてログインできなくする嫌がらせは受け入れる（ログインできない間の失敗で期限が延びず、期限のあとはログインできることを確かめる） | T-1、T-3 | `LoginAttemptServiceTest.lockedDoesNotChangeAnything`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`LoginFlowIT.repeatedFailuresLockWithSameResponse` |
+| G-8 | 操作の記録を残す。記録に書かないもの（パスワード、合言葉、ログインの状態の番号、API の鍵、メールアドレス、申請の内容、打ち込まれたログインの名前、起動を止めるときの利用する人の一覧の中身）が記録に出ないことは、記録を捕まえて確かめる | T-1、T-3、T-5 | `OperationLogTest.writesUserNumberAndOperation`、`AuthFlowIntegrationTest.operationsAreRecordedWithoutSecrets`、`StartupIntegrationTest.brokenItemStopsStartupWithoutLoggingContent`、`StartupIntegrationTest.unreadableListStopsStartupWithoutLoggingContent` |
 
 ### 設計の値
 
 | 決めること | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| ログインの失敗 | 続けて5回で15分ログインできない。成功で回数が0に戻る。ログインできない間の失敗は数えない | T-1、T-3 | |
-| しばらく操作しないとき | 30分でログインの状態が消える | T-1、T-3 | |
+| ログインの失敗 | 続けて5回で15分ログインできない。成功で回数が0に戻る。ログインできない間の失敗は数えない | T-1、T-3 | `LoginAttemptServiceTest.fourthFailureCounts`、`LoginAttemptServiceTest.fifthFailureLocksAndResetsCount`、`LoginAttemptServiceTest.lockedDoesNotChangeAnything`、`LoginAttemptServiceTest.deadlineItselfIsNotLocked`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`LoginTimeIntegrationTest.successResetsFailureCount`、`LoginFlowIT.repeatedFailuresLockWithSameResponse`、`LoginFlowIT.concurrentFailuresAreCountedOneByOne` |
+| しばらく操作しないとき | 30分でログインの状態が消える | T-1、T-3 | `SessionExpiryIntegrationTest.remainsAt29Minutes59Seconds`、`SessionExpiryIntegrationTest.expiresAt30Minutes`、`LoginFlowIT.sessionUnusedFor30MinutesIsNotAccepted` |
 | 知らせ直し | 10分ごと、6回まで（合計7回） | T-1、T-3、T-5 | |
-| パスワードの照合を同時に行う数 | 4件まで。超えた分は待つ | T-1 | |
+| パスワードの照合を同時に行う数 | 4件まで。超えた分は待つ | T-1 | `PasswordHashingTest.atMostFourRunAtOnce`、`PasswordHashingTest.permitIsReturnedWhenMatchingThrows` |
 | Cloud Run のサービスの台の数の上限 | 1台（設定を読み戻す） | T-5 | |
-| ログインしてからの最長の時間 | 置かない。操作を続けている間は、ログインの状態が続く | T-1 | |
+| ログインしてからの最長の時間 | 置かない。操作を続けている間は、ログインの状態が続く | T-1 | `SessionExpiryIntegrationTest.noMaximumLifetimeWhileUsed` |
 | 金額の上限 | 1,000,000円は受け付け、超えると E-7 | T-1、T-3 | |
 | 内容の長さの上限 | 200文字は受け付け、超えると E-7 | T-1、T-3 | |
 | アプリが一緒に送る数の上限 | 5件まで。残りは捨てない。ジョブはすべて送る | T-1、T-3 | |
@@ -335,10 +342,10 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 | すること | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| 合言葉を受け取る | だれでもできる | T-1、T-3 | |
-| ログインする | ログインしていない人ができる | T-1、T-3 | |
-| ログアウトする | ログインした人だけができる | T-1、T-3 | |
-| 自分の表示の名前と役割を確かめる | ログインした人だけができる | T-1、T-3 | |
+| 合言葉を受け取る | だれでもできる | T-1、T-3 | `AuthFlowIntegrationTest.csrfTokenResponseHasTokenAndHeaderName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
+| ログインする | ログインしていない人、申請者、承認者のだれでもできる（ログイン済みの人は、成功すれば状態と合言葉が新しくなり、失敗すれば前の状態が残る） | T-1、T-3 | `AuthFlowIntegrationTest.loginMeLogout`、`AuthFlowIntegrationTest.loginWhileLoggedInSucceedsAndReplacesState`、`AuthFlowIntegrationTest.failedLoginWhileLoggedInKeepsState`、`LoginFlowIT.loggedInPersonCanLoginAgain` |
+| ログアウトする | ログインした人だけができる | T-1、T-3 | `AuthFlowIntegrationTest.loginMeLogout`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
+| 自分の表示の名前と役割を確かめる | ログインした人だけができる | T-1、T-3 | `AuthFlowIntegrationTest.loginMeLogout`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
 | 経費の申請をする | 申請者だけができる | T-1、T-3 | |
 | 自分の申請の一覧を見る | 申請者だけができる | T-1、T-3 | |
 | 申請中の申請の一覧を見る | 承認者だけができる。自分の申請は出ない | T-1、T-3 | |
@@ -350,22 +357,22 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | 対象 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
 | 画面のファイル（HTML・CSS・JavaScript） | だれでも読める | T-1、T-3 | |
-| `POST /api/login` | ログインなしで使える | T-1、T-3 | |
-| `GET /api/csrf-token` | ログインなしで使える | T-1、T-3 | |
-| `POST /api/logout`、`GET /api/me` | ログインした人だけ | T-1、T-3 | |
+| `POST /api/login` | ログインなしで使える | T-1、T-3 | `AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
+| `GET /api/csrf-token` | ログインなしで使える | T-1、T-3 | `AuthFlowIntegrationTest.csrfTokenResponseHasTokenAndHeaderName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
+| `POST /api/logout`、`GET /api/me` | ログインした人だけ | T-1、T-3 | `AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
 | `POST /api/applications`、`GET /api/applications/mine` | 申請者だけ | T-1、T-3 | |
 | `GET /api/applications/pending` | 承認者だけ | T-1、T-3 | |
 | `GET /api/applications/{番号}` | 申請者と承認者 | T-1、T-3 | |
 | `POST /api/applications/{番号}/approve`、`POST /api/applications/{番号}/reject` | 承認者だけ | T-1、T-3 | |
-| 上のどれでもない URL | すべて拒む | T-1、T-3 | |
-| 部品が初めから用意するログインの画面と、ログアウトの URL | 使われないこと | T-1、T-3 | |
+| 上のどれでもない URL | すべて拒む | T-1、T-3 | `AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
+| 部品が初めから用意するログインの画面と、ログアウトの URL | 使われないこと | T-1、T-3 | `AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
 
 ### 設計で「テストする」とした項目
 
 | 項目 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| 内部でのエラーの処理の回し先（`/error`） | E-1〜E-8 と予期しないエラーが、仕様のとおりに返る。外から `/error` を呼んだら拒む | T-1、T-3 | |
-| ログインの状態の作り直し | ログインしたときに作り直し、前の状態と合言葉を引き継がない | T-1、T-3 | |
+| 内部でのエラーの処理の回し先（`/error`） | E-1〜E-8 と予期しないエラーが、仕様のとおりに返る。外から `/error` を呼んだら拒む | T-1、T-3 | `ControllerTest.errorPageKeepsClientStatusWithoutBody`、`ControllerTest.errorPageReturnsInquiryNumberForServerError`、`AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
+| ログインの状態の作り直し | ログインしたときに作り直し、前の状態と合言葉を引き継がない | T-1、T-3 | `AuthFlowIntegrationTest.loginRecreatesSessionAndToken`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | 空白だけの内容 | データベースの制約でも拒む（全角の空白を含む）。アプリの確かめと同じ結果になる | T-3 | |
 
 ### 画面ごとの表示の決まり
@@ -387,15 +394,15 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 | 項目 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| 照合の部品 | Argon2id の部品だけで照合する。方式を見分けて照合する仕組み（`DelegatingPasswordEncoder`）は使わない | T-1 | |
-| 一覧が読めない | 起動を止める | T-1 | |
-| 項目の欠け | 起動を止める | T-1 | |
-| ログインの名前の重なり | 起動を止める | T-1 | |
-| 役割がない | 起動を止める | T-1 | |
-| `{noop}` の印の付いた値 | 起動を止める | T-1 | |
-| 別の方式のハッシュ | 起動を止める | T-1 | |
-| 設定の値が m=19456、t=2、p=1 と違う | 起動を止める | T-1 | |
-| 正しい一覧の登録 | データベースに入る。同じログインの名前がすでにあれば、入れず、書き換えない。2つの台が同時に起動しても重ならない。ジョブは登録しない | T-1、T-3 | |
+| 照合の部品 | Argon2id の部品だけで照合する。方式を見分けて照合する仕組み（`DelegatingPasswordEncoder`）は使わない | T-1 | `PasswordHashingTest.applicationEncoderIsLimitedArgon2Only`、`PasswordHashingTest.hashUsesDecidedSettings` |
+| 一覧が読めない | 起動を止める | T-1 | `UserRegistrationServiceTest.unreadableListStops`、`StartupIntegrationTest.unreadableListStopsStartupWithoutLoggingContent` |
+| 項目の欠け | 起動を止める | T-1 | `UserRegistrationServiceTest.missingBlankOrNonTextItemsStop`、`UserRegistrationServiceTest.loginNameLengthAndSurroundingSpaces`、`UserRegistrationServiceTest.emailLengthBoundary`、`UserRegistrationServiceTest.brokenEmailStops` |
+| ログインの名前の重なり | 起動を止める | T-1 | `UserRegistrationServiceTest.duplicateLoginNameStops` |
+| 役割がない | 起動を止める | T-1 | `UserRegistrationServiceTest.badRolesStop` |
+| `{noop}` の印の付いた値 | 起動を止める | T-1 | `UserRegistrationServiceTest.wrongHashStops`、`StartupIntegrationTest.brokenItemStopsStartupWithoutLoggingContent` |
+| 別の方式のハッシュ | 起動を止める | T-1 | `UserRegistrationServiceTest.wrongHashStops` |
+| 設定の値が m=19456、t=2、p=1 と違う | 起動を止める | T-1 | `UserRegistrationServiceTest.wrongHashStops` |
+| 正しい一覧の登録 | データベースに入る。同じログインの名前がすでにあれば、入れず、書き換えない。2つの台が同時に起動しても重ならない。ジョブは登録しない | T-1、T-3 | `UserRegistrationServiceTest.registersValidList`、`StartupIntegrationTest.registersAndDoesNotOverwrite`、`UserRepositoryIT.doesNotOverwriteExistingName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`LoginFlowIT.registrationByTwoInstancesAtOnceDoesNotDuplicate`（ジョブが登録しないことは、ジョブを作る機能で確かめる） |
 
 ### 知らせと知らせ直し
 

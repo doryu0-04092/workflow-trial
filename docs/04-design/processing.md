@@ -18,6 +18,20 @@
 | 設定 | Spring Security などの設定と、起動のときの呼び出し |
 
 - 呼ぶ向きは、コントローラー → サービス → リポジトリ の一方向だけにする。この向きは、層の依存を確かめるテストで確かめる。
+- 置き場所と呼んでよい先は、下の表のとおりで、これも層の依存を確かめるテストで確かめる。パッケージは `com.example.expense` の下である。起動のクラスは、パッケージの根に置く。
+
+| 置き場所 | 中身 | アプリの中で呼んでよい先 |
+|---|---|---|
+| `controller` | 要求の受け口、エラーの応答 | `service`、`dto` |
+| `service` | 業務ルール、トランザクション、操作の記録を書く部品 | `repository`、`entity`、`dto` |
+| `repository` | データの読み書き（約束だけ） | `entity` |
+| `entity` | 表の形 | なし |
+| `dto` | 受け渡しの形 | なし |
+| `config` | Spring Security などの設定、起動のときの登録の呼び出し | `service`、`dto` |
+| `tool` | パスワードをハッシュにする手元の道具 | `config`（照合の部品の設定を同じにするため） |
+
+- 表を作る道具は Flyway とする。データを読み書きする部品は MyBatis とし、`repository` は MyBatis のインターフェース（約束だけ）にする。
+- SQL は、MyBatis の注釈に直接書く。足りないときは、XML のファイルにする。値は `#{}` の差し込みの印で渡し、文字としてつなげない。`@SelectProvider` などの、Java の側で SQL の文字を作る書き方は使わない。
 - ジョブの起動の入口と、起動のときの利用する人の登録の呼び出しは、コントローラーと同じ位置づけとする。サービスだけを呼び、リポジトリを直接呼ばない。
 - ジョブは、サービスと同じアプリのまとまりを、起動のしかたを変えて使う形を考えている（使えるかは未確認）。
 - テストでは、メール送信の約束を偽の部品に差し替え、本物のメールを送らない。
@@ -66,7 +80,7 @@
 | E-7 | コントローラーの入力の形の確かめと、サービスの値の確かめ。金額に小数や文字が来たときは、切り捨てたり読み替えたりせず E-7 とする |
 | E-8 | ログインのサービス |
 
-- エラーを返すときに、Spring Boot は内部で `/error` に処理を回すことがある。「挙げていない URL はすべて拒む」の設定がこれも拒むと、本来のエラーでなく 401 が返るおそれがある。内部で回した分だけを通し、外から `/error` を呼んだ場合は拒む。やり方は、実装のときに確かめ、E-1〜E-8 と予期しないエラーがそのとおり返ることをテストする。
+- エラーを返すときに、Spring Boot は内部で `/error` に処理を回すことがある。「挙げていない URL はすべて拒む」の設定がこれも拒むと、本来のエラーでなく 401 が返るおそれがある。内部で回した分だけを通し、外から `/error` を呼んだ場合は拒む。内部で回した分（`DispatcherType.ERROR`）だけを許可し、回し先は自分で作る（部品の既定のエラーの本文を使わない）。E-1〜E-8 と予期しないエラーがそのとおり返ることをテストする。
 
 ## ログイン
 
@@ -74,7 +88,7 @@
 
 ログインの名前がない、パスワードが違う、しばらくログインできない状態の、どれでも、照合にかかる時間と応答を同じにする。
 
-1. ログインの名前かパスワードが空欄なら、E-7 とする（失敗の回数に数えない）。
+1. ログインの名前が、無いか、空か、空白だけ（全角の空白を含む）なら E-7 とし、100文字を超えても E-7 とする。パスワードが無いか空文字なら E-7 とし、128文字を超えても E-7 とする。空白だけのパスワードは、そのまま照合する。どれも、失敗の回数に数えない。
 2. パスワードの照合を行う。ログインの名前がないときも、偽のハッシュと照合する。Spring Security の `DaoAuthenticationProvider` は、この動きをする。公式の資料（[Password Storage](https://docs.spring.io/spring-security/reference/features/authentication/password-storage.html) の「Preventing Timing Attacks」）には、"invoke `PasswordEncoder#matches(CharSequence, String)` against a dummy, pre-encoded password even when the username cannot be found." とある。
 3. ログインの名前があるときは、照合のあとで、利用する人の行を他の処理が変えられないように押さえて読み、ログインできない期限と失敗の回数を確かめて書き換える（下の「失敗の回数とログインできない期限」）。
 4. 失敗は、理由にかかわらず、同じ E-8 の応答を返す。
@@ -107,10 +121,10 @@
 
 - 置き場所は、データベース（Spring Session JDBC の `SPRING_SESSION` と `SPRING_SESSION_ATTRIBUTES`）である。Cloud Run は台数が増減し、0台にもなるため、アプリの台の中には持たない（[請求の設定の手引き](https://docs.cloud.google.com/run/docs/configuring/billing-settings)に "service instances, which scale down after at most 15 minutes of idle time" とある）。合言葉（CSRF トークン）も、ログインの状態に持つ。
 - 部品の説明（[JDBC の設定](https://docs.spring.io/spring-session/reference/configuration/jdbc.html)）には、"By default, the implementation uses `SPRING_SESSION` and `SPRING_SESSION_ATTRIBUTES` tables to store sessions." とある。
-- ログインしたら、ログインの状態を新しく作り直す。ログインの前の状態と合言葉は、引き継がない。ログインの処理を自分で呼ぶので、作り直しが行われるように指定し、テストする。
+- ログインしたら、ログインの状態を新しく作り直す。ログインの前の状態と合言葉は、引き継がない。ログインの処理を自分で呼ぶので、受け口で、前の状態を消してから新しい状態と合言葉を作り、テストする。
 - ログアウトしたら、ログインの状態を消す。
 - 30分操作しなければ、ログインの状態を消す。ログインの前の状態も同じである。
-- 期限が切れた状態を読み出したときに使わないことは、実装のときに確かめる。
+- 期限が切れた状態を読み出したときに使わないことは、テストで確かめる。部品は時計を受け取らないので、テストでは今の時刻（`Instant.now`）を一時的に差し替えて、29分59秒と30分00秒を確かめる。
 - ログインしてからの最長の時間は置かない。消すのは、ログアウトしたときと、30分操作しないときである。
 
 ### ログインの状態の保存の形
@@ -124,7 +138,7 @@
 
 - 期限が切れた行は、知らせ直しのジョブが消す。
 - 部品は、既定ではアプリの中で片付けを動かす。同じ説明に "Spring Session JDBC executes a clean-up job every minute that deletes the expired sessions (and its attributes)." とある。アプリの中で時間ごとには動かさないので、この片付けは止める。
-- 説明に書かれている止め方は、注釈で指定する方法（`Scheduled.CRON_DISABLED`）だけで、Spring Boot の設定で止める方法は書かれていない。実装のときに、止まっていることと、30分などのほかの設定が効いていることを確かめる。
+- 説明に書かれている止め方は、注釈で指定する方法（`Scheduled.CRON_DISABLED`）だけである。Spring Boot の設定 `spring.session.jdbc.cleanup-cron` に同じ値（`-`）を指定する。これで止まることと、30分の指定が効いていることは、テストで確かめる。
 
 ## 同時に扱ったとき
 
@@ -176,15 +190,18 @@
 - アプリのサービスが起動するときに、一覧をデータベースに入れる。同じログインの名前がすでにあれば、入れない（書き換えもしない）。2つの台が同時に起動しても、重ならない。ジョブは、この登録をしない。
 - 一覧が読めないか、形が崩れているときは、起動を止める。形の確かめは、項目が欠けていない、ログインの名前が一覧の中で重ならない、役割が1つ以上ある、ハッシュが決めた方式（Argon2id）の形で、設定の値が決めた値（m=19456、t=2、p=1）である、などである。
 - 起動を止めるときの記録には、一覧の中身を書かない（何番目のどの項目かだけを書く）。部品が出すエラーの文に中身の一部が含まれることがあるので、そのまま書かない。
+- 一覧は JSON の並びで、1人分は `loginName`、`displayName`、`roles`（`APPLICANT`、`APPROVER` の並び）、`email`、`passwordHash` を持つ。環境変数 `APP_USERS_JSON` で渡し、設定のファイルには書かない。値の中の `${...}` は、置き換えずにそのまま使う。
+- 項目の確かめでは、空と、空白だけ（全角の空白を含む）を認めない。ログインの名前は、100文字まで（コードポイントの数）で、前後に空白がないものとする。
+- メールアドレスは、Jakarta Bean Validation の `@Email` に、254文字までであることと、改行などの制御文字がないことを足して確かめる。254 の根拠は、[RFC 5321](https://www.rfc-editor.org/rfc/rfc5321) の 4.5.3.1.3（経路は、区切りの記号を含めて256オクテットまで）と、[RFC 3696 の訂正 1690](https://www.rfc-editor.org/errata/eid1690)（山かっこの2文字を引いて、アドレスは254まで）である。表の列は `text` のままとし、上限はこの確かめで守る。
 - ログインの名前と表示の名前は、別の列にする。画面と知らせに出すのは、表示の名前だけにする。
 
 ### 最初のパスワード
 
 - 管理する人が手元で作る。人ごとに違う、推測しにくい値にする。
-- ハッシュにしてから一覧に書く。ハッシュにする小さな道具は、実装の段で作る。
+- ハッシュにしてから一覧に書く。ハッシュにする道具（`tool` の `PasswordHashTool`）は、パスワードを引数でなく標準入力から読む。端末から動かしたときは画面に表示せず、端末でないときは UTF-8 の1行を読む。出すのはハッシュだけで、空のパスワードと128文字を超えるパスワードは拒む。組み立てたあと、次のように動かす: `java -Dloader.main=com.example.expense.tool.PasswordHashTool -cp target/expense-0.0.1-SNAPSHOT.jar org.springframework.boot.loader.launch.PropertiesLauncher`
 - 利用する人には、管理する人が直接渡す。
 - そのままのパスワードは、リポジトリにも資料にも、秘密の置き場所にも残さない。
-- 方式は Argon2id である（[決定の記録 0004](../adr/0004-password-hashing.md)）。
+- 方式は Argon2id である（[決定の記録 0004](../adr/0004-password-hashing.md)）。ソルトは16バイト、出力は32バイトとする。根拠は、Spring Security の `Argon2PasswordEncoder` の説明（`defaultsForSpringSecurity_v5_8`）の "a salt length of 16 bytes, a hash length of 32 bytes" と同じ値であることである。
 
 ## 値
 
@@ -204,10 +221,10 @@
 
 ### Cookie と暗号化した通信
 
-- ログインの状態の Cookie に、HttpOnly（画面のプログラムから読めない）、Secure（暗号化した通信でだけ送る）、SameSite=Lax を指定する。Secure は、通信の見分けによらず、常に付ける指定にする。Cookie を作るのは Spring Session の部品になるので、指定する場所は実装のときに確かめる。
+- ログインの状態の Cookie に、HttpOnly（画面のプログラムから読めない）、Secure（暗号化した通信でだけ送る）、SameSite=Lax を指定する。Secure は、通信の見分けによらず、常に付ける指定にする。Cookie を作るのは Spring Session の部品なので、部品が使う Cookie の書き方（`CookieSerializer`）を設定のクラスで用意して指定する。
 - HSTS（以後は暗号化した通信だけを使わせる指定）を使う。
 - Cloud Run は、手前の仕組みで暗号化を外してアプリに渡す（[コンテナの決まり](https://docs.cloud.google.com/run/docs/container-contract) "TLS is terminated by Cloud Run for HTTPS and gRPC, and then requests are proxied as HTTP/1 or gRPC to the container without TLS."）。Spring Security は、"the HSTS header is injected only into HTTPS responses."（[守りのヘッダー](https://docs.spring.io/spring-security/reference/features/exploits/headers.html)）。
-- そのため、手前の仕組みが付けるヘッダーで、暗号化した通信だったかを判断させる設定を、明示する。Spring Boot の設定は `server.request.header.forwarded.strategy`（値は `web-server`、`framework`、`none`）で、`web-server` を指定する。[Spring Boot の手引き](https://docs.spring.io/spring-boot/how-to/webserver.html)の「Running Behind a Front-end Proxy Server」には、"If your application runs in a supported Cloud Platform, the `server.request.header.forwarded.strategy` property defaults to `web-server`. In all other instances, it defaults to `none`." とある。どの基盤が当たるかは書かれていないので、明示する。設定の名前は、使う版を固定するときに確かめる（確かめた説明は 4.2.0 のもの）。
+- そのため、手前の仕組みが付けるヘッダーで、暗号化した通信だったかを判断させる設定を、明示する。Spring Boot の設定は `server.request.header.forwarded.strategy`（値は `web-server`、`framework`、`none`）で、`web-server` を指定する。[Spring Boot の手引き](https://docs.spring.io/spring-boot/how-to/webserver.html)の「Running Behind a Front-end Proxy Server」には、"If your application runs in a supported Cloud Platform, the `server.request.header.forwarded.strategy` property defaults to `web-server`. In all other instances, it defaults to `none`." とある。どの基盤が当たるかは書かれていないので、明示する。設定の名前は、使う版（4.2.1）の部品に含まれる設定の一覧で確かめた。
 - Cloud Run がそのヘッダー（`X-Forwarded-Proto`）を付けることは、読んだ Cloud Run の資料には書かれていない。HSTS と Secure が実際に付いているかは、Cloud Run に載せたあと、公開の前に、応答のヘッダーで確かめる（[テスト計画書](../05-test-plan/test-plan.md)の「公開の前の確認」）。
 - Spring Security が既定で付ける守りのヘッダー（Cache-Control、Pragma、Expires、X-Content-Type-Options: nosniff、Strict-Transport-Security、X-Frame-Options: DENY、X-XSS-Protection: 0）は、外さない。
 
@@ -215,7 +232,7 @@
 
 - Content-Security-Policy（画面が読み込んでよいスクリプトなどを、ブラウザーに指定するヘッダー）を足し、自分のサイトのものに絞る。
 - Spring Security が既定で付けるヘッダーの一覧（[守りのヘッダー](https://docs.spring.io/spring-security/reference/servlet/exploits/headers.html)）には入っていないので、指定して足す。
-- 指定の細かい値は、実装のときに決める。
+- 値は `default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'` とする。
 
 ### 偽の送信と、ほかのサイトからの読み取り
 
