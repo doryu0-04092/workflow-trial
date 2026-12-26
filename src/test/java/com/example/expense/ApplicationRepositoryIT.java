@@ -1,0 +1,93 @@
+/*
+ * 役割: E2E テストの「リポジトリ」(テスト計画書の T-3)。申請のリポジトリを本物の PostgreSQL につないで確かめる。
+ * 存在理由: SQL が本物のデータベースで動き、想定どおりに書き込まれ、読み出せることを確かめるため。
+ */
+package com.example.expense;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.example.expense.entity.Application;
+import com.example.expense.entity.ApplicationRow;
+import com.example.expense.repository.ApplicationRepository;
+import com.example.expense.repository.UserRepository;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+
+/** 申請の読み書き。 */
+@SpringBootTest
+@ActiveProfiles("e2e")
+class ApplicationRepositoryIT {
+
+    @Autowired
+    private ApplicationRepository applications;
+
+    @Autowired
+    private UserRepository users;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    /** 新しい人を入れて、番号を返す。 */
+    private long newUser() {
+        String name = TestUsers.uniqueName();
+        users.insertIfAbsent(TestUsers.account(name, TestUsers.newPassword(), true, true));
+        return users.findByLoginName(name).orElseThrow().id();
+    }
+
+    /** 入れた値が表に書かれ、振られた番号が返ることを確かめる。 */
+    @Test
+    void insertsAndReturnsId() {
+        long applicant = newUser();
+        Application application = new Application(applicant, 500, " 本 \uD842\uDFB7 ");
+
+        assertEquals(1, applications.insert(application));
+
+        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM applications WHERE applicant_id = ?", applicant);
+        assertEquals(row.get("id"), application.getId());
+        assertEquals(500, row.get("amount"));
+        assertEquals(" 本 \uD842\uDFB7 ", row.get("content"));
+        assertEquals("PENDING", row.get("status"));
+        assertNull(row.get("handled_by"));
+        assertNull(row.get("handled_at"));
+    }
+
+    /** 自分の分だけを番号の大きい順に読み、扱った承認者の名前と日時も読めることを確かめる。 */
+    @Test
+    void readsOnlyOwnApplications() {
+        long applicant = newUser();
+        long other = newUser();
+        long approver = newUser();
+        Application first = new Application(applicant, 1, "a");
+        Application others = new Application(other, 2, "b");
+        Application second = new Application(applicant, 3, "c");
+        applications.insert(first);
+        applications.insert(others);
+        applications.insert(second);
+        jdbc.update("UPDATE applications SET status = 'APPROVED', handled_by = ?, handled_at = ? WHERE id = ?",
+                approver, OffsetDateTime.of(2030, 1, 2, 3, 4, 5, 0, ZoneOffset.UTC), first.getId());
+
+        List<ApplicationRow> rows = applications.findByApplicant(applicant);
+
+        assertEquals(List.of(second.getId(), first.getId()), rows.stream().map(ApplicationRow::id).toList());
+        assertNull(rows.get(0).handledByName());
+        assertNull(rows.get(0).handledAt());
+        String approverName = jdbc.queryForObject(
+                "SELECT display_name FROM users WHERE id = ?", String.class, approver);
+        assertEquals(approverName, rows.get(1).handledByName());
+        assertEquals(Instant.parse("2030-01-02T03:04:05Z"), rows.get(1).handledAt());
+        assertEquals(rows.get(1),
+                applications.findByIdAndApplicant(first.getId(), applicant).orElseThrow());
+        assertTrue(applications.findByIdAndApplicant(others.getId(), applicant).isEmpty());
+        assertTrue(applications.findByIdAndApplicant(-1, applicant).isEmpty());
+    }
+}

@@ -4,6 +4,7 @@
  */
 package com.example.expense.config;
 
+import com.example.expense.dto.Role;
 import jakarta.servlet.DispatcherType;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
@@ -76,6 +77,11 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/csrf-token").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/logout").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/me").authenticated()
+                        // 先に書いた指定が勝つので、{番号} の許可より前に拒む
+                        .requestMatchers(RestrictedEndpoints.PENDING).denyAll()
+                        .requestMatchers(RestrictedEndpoints.APPLICANT_ONLY).hasRole(Role.APPLICANT.name())
+                        .requestMatchers(RestrictedEndpoints.DETAIL)
+                        .hasAnyRole(Role.APPLICANT.name(), Role.APPROVER.name())
                         .anyRequest().denyAll())
                 // 部品が用意する既定の入口は使わない
                 .formLogin(AbstractHttpConfigurer::disable)

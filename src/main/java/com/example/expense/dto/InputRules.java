@@ -22,6 +22,12 @@ public final class InputRules {
     /** パスワードのハッシュの出力の長さ(バイト)。根拠は処理の設計書。 */
     public static final int HASH_OUTPUT_BYTES = 32;
 
+    /** 申請の金額の上限(円。根拠は処理の設計書の「値」。根拠なし。試運転の値)。 */
+    public static final int AMOUNT_MAX = 1_000_000;
+
+    /** 申請の内容の長さの上限(applications.content の varchar(200) に合わせる)。 */
+    public static final int CONTENT_MAX = 200;
+
     /** 値と静的メソッドだけのクラスなので、外から作らせない。 */
     private InputRules() {
     }
@@ -53,6 +59,21 @@ public final class InputRules {
         // codePoints は、対になった2つを1文字にまとめるので、この範囲の値が残るのは片方だけのときである
         return value.codePoints()
                 .anyMatch(codePoint -> codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE);
+    }
+
+    /**
+     * URL の申請の番号を読む。半角の数字(前に - が付いてもよい)で、long に収まるときだけ値を返し、
+     * それ以外は null。
+     */
+    public static Long applicationNumber(String text) {
+        if (!text.matches("-?[0-9]+")) {
+            return null;
+        }
+        try {
+            return Long.valueOf(text);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /** 長さが上限を超えるなら真。長さは、UTF-16 の数でなくコードポイントで数える。 */

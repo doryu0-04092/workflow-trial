@@ -43,4 +43,33 @@ class OperationLogTest {
         assertTrue(text.contains("権限がなく拒んだ 入口=挙げていない URL 利用する人=6"));
         assertFalse(text.contains("secret-word"));
     }
+
+    /** 申請の入口は決まった名前で書き、番号は数として読めたときだけ書くことを確かめる。 */
+    @Test
+    void writesApplicationOperations(CapturedOutput output) {
+        log.applied(1, 100);
+        log.applicationNotVisible(2, 101L);
+        log.applicationNotVisible(3, null);
+        log.unauthenticatedRejected("GET", "/api/applications/102");
+        log.forgedRequestRejected(null, "POST", "/api/applications");
+        log.unauthenticatedRejected("GET", "/api/applications/typed-word");
+        log.roleRejected(4L, "GET", "/api/applications/typed-word%0A");
+        log.forbiddenRejected(5L, "GET", "/api/applications/pending");
+        log.forbiddenRejected(6L, "GET", "/api/applications/");
+        log.forbiddenRejected(7L, "GET", "/api/applications/103/typed-word");
+        log.forgedRequestRejected(8L, "PUT", "/api/applications/104");
+
+        String text = output.getOut();
+        assertTrue(text.contains("操作=申請 利用する人=1 申請=100"));
+        assertTrue(text.contains("(E-4) 入口=GET /api/applications/{番号} 利用する人=2 申請=101"));
+        assertTrue(text.lines().anyMatch(line -> line.endsWith("(E-4) 入口=GET /api/applications/{番号} 利用する人=3")));
+        assertTrue(text.contains(
+                "(E-2) 入口=GET /api/applications/{番号} 利用する人=番号なし(ログインしていない) 申請=102"));
+        assertTrue(text.contains("(E-1) 入口=POST /api/applications 利用する人=番号なし"));
+        assertTrue(text.contains("権限がなく拒んだ 入口=挙げていない URL 利用する人=5"));
+        assertTrue(text.contains("権限がなく拒んだ 入口=挙げていない URL 利用する人=6"));
+        assertTrue(text.contains("権限がなく拒んだ 入口=挙げていない URL 利用する人=7"));
+        assertTrue(text.contains("(E-1) 入口=挙げていない URL 利用する人=8"));
+        assertFalse(text.contains("typed-word"));
+    }
 }
