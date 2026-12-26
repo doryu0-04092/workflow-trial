@@ -1,5 +1,5 @@
 /*
- * 役割: 申請の業務ルール(値の確かめ、申請者の決め方、見える申請の決め方、承認と却下)と、操作の記録。
+ * 役割: 申請の業務ルール(値の確かめ、申請者の決め方、見える申請の決め方、承認と却下)と、操作の記録。承認と却下では、知らせも作る。
  * 存在理由: 権限の判断と値の確かめを、受け口でなく業務の層にまとめるため(処理の設計書)。
  */
 package com.example.expense.service;
@@ -17,10 +17,12 @@ import com.example.expense.entity.ApplicationRow;
 import com.example.expense.repository.ApplicationRepository;
 import java.math.BigInteger;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionOperations;
 
 /** 経費の申請。 */
 @Service
@@ -35,11 +37,18 @@ public class ApplicationService {
 
     private final Clock clock;
 
-    /** 申請の読み書き、操作の記録、今の時刻の部品を受け取る。 */
-    public ApplicationService(ApplicationRepository applications, OperationLog operationLog, Clock clock) {
+    private final NotificationService notifications;
+
+    private final TransactionOperations transaction;
+
+    /** 申請の読み書き、操作の記録、今の時刻、知らせ、まとめて確定する単位の部品を受け取る。 */
+    public ApplicationService(ApplicationRepository applications, OperationLog operationLog, Clock clock,
+            NotificationService notifications, TransactionOperations transaction) {
         this.applications = applications;
         this.operationLog = operationLog;
         this.clock = clock;
+        this.notifications = notifications;
+        this.transaction = transaction;
     }
 
     /** 見える申請。own は、ログインしている人自身の申請かどうか。 */
@@ -126,7 +135,8 @@ public class ApplicationService {
 
     /**
      * 承認と却下の流れ。見えるか(E-4)、申請中か(E-5)、自分の申請でないか(E-6)の順に確かめてから書き換える。
-     * 書き換えは条件の付いた1つの文なので、まとめる単位(トランザクション)は要らず、失敗したときは何も変わらない。
+     * 申請の書き換えと知らせの記録は、まとめて確定する(片方が失敗したら両方が戻る)。
+     * 知らせは、確定したあとで(トランザクションの外で)送る。送れなくても、承認と却下は成立する。
      */
     private HandledApplicationResponse handle(LoginUser user, Long id, Decision decision) {
         Optional<Visible> found = visible(user, id);
@@ -141,10 +151,20 @@ public class ApplicationService {
             throw new HandlingRefusedException(HandlingRefusedException.Reason.OWN_APPLICATION);
         }
         // 0件は、読んだあとで、ほかの承認者が先に扱ったとき。もう見えない申請なので、E-4 にする
-        if (applications.handle(id, user.id(), decision.status(), clock.instant()) == 0) {
+        Instant handledAt = clock.instant();
+        // execute に渡した処理が1つのトランザクションになる。例外が出たら、中の書き込みはすべて戻る
+        boolean updated = transaction.execute(status -> {
+            if (applications.handle(id, user.id(), decision.status(), handledAt) == 0) {
+                return false;
+            }
+            notifications.record(id, handledAt);
+            return true;
+        });
+        if (!updated) {
             throw notFound(user, id, decision);
         }
         operationLog.handled(user.id(), decision, id);
+        notifications.sendAfterDecision(user.id(), id);
         return new HandledApplicationResponse(id, decision.status());
     }
 

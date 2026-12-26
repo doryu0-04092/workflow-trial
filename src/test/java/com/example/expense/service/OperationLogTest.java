@@ -101,4 +101,25 @@ class OperationLogTest {
         assertTrue(text.contains("権限がなく拒んだ 入口=挙げていない URL 利用する人=7"));
         assertFalse(text.contains("typed"));
     }
+
+    /** 知らせの記録は、だれが(ジョブは番号なし)、どの申請か、状態コードと種類を書くことを確かめる。 */
+    @Test
+    void writesNotificationOperations(CapturedOutput output) {
+        log.notificationSent(1L, 200);
+        log.notificationSent(null, 201);
+        log.notificationNotSent(2L, 202, 429, "rate_limit_exceeded");
+        log.notificationNotSent(null, 203, null, "SocketTimeoutException");
+        log.notificationGivenUp(3L, 204);
+        log.notificationGivenUp(null, 205);
+
+        String text = output.getOut();
+        assertTrue(text.contains("操作=知らせを送れた 利用する人=1 申請=200"));
+        assertTrue(text.contains("操作=知らせを送れた 利用する人=番号なし(ジョブ) 申請=201"));
+        assertTrue(text.contains(
+                "操作=知らせを送れなかった 利用する人=2 申請=202 状態コード=429 種類=rate_limit_exceeded"));
+        assertTrue(text.contains("操作=知らせを送れなかった 利用する人=番号なし(ジョブ) 申請=203 状態コード=なし"
+                + " 種類=SocketTimeoutException"));
+        assertTrue(text.contains("操作=知らせを送れないにした 利用する人=3 申請=204"));
+        assertTrue(text.contains("操作=知らせを送れないにした 利用する人=番号なし(ジョブ) 申請=205"));
+    }
 }

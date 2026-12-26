@@ -23,6 +23,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** ログインの状態の期限。 */
+@UseFakeMail
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")

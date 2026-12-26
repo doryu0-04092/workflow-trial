@@ -18,6 +18,7 @@ import org.springframework.test.context.ActiveProfiles;
 
 /** アプリを起動して、つないだ DB の種類と版を確かめる。 */
 // webEnvironment = RANDOM_PORT は、空いている番号の口で、サーバーを本当に起こす指定
+@UseFakeMail
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 // application-e2e.properties(つなぐ先を環境変数から読む指定)を使う
 @ActiveProfiles("e2e")

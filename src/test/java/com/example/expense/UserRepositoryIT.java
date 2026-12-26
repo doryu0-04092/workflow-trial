@@ -26,6 +26,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** 利用する人の読み書き。 */
+@UseFakeMail
 @SpringBootTest
 @ActiveProfiles("e2e")
 class UserRepositoryIT {

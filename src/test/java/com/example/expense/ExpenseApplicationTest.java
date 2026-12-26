@@ -14,6 +14,7 @@ import org.springframework.test.context.ActiveProfiles;
 
 /** アプリ全体が起こせることと、main が起動を呼ぶことを確かめる。 */
 // @SpringBootTest はアプリ全体を起こす印。@ActiveProfiles で application-test.properties(H2)を読む
+@UseFakeMail
 @SpringBootTest
 @ActiveProfiles("test")
 class ExpenseApplicationTest {

@@ -27,7 +27,8 @@ class StartupIntegrationTest {
 
     /** 指定の一覧を渡して、アプリを起こす。 */
     private static ConfigurableApplicationContext start(String json) {
-        return new SpringApplicationBuilder(ExpenseApplication.class)
+        // 起動の失敗と2回の起動を確かめるため、@SpringBootTest を使わずに起こす。偽の部品は、ここで渡す
+        return new SpringApplicationBuilder(ExpenseApplication.class, FakeMailConfig.class)
                 .profiles("test")
                 .run("--server.port=0", "--app.users-json=" + json);
     }

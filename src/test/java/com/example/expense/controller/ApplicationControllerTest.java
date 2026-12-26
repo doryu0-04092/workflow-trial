@@ -21,12 +21,14 @@ import com.example.expense.repository.ApplicationRepository;
 import com.example.expense.service.ApplicationService;
 import com.example.expense.service.HandlingRefusedException;
 import com.example.expense.service.InvalidApplicationException;
+import com.example.expense.service.NotificationService;
 import com.example.expense.service.OperationLog;
 import java.time.Clock;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.support.TransactionOperations;
 
 /** 申請の受け口。 */
 class ApplicationControllerTest {
@@ -38,7 +40,8 @@ class ApplicationControllerTest {
 
     private final ApplicationController controller =
             new ApplicationController(
-                    new ApplicationService(repository, mock(OperationLog.class), Clock.systemUTC()));
+                    new ApplicationService(repository, mock(OperationLog.class), Clock.systemUTC(),
+                            mock(NotificationService.class), TransactionOperations.withoutTransaction()));
 
     private final LoginUser user = new LoginUser(1, "n", "表示", List.of(Role.APPLICANT));
 
