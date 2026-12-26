@@ -66,10 +66,39 @@ class OperationLogTest {
         assertTrue(text.contains(
                 "(E-2) 入口=GET /api/applications/{番号} 利用する人=番号なし(ログインしていない) 申請=102"));
         assertTrue(text.contains("(E-1) 入口=POST /api/applications 利用する人=番号なし"));
-        assertTrue(text.contains("権限がなく拒んだ 入口=挙げていない URL 利用する人=5"));
+        assertTrue(text.contains("権限がなく拒んだ 入口=GET /api/applications/pending 利用する人=5"));
         assertTrue(text.contains("権限がなく拒んだ 入口=挙げていない URL 利用する人=6"));
         assertTrue(text.contains("権限がなく拒んだ 入口=挙げていない URL 利用する人=7"));
         assertTrue(text.contains("(E-1) 入口=挙げていない URL 利用する人=8"));
         assertFalse(text.contains("typed-word"));
+    }
+
+    /** 承認と却下の成功と拒否が決まった入口の名前で書かれ、番号は数として読めたときだけ書くことを確かめる。 */
+    @Test
+    void writesDecisionOperations(CapturedOutput output) {
+        log.handled(1, Decision.APPROVE, 201);
+        log.handled(2, Decision.REJECT, 202);
+        log.handlingNotVisible(3, Decision.APPROVE, null);
+        log.ownApplicationRefused(4, Decision.REJECT, 203);
+        log.roleRejected(5L, "POST", "/api/applications/204/approve");
+        log.unauthenticatedRejected("POST", "/api/applications/typed-word%0A/reject");
+        log.forgedRequestRejected(null, "POST", "/api/applications/typed\nword/approve");
+        log.forbiddenRejected(6L, "PUT", "/api/applications/205/approve");
+        log.forbiddenRejected(7L, "POST", "/api/applications/206/typed-word");
+
+        String text = output.getOut();
+        assertTrue(text.contains("操作=承認 利用する人=1 申請=201"));
+        assertTrue(text.contains("操作=却下 利用する人=2 申請=202"));
+        assertTrue(text.lines().anyMatch(line -> line.endsWith(
+                "(E-4) 入口=POST /api/applications/{番号}/approve 利用する人=3")));
+        assertTrue(text.contains("(E-6) 入口=POST /api/applications/{番号}/reject 利用する人=4 申請=203"));
+        assertTrue(text.contains("(E-3) 入口=POST /api/applications/{番号}/approve 利用する人=5 申請=204"));
+        assertTrue(text.lines().anyMatch(line -> line.endsWith(
+                "(E-2) 入口=POST /api/applications/{番号}/reject 利用する人=番号なし(ログインしていない)")));
+        assertTrue(text.lines().anyMatch(line -> line.endsWith(
+                "(E-1) 入口=POST /api/applications/{番号}/approve 利用する人=番号なし(ログインしていない)")));
+        assertTrue(text.contains("権限がなく拒んだ 入口=挙げていない URL 利用する人=6"));
+        assertTrue(text.contains("権限がなく拒んだ 入口=挙げていない URL 利用する人=7"));
+        assertFalse(text.contains("typed"));
     }
 }

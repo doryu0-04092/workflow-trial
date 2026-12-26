@@ -31,6 +31,14 @@ public record ErrorResponse(String code, String message, List<String> fields) {
     /** E-4: 指定した申請がない。または、見る権限がない(どちらかは明かさない)。 */
     public static final ErrorResponse NOT_FOUND = new ErrorResponse("E-4", "指定した申請がありません。", null);
 
+    /** E-5: 申請中でない申請を、承認か却下しようとした。 */
+    public static final ErrorResponse NOT_PENDING =
+            new ErrorResponse("E-5", "この申請は申請中ではありません。", null);
+
+    /** E-6: 自分の申請を、承認か却下しようとした。 */
+    public static final ErrorResponse OWN_APPLICATION =
+            new ErrorResponse("E-6", "自分の申請は承認も却下もできません。", null);
+
     /** E-8: ログインに失敗した(理由にかかわらず同じ)。 */
     public static final ErrorResponse LOGIN_FAILED = new ErrorResponse("E-8", "ログインできません。", null);
 

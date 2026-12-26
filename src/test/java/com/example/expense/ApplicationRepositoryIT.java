@@ -90,4 +90,56 @@ class ApplicationRepositoryIT {
         assertTrue(applications.findByIdAndApplicant(others.getId(), applicant).isEmpty());
         assertTrue(applications.findByIdAndApplicant(-1, applicant).isEmpty());
     }
+
+    /** 申請中の他人の申請だけを、番号の大きい順に読むことを確かめる。 */
+    @Test
+    void readsOnlyPendingApplicationsOfOthers() {
+        jdbc.update("DELETE FROM applications");
+        long applicant = newUser();
+        long approver = newUser();
+        Application first = new Application(applicant, 1, "a");
+        Application own = new Application(approver, 2, "b");
+        Application approved = new Application(applicant, 3, "c");
+        Application second = new Application(applicant, 4, "d");
+        for (Application application : List.of(first, own, approved, second)) {
+            applications.insert(application);
+        }
+        applications.handle(approved.getId(), approver, "APPROVED", Instant.parse("2030-01-02T03:04:05Z"));
+
+        List<ApplicationRow> rows = applications.findPendingExceptApplicant(approver);
+
+        assertEquals(List.of(second.getId(), first.getId()), rows.stream().map(ApplicationRow::id).toList());
+        assertEquals(rows.get(0),
+                applications.findPendingByIdExceptApplicant(second.getId(), approver).orElseThrow());
+        for (long hidden : new long[] {own.getId(), approved.getId(), -1}) {
+            assertTrue(applications.findPendingByIdExceptApplicant(hidden, approver).isEmpty());
+        }
+    }
+
+    /** 申請中で自分の申請でないときだけ書き換わり、ほかは0件で行が変わらないことを確かめる。 */
+    @Test
+    void handlesOnlyPendingApplicationsOfOthers() {
+        long applicant = newUser();
+        long approver = newUser();
+        Instant at = Instant.parse("2030-01-02T03:04:05.123456Z");
+        for (String status : new String[] {"APPROVED", "REJECTED"}) {
+            Application target = new Application(applicant, 1, "a");
+            applications.insert(target);
+            Map<String, Object> before =
+                    jdbc.queryForMap("SELECT * FROM applications WHERE id = ?", target.getId());
+
+            assertEquals(0, applications.handle(target.getId(), applicant, status, at));
+            assertEquals(before, jdbc.queryForMap("SELECT * FROM applications WHERE id = ?", target.getId()));
+            assertEquals(1, applications.handle(target.getId(), approver, status, at));
+            Map<String, Object> after =
+                    jdbc.queryForMap("SELECT * FROM applications WHERE id = ?", target.getId());
+            assertEquals(status, after.get("status"));
+            assertEquals(approver, after.get("handled_by"));
+            assertEquals(at, jdbc.queryForObject("SELECT handled_at FROM applications WHERE id = ?",
+                    OffsetDateTime.class, target.getId()).toInstant());
+            assertEquals(0, applications.handle(target.getId(), approver, "APPROVED", at.plusSeconds(1)));
+            assertEquals(after, jdbc.queryForMap("SELECT * FROM applications WHERE id = ?", target.getId()));
+        }
+        assertEquals(0, applications.handle(-1, approver, "APPROVED", at));
+    }
 }

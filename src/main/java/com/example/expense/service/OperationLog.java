@@ -7,6 +7,8 @@ package com.example.expense.service;
 
 import com.example.expense.dto.InputRules;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -18,13 +20,16 @@ public class OperationLog {
     /** 記録に名前を出してよい入口。ほかの URL は、送った人が決める文字なので出さない。 */
     private static final Set<String> KNOWN_ENDPOINTS = Set.of(
             "POST /api/login", "POST /api/logout", "GET /api/me", "GET /api/csrf-token",
-            "POST /api/applications", "GET /api/applications/mine");
+            "POST /api/applications", "GET /api/applications/mine", "GET /api/applications/pending");
 
     /** 申請の詳細の入口の、記録での名前。送られた番号の文字は入れない。 */
     private static final String DETAIL_ENDPOINT = "GET /api/applications/{番号}";
 
     /** 申請の詳細の URL の、番号の前の部分。 */
     private static final String DETAIL_PREFIX = "/api/applications/";
+
+    /** 承認と却下の URL。かっこの部分が、順に番号と操作。[^/] は / 以外の文字(改行も含む)。 */
+    private static final Pattern DECISION_PATH = Pattern.compile("/api/applications/([^/]+)/(approve|reject)");
 
     private static final Logger LOG = LoggerFactory.getLogger(OperationLog.class);
 
@@ -55,6 +60,23 @@ public class OperationLog {
     /** 申請した。 */
     public void applied(long userId, long applicationId) {
         LOG.info("操作=申請 利用する人={}{}", userId, application(applicationId));
+    }
+
+    /** 承認か却下をした。 */
+    void handled(long userId, Decision decision, long applicationId) {
+        LOG.info("操作={} 利用する人={}{}", decision.operation(), userId, application(applicationId));
+    }
+
+    /** ないか、見る権限のない申請の承認か却下を拒んだ(E-4)。番号が数として読めないときは null を渡す。 */
+    void handlingNotVisible(long userId, Decision decision, Long applicationId) {
+        LOG.info("操作=権限がなく拒んだ(E-4) 入口={} 利用する人={}{}",
+                decision.endpoint(), userId, application(applicationId));
+    }
+
+    /** 自分の申請の承認か却下を拒んだ(E-6)。 */
+    void ownApplicationRefused(long userId, Decision decision, long applicationId) {
+        LOG.info("操作=権限がなく拒んだ(E-6) 入口={} 利用する人={}{}",
+                decision.endpoint(), userId, application(applicationId));
     }
 
     /** 偽の送信とみなして拒んだ(E-1)。 */
@@ -93,10 +115,20 @@ public class OperationLog {
         if (KNOWN_ENDPOINTS.contains(endpoint)) {
             return endpoint;
         }
+        Matcher decision = decisionPath(method, path);
+        if (decision != null) {
+            return "POST /api/applications/{番号}/" + decision.group(2);
+        }
         return isDetail(method, path) ? DETAIL_ENDPOINT : "挙げていない URL";
     }
 
-    /** 申請の詳細の入口への要求なら真。承認者の側の一覧(pending)は、今は挙げていない入口である。 */
+    /** 承認か却下の入口への要求なら、番号と操作を取り出したもの。それ以外は null。 */
+    private static Matcher decisionPath(String method, String path) {
+        Matcher matcher = DECISION_PATH.matcher(path);
+        return "POST".equals(method) && matcher.matches() ? matcher : null;
+    }
+
+    /** 申請の詳細の入口への要求なら真。承認者の側の一覧(pending)は、詳細ではない。 */
     private static boolean isDetail(String method, String path) {
         if (!"GET".equals(method) || !path.startsWith(DETAIL_PREFIX)) {
             return false;
@@ -106,8 +138,12 @@ public class OperationLog {
         return !rest.isEmpty() && rest.indexOf('/') < 0 && !"pending".equals(rest);
     }
 
-    /** 詳細の URL の番号が数として読めるときは、その番号。それ以外は null。 */
+    /** 詳細、承認、却下の URL の番号が数として読めるときは、その番号。それ以外は null。 */
     private static Long numberInPath(String method, String path) {
+        Matcher decision = decisionPath(method, path);
+        if (decision != null) {
+            return InputRules.applicationNumber(decision.group(1));
+        }
         return isDetail(method, path)
                 ? InputRules.applicationNumber(path.substring(DETAIL_PREFIX.length()))
                 : null;

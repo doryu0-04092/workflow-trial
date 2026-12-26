@@ -77,8 +77,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/csrf-token").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/logout").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/me").authenticated()
-                        // 先に書いた指定が勝つので、{番号} の許可より前に拒む
-                        .requestMatchers(RestrictedEndpoints.PENDING).denyAll()
+                        // 先に書いた指定が勝つので、pending が {番号} の許可に当たらないように、前に書く
+                        .requestMatchers(RestrictedEndpoints.APPROVER_ONLY).hasRole(Role.APPROVER.name())
                         .requestMatchers(RestrictedEndpoints.APPLICANT_ONLY).hasRole(Role.APPLICANT.name())
                         .requestMatchers(RestrictedEndpoints.DETAIL)
                         .hasAnyRole(Role.APPLICANT.name(), Role.APPROVER.name())

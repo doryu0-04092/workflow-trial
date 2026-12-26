@@ -1,5 +1,5 @@
 /*
- * 役割: 申請の業務ルール(値の確かめ、申請者の決め方、見える申請の決め方)と、操作の記録。
+ * 役割: 申請の業務ルール(値の確かめ、申請者の決め方、見える申請の決め方、承認と却下)と、操作の記録。
  * 存在理由: 権限の判断と値の確かめを、受け口でなく業務の層にまとめるため(処理の設計書)。
  */
 package com.example.expense.service;
@@ -7,13 +7,16 @@ package com.example.expense.service;
 import com.example.expense.dto.ApplicationCreatedResponse;
 import com.example.expense.dto.ApplicationDetailResponse;
 import com.example.expense.dto.ApplicationSummaryResponse;
+import com.example.expense.dto.HandledApplicationResponse;
 import com.example.expense.dto.InputRules;
 import com.example.expense.dto.LoginUser;
+import com.example.expense.dto.PendingApplicationResponse;
 import com.example.expense.dto.Role;
 import com.example.expense.entity.Application;
 import com.example.expense.entity.ApplicationRow;
 import com.example.expense.repository.ApplicationRepository;
 import java.math.BigInteger;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -23,17 +26,24 @@ import org.springframework.stereotype.Service;
 @Service
 public class ApplicationService {
 
-    /** 作ったばかりの申請の状態(申請中)。 */
+    /** 申請中の状態。 */
     private static final String PENDING = "PENDING";
 
     private final ApplicationRepository applications;
 
     private final OperationLog operationLog;
 
-    /** 申請の読み書きと、操作の記録の部品を受け取る。 */
-    public ApplicationService(ApplicationRepository applications, OperationLog operationLog) {
+    private final Clock clock;
+
+    /** 申請の読み書き、操作の記録、今の時刻の部品を受け取る。 */
+    public ApplicationService(ApplicationRepository applications, OperationLog operationLog, Clock clock) {
         this.applications = applications;
         this.operationLog = operationLog;
+        this.clock = clock;
+    }
+
+    /** 見える申請。own は、ログインしている人自身の申請かどうか。 */
+    private record Visible(ApplicationRow row, boolean own) {
     }
 
     /**
@@ -70,21 +80,98 @@ public class ApplicationService {
                 .toList();
     }
 
+    /** 申請中の申請の一覧。自分の申請でないものだけを、番号の大きい順に読む。 */
+    public List<PendingApplicationResponse> pending(LoginUser user) {
+        return applications.findPendingExceptApplicant(user.id()).stream()
+                .map(row -> new PendingApplicationResponse(
+                        row.id(), row.applicantName(), row.amount(), row.content()))
+                .toList();
+    }
+
     /**
-     * 申請の詳細。見えるのは、申請者の役割を持つ人の、自分の申請だけである。
+     * 申請の詳細。
      *
      * @param id 申請の番号(URL が数として読めなかったときは null)
      * @return 見える申請。ないか、見る権限がないときは空(どちらかは区別しない)
      */
     public Optional<ApplicationDetailResponse> detail(LoginUser user, Long id) {
-        Optional<ApplicationRow> found = id != null && user.roles().contains(Role.APPLICANT)
-                ? applications.findByIdAndApplicant(id, user.id())
-                : Optional.empty();
+        Optional<Visible> found = visible(user, id);
         if (found.isEmpty()) {
             operationLog.applicationNotVisible(user.id(), id);
         }
-        return found.map(row -> new ApplicationDetailResponse(row.id(), row.applicantName(), row.amount(),
-                row.content(), row.status(), row.handledByName(), row.handledAt()));
+        return found.map(Visible::row)
+                .map(row -> new ApplicationDetailResponse(row.id(), row.applicantName(), row.amount(),
+                        row.content(), row.status(), row.handledByName(), row.handledAt()));
+    }
+
+    /**
+     * 承認する。
+     *
+     * @param id 申請の番号(URL が数として読めなかったときは null)
+     * @throws HandlingRefusedException 承認できないとき
+     */
+    public HandledApplicationResponse approve(LoginUser user, Long id) {
+        return handle(user, id, Decision.APPROVE);
+    }
+
+    /**
+     * 却下する。
+     *
+     * @param id 申請の番号(URL が数として読めなかったときは null)
+     * @throws HandlingRefusedException 却下できないとき
+     */
+    public HandledApplicationResponse reject(LoginUser user, Long id) {
+        return handle(user, id, Decision.REJECT);
+    }
+
+    /**
+     * 承認と却下の流れ。見えるか(E-4)、申請中か(E-5)、自分の申請でないか(E-6)の順に確かめてから書き換える。
+     * 書き換えは条件の付いた1つの文なので、まとめる単位(トランザクション)は要らず、失敗したときは何も変わらない。
+     */
+    private HandledApplicationResponse handle(LoginUser user, Long id, Decision decision) {
+        Optional<Visible> found = visible(user, id);
+        if (found.isEmpty()) {
+            throw notFound(user, id, decision);
+        }
+        if (!PENDING.equals(found.get().row().status())) {
+            throw new HandlingRefusedException(HandlingRefusedException.Reason.NOT_PENDING);
+        }
+        if (found.get().own()) {
+            operationLog.ownApplicationRefused(user.id(), decision, id);
+            throw new HandlingRefusedException(HandlingRefusedException.Reason.OWN_APPLICATION);
+        }
+        // 0件は、読んだあとで、ほかの承認者が先に扱ったとき。もう見えない申請なので、E-4 にする
+        if (applications.handle(id, user.id(), decision.status(), clock.instant()) == 0) {
+            throw notFound(user, id, decision);
+        }
+        operationLog.handled(user.id(), decision, id);
+        return new HandledApplicationResponse(id, decision.status());
+    }
+
+    /** 「ない」として拒んだことを記録して、そのための例外を作る。 */
+    private HandlingRefusedException notFound(LoginUser user, Long id, Decision decision) {
+        operationLog.handlingNotVisible(user.id(), decision, id);
+        return new HandlingRefusedException(HandlingRefusedException.Reason.NOT_FOUND);
+    }
+
+    /**
+     * 見える申請を読む。見えるのは、申請者の役割を持つ人の自分の申請と、
+     * 承認者の役割を持つ人の、申請中の他人の申請である。
+     */
+    private Optional<Visible> visible(LoginUser user, Long id) {
+        if (id == null) {
+            return Optional.empty();
+        }
+        if (user.roles().contains(Role.APPLICANT)) {
+            Optional<ApplicationRow> own = applications.findByIdAndApplicant(id, user.id());
+            if (own.isPresent()) {
+                return own.map(row -> new Visible(row, true));
+            }
+        }
+        if (user.roles().contains(Role.APPROVER)) {
+            return applications.findPendingByIdExceptApplicant(id, user.id()).map(row -> new Visible(row, false));
+        }
+        return Optional.empty();
     }
 
     /** 金額が、1円以上、上限以下の整数なら真。 */
