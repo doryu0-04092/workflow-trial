@@ -216,7 +216,9 @@ class SafetyScreenIT extends ScreenTestSupport {
 
         for (String path : new String[] {"/", LOGIN, MINE, NEW, PENDING, DETAIL + "1"}) {
             page.navigate(path);
-            assertThat(page.getByText("この画面を使うには、JavaScript を有効にしてください。")).isVisible();
+            // Playwright の getByText は noscript 要素の中を数えないので、要素を指定して調べる
+            assertThat(page.locator("noscript p")).isVisible();
+            assertThat(page.locator("noscript p")).hasText("この画面を使うには、JavaScript を有効にしてください。");
             assertNoControls();
         }
     }
