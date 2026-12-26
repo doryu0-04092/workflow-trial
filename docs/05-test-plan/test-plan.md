@@ -237,9 +237,9 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | F-2 | 承認者が、申請中の申請を確かめて、承認か却下ができる | T-1、T-3、T-5 | `ApplicationServiceTest.listsPendingExceptOwn`、`ApplicationFlowIntegrationTest.listsPendingApplicationsOfOthers`、`ApplicationFlowIT.pendingListHasOnlyOthersPending`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers`、`ApplicationServiceTest.approverSeesPendingApplicationOfOthers`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
 | F-3 | 申請者が、自分の申請の状態を確かめられる | T-1、T-3 | `ApplicationServiceTest.listsOwnApplications`、`ApplicationServiceTest.showsOwnDetail`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationRepositoryIT.readsOnlyOwnApplications` |
 | F-4 | 状態は申請中で始まり、承認済みか却下にだけ変わる | T-1、T-3 | `ApplicationServiceTest.appliesAsLoggedInUser`、`ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationRepositoryIT.insertsAndReturnsId`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationFlowIntegrationTest.refusalsChangeNothing` |
-| F-5 | 承認か却下が決まったら、申請者にメールで知らせる | T-1、T-3、T-5 | |
-| F-6 | 知らせが届かなくても、承認と却下は成立する | T-1、T-3、T-5 | |
-| F-7 | 届かなかった知らせを、あとで知らせ直す | T-1、T-3、T-5 | |
+| F-5 | 承認か却下が決まったら、申請者にメールで知らせる | T-1、T-3、T-5 | `NotificationServiceTest.buildsMailText`、`ResendMailSenderTest.passesValuesAsPlainText`、`NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach`、`NotificationFlowIT.approveAndRejectSendNotification`、`NotificationRepositoryIT.readsMailSource` |
+| F-6 | 知らせが届かなくても、承認と却下は成立する | T-1、T-3、T-5 | `NotificationServiceTest.repositoryFailuresDoNotPropagateAfterDecision`、`NotificationServiceTest.senderExceptionIsTreatedAsNotSent`、`NotificationFlowIntegrationTest.sendFailureStillSucceeds`、`NotificationFlowIntegrationTest.recordingFailureStillSucceeds`、`NotificationFlowIT.failsOnceThenSentByJob` |
+| F-7 | 届かなかった知らせを、あとで知らせ直す | T-1、T-3、T-5 | `NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationFlowIntegrationTest.jobSendsAllDueOnce`、`NotificationFlowIT.failsOnceThenSentByJob`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`NotificationRepositoryIT.writesResults` |
 | F-8 | 自分の申請は、自分で承認も却下もできない | T-1、T-3 | `ApplicationServiceTest.refusesInDecidedOrder`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
 | F-9 | 扱った承認者と日時を残し、申請者も見られる | T-1、T-3 | `ApplicationServiceTest.listsOwnApplications`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationRepositoryIT.readsOnlyOwnApplications`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
 
@@ -251,7 +251,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | BR-2 | 承認と却下は、承認者の役割を持つ人だけ | T-1、T-3 | `ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`SecurityErrorHandlersRoleTest.roleRestrictedEntriesReturnE3` |
 | BR-3 | 自分の申請は、承認も却下もできない | T-1、T-3 | `ApplicationServiceTest.refusesInDecidedOrder`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationServiceTest.listsPendingExceptOwn`、`ApplicationFlowIntegrationTest.listsPendingApplicationsOfOthers`、`ApplicationFlowIT.pendingListHasOnlyOthersPending`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers` |
 | BR-4 | 両方の役割を持てる | T-1、T-3 | `LoginServiceTest.successReturnsUserAfterMatchingThenRecording`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`ApplicationFlowIntegrationTest.roleDecidesWhichEntriesCanBeUsed`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.pendingListHasOnlyOthersPending` |
-| BR-5 | 知らせが届かないときの扱い（成立、知らせ直し、回数の上限） | T-1、T-3、T-5 | |
+| BR-5 | 知らせが届かないときの扱い（成立、知らせ直し、回数の上限） | T-1、T-3、T-5 | `NotificationFlowIntegrationTest.sendFailureStillSucceeds`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationRepositoryIT.writesResults`、`NotificationFlowIT.failsOnceThenSentByJob` |
 | BR-6 | 取り消しと直しはできない（その API と操作がない） | T-1、T-5 | `ApplicationFlowIntegrationTest.changeMethodsAreDenied`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIntegrationTest.refusalsChangeNothing` |
 | BR-7 | 他人の申請は、見ることも変えることもできない（承認者の例外を除く） | T-1、T-3 | `ApplicationServiceTest.hiddenDetailIsEmptyAndRecorded`、`ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationRepositoryIT.readsOnlyOwnApplications`、`ApplicationServiceTest.approverSeesPendingApplicationOfOthers`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers`、`ApplicationServiceTest.listsPendingExceptOwn`、`ApplicationFlowIntegrationTest.listsPendingApplicationsOfOthers`、`ApplicationFlowIT.pendingListHasOnlyOthersPending` |
 
@@ -261,7 +261,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 |---|---|---|---|
 | N-1 | ログインした人だけが使える | T-1、T-3 | `AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.forgedAndAnonymousDecisionsChangeNothing` |
 | N-2 | やり取りの中身を暗号化する | T-5 | |
-| N-3 | 知らせ直しを、決まった間隔で行う | T-1、T-3、T-5 | |
+| N-3 | 知らせ直しを、決まった間隔で行う | T-1、T-3、T-5 | `NotificationServiceTest.nextSendAtIsFirstBoundaryStrictlyAfter`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationFlowIT.failsOnceThenSentByJob` |
 | N-4 | 続けて失敗するとログインできない。ログアウトと操作しないときに、ログインの状態を消す | T-1、T-3 | `LoginAttemptServiceTest.fifthFailureLocksAndResetsCount`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`SessionExpiryIntegrationTest.expiresAt30Minutes`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.repeatedFailuresLockWithSameResponse`、`LoginFlowIT.sessionUnusedFor30MinutesIsNotAccepted`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 
 ### API
@@ -307,7 +307,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | G-5 | 扱った承認者と日時を残す | T-1、T-3 | `ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
 | G-6 | ログインの前の状態を大量に作られることは受け入れる（受け入れる理由である、中身が合言葉だけで、操作しなければ消えることを確かめる） | T-1、T-3 | `SessionExpiryIntegrationTest.stateBeforeLoginAlsoExpiresAndHoldsOnlyToken` |
 | G-7 | わざと失敗を重ねてログインできなくする嫌がらせは受け入れる（ログインできない間の失敗で期限が延びず、期限のあとはログインできることを確かめる） | T-1、T-3 | `LoginAttemptServiceTest.lockedDoesNotChangeAnything`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`LoginFlowIT.repeatedFailuresLockWithSameResponse` |
-| G-8 | 操作の記録を残す。記録に書かないもの（パスワード、合言葉、ログインの状態の番号、API の鍵、メールアドレス、申請の内容、打ち込まれたログインの名前、起動を止めるときの利用する人の一覧の中身）が記録に出ないことは、記録を捕まえて確かめる | T-1、T-3、T-5 | `OperationLogTest.writesUserNumberAndOperation`、`AuthFlowIntegrationTest.operationsAreRecordedWithoutSecrets`、`StartupIntegrationTest.brokenItemStopsStartupWithoutLoggingContent`、`StartupIntegrationTest.unreadableListStopsStartupWithoutLoggingContent`、`OperationLogTest.writesApplicationOperations`、`SecurityErrorHandlersRoleTest.unreadableNumberIsNotWritten`、`ApplicationFlowIntegrationTest.operationsAreRecordedWithoutContentOrTypedText`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`OperationLogTest.writesDecisionOperations`、`ApplicationFlowIntegrationTest.decisionOperationsAreRecorded`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationFlowIT.forgedAndAnonymousDecisionsChangeNothing` |
+| G-8 | 操作の記録を残す。記録に書かないもの（パスワード、合言葉、ログインの状態の番号、API の鍵、メールアドレス、申請の内容、打ち込まれたログインの名前、起動を止めるときの利用する人の一覧の中身）が記録に出ないことは、記録を捕まえて確かめる | T-1、T-3、T-5 | `OperationLogTest.writesUserNumberAndOperation`、`AuthFlowIntegrationTest.operationsAreRecordedWithoutSecrets`、`StartupIntegrationTest.brokenItemStopsStartupWithoutLoggingContent`、`StartupIntegrationTest.unreadableListStopsStartupWithoutLoggingContent`、`OperationLogTest.writesApplicationOperations`、`SecurityErrorHandlersRoleTest.unreadableNumberIsNotWritten`、`ApplicationFlowIntegrationTest.operationsAreRecordedWithoutContentOrTypedText`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`OperationLogTest.writesDecisionOperations`、`ApplicationFlowIntegrationTest.decisionOperationsAreRecorded`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationFlowIT.forgedAndAnonymousDecisionsChangeNothing`、`OperationLogTest.writesNotificationOperations`、`NotificationFlowIntegrationTest.logsResultsWithoutAddressOrContent`、`NotificationFlowIT.approveAndRejectSendNotification` |
 
 ### 設計の値
 
@@ -315,13 +315,13 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 |---|---|---|---|
 | ログインの失敗 | 続けて5回で15分ログインできない。成功で回数が0に戻る。ログインできない間の失敗は数えない | T-1、T-3 | `LoginAttemptServiceTest.fourthFailureCounts`、`LoginAttemptServiceTest.fifthFailureLocksAndResetsCount`、`LoginAttemptServiceTest.lockedDoesNotChangeAnything`、`LoginAttemptServiceTest.deadlineItselfIsNotLocked`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`LoginTimeIntegrationTest.successResetsFailureCount`、`LoginFlowIT.repeatedFailuresLockWithSameResponse`、`LoginFlowIT.concurrentFailuresAreCountedOneByOne` |
 | しばらく操作しないとき | 30分でログインの状態が消える | T-1、T-3 | `SessionExpiryIntegrationTest.remainsAt29Minutes59Seconds`、`SessionExpiryIntegrationTest.expiresAt30Minutes`、`LoginFlowIT.sessionUnusedFor30MinutesIsNotAccepted` |
-| 知らせ直し | 10分ごと、6回まで（合計7回） | T-1、T-3、T-5 | |
+| 知らせ直し | 10分ごと、6回まで（合計7回） | T-1、T-3、T-5 | `NotificationServiceTest.failureWritesNextTimeAndRecordsGivingUp`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationRepositoryIT.writesResults`、`MailDisabledIntegrationTest.disabledSenderCountsAsNotSent` |
 | パスワードの照合を同時に行う数 | 4件まで。超えた分は待つ | T-1 | `PasswordHashingTest.atMostFourRunAtOnce`、`PasswordHashingTest.permitIsReturnedWhenMatchingThrows` |
 | Cloud Run のサービスの台の数の上限 | 1台（設定を読み戻す） | T-5 | |
 | ログインしてからの最長の時間 | 置かない。操作を続けている間は、ログインの状態が続く | T-1 | `SessionExpiryIntegrationTest.noMaximumLifetimeWhileUsed` |
 | 金額の上限 | 1,000,000円は受け付け、超えると E-7 | T-1、T-3 | `ApplicationServiceTest.acceptsBoundaries`、`ApplicationFlowIntegrationTest.acceptsBoundaries`、`ApplicationFlowIntegrationTest.rejectsInvalidInput`、`ApplicationSchemaIT.acceptsValidValues`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationFlowIT.invalidInputIsNotWritten` |
 | 内容の長さの上限 | 200文字は受け付け、超えると E-7 | T-1、T-3 | `ApplicationServiceTest.acceptsBoundaries`、`ApplicationControllerTest.contentOf200CodePointsIsPassed`、`ApplicationControllerTest.contentOf201CodePointsIsRejected`、`ApplicationSchemaIT.acceptsValidValues`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.invalidInputIsNotWritten` |
-| アプリが一緒に送る数の上限 | 5件まで。残りは捨てない。ジョブはすべて送る | T-1、T-3 | |
+| アプリが一緒に送る数の上限 | 5件まで。残りは捨てない。ジョブはすべて送る | T-1、T-3 | `NotificationServiceTest.sendsNewOneFirstThenOthers`、`NotificationServiceTest.jobSendsEveryDueOnceAndContinuesAfterFailure`、`NotificationFlowIntegrationTest.sendsUpToFiveOldestDueWithNewOne`、`NotificationFlowIntegrationTest.jobSendsAllDueOnce`、`NotificationRepositoryIT.readsDueInOrder` |
 | Cloud SQL の許可するネットワーク | 1つも登録しない（設定を読み戻す） | T-5 | |
 | アカウントと役割 | 3つのアカウントの役割が、構成図の表のとおり。アプリ用とジョブ用には、ジョブを起こす権限がない（設定を読み戻す） | T-5 | |
 | 秘密の渡し方 | サービスとジョブに、要る秘密だけを、Secret Manager の版を固定した参照で渡す（設定を読み戻す） | T-5 | |
@@ -404,23 +404,23 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | `{noop}` の印の付いた値 | 起動を止める | T-1 | `UserRegistrationServiceTest.wrongHashStops`、`StartupIntegrationTest.brokenItemStopsStartupWithoutLoggingContent` |
 | 別の方式のハッシュ | 起動を止める | T-1 | `UserRegistrationServiceTest.wrongHashStops` |
 | 設定の値が m=19456、t=2、p=1 と違う | 起動を止める | T-1 | `UserRegistrationServiceTest.wrongHashStops` |
-| 正しい一覧の登録 | データベースに入る。同じログインの名前がすでにあれば、入れず、書き換えない。2つの台が同時に起動しても重ならない。ジョブは登録しない | T-1、T-3 | `UserRegistrationServiceTest.registersValidList`、`StartupIntegrationTest.registersAndDoesNotOverwrite`、`UserRepositoryIT.doesNotOverwriteExistingName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`LoginFlowIT.registrationByTwoInstancesAtOnceDoesNotDuplicate`（ジョブが登録しないことは、ジョブを作る機能で確かめる） |
+| 正しい一覧の登録 | データベースに入る。同じログインの名前がすでにあれば、入れず、書き換えない。2つの台が同時に起動しても重ならない。ジョブは登録しない | T-1、T-3 | `UserRegistrationServiceTest.registersValidList`、`StartupIntegrationTest.registersAndDoesNotOverwrite`、`UserRepositoryIT.doesNotOverwriteExistingName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`LoginFlowIT.registrationByTwoInstancesAtOnceDoesNotDuplicate`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`JobWithoutUserListIntegrationTest.startsAndFinishes` |
 
 ### 知らせと知らせ直し
 
 | 流れの段 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| 承認・却下のときの流れ 1（まとめて確定する） | 申請の更新と知らせの記録は、片方が失敗したら両方を戻す | T-3 | |
-| 承認・却下のときの流れ 2（その場で1回送る） | 確定したあと、トランザクションの外で送る | T-1、T-3 | |
-| 承認・却下のときの流れ 3（ほかの未送信の知らせも送る） | 次に送る時刻を過ぎた未送信の知らせを、古いものから5件まで送る | T-1、T-3 | |
-| 承認・却下のときの流れ 4（応答を返す） | 送ることや、送った結果の記録が失敗しても、応答は 200 のまま | T-1、T-3 | |
+| 承認・却下のときの流れ 1（まとめて確定する） | 申請の更新と知らせの記録は、片方が失敗したら両方を戻す | T-3 | `NotificationFlowIT.recordFailureRollsBackDecision`、`NotificationFlowIT.updateFailureMakesNoNotification`、`NotificationFlowIT.concurrentDecisionsMakeOneNotification`、`ApplicationServiceTest.notificationRecordFailureStopsBeforeSending`、`ApplicationServiceTest.zeroUpdatedRowsMakesNoNotification` |
+| 承認・却下のときの流れ 2（その場で1回送る） | 確定したあと、トランザクションの外で送る | T-1、T-3 | `ApplicationServiceTest.recordsNotificationThenSendsAfterDecision`、`NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach`、`NotificationFlowIT.approveAndRejectSendNotification` |
+| 承認・却下のときの流れ 3（ほかの未送信の知らせも送る） | 次に送る時刻が今以前の（ちょうどの時刻も含む）ほかの未送信の知らせを、古いものから5件まで送る | T-1、T-3 | `NotificationServiceTest.sendsNewOneFirstThenOthers`、`NotificationFlowIntegrationTest.sendsUpToFiveOldestDueWithNewOne`、`NotificationRepositoryIT.readsDueInOrder` |
+| 承認・却下のときの流れ 4（応答を返す） | 送ることや、送った結果の記録が失敗しても、応答は 200 のまま | T-1、T-3 | `NotificationFlowIntegrationTest.sendFailureStillSucceeds`、`NotificationFlowIntegrationTest.recordingFailureStillSucceeds`、`NotificationFlowIT.failsOnceThenSentByJob` |
 | ジョブの流れ 1（起こされる） | Cloud Scheduler が、ジョブを起こせる | T-5 | |
-| ジョブの流れ 2（送る） | 次に送る時刻を過ぎた未送信の知らせを、古いものからすべて、1回の実行で1回だけ送る | T-1、T-3 | |
-| ジョブの流れ 3（次に進む） | 1件送れなくても、次の知らせに進む | T-1、T-3 | |
-| ジョブの流れ 4（片付ける） | 期限が切れたログインの状態を消して、終わる | T-1、T-3 | |
-| 送った結果の記録（送る前） | 送る前に印を付けない | T-1 | |
-| 送った結果の記録（送れた） | 回数を1増やし、送信済みにし、次に送る時刻を空にする | T-1、T-3 | |
-| 送った結果の記録（送れなかった） | 回数を1増やし、7回で「送れない」にする。7回より少なければ、次に送る時刻を決め直す。数の上限で拒まれた場合も同じ | T-1、T-3 | |
-| 送った結果の記録（上書きしない） | 回数は書き換えの中で1増やす。送信済みの知らせを、送れなかった結果で上書きしない | T-1、T-3 | |
-| 次に送る時刻 | 送ろうとした時刻より後の、最初の10分の区切りにする | T-1 | |
-| 知らせの中身 | 金額、内容、結果、扱った承認者の表示の名前、扱った日時を書く。送り先は申請者のメールアドレス。文字だけの形式 | T-1、T-5 | |
+| ジョブの流れ 2（送る） | 次に送る時刻が今以前の（ちょうどの時刻も含む）未送信の知らせを、古いものからすべて、1回の実行で1回だけ送る | T-1、T-3 | `NotificationServiceTest.jobSendsEveryDueOnceAndContinuesAfterFailure`、`NotificationFlowIntegrationTest.jobSendsAllDueOnce`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`NotificationRepositoryIT.readsDueInOrder`、`NotificationFlowIT.failsOnceThenSentByJob` |
+| ジョブの流れ 3（次に進む） | 1件送れなくても、次の知らせに進む | T-1、T-3 | `NotificationServiceTest.jobSendsEveryDueOnceAndContinuesAfterFailure`、`NotificationFlowIntegrationTest.jobSendsAllDueOnce` |
+| ジョブの流れ 4（片付ける） | 期限が切れたログインの状態を消して、終わる | T-1、T-3 | `JobServiceTest.sendsThenDeletesExpiredSessions`、`JobServiceTest.failureIsRecordedAndSanitized`、`NotificationJobRunnerTest.callsJobAndPropagatesFailure`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`NotificationRepositoryIT.deletesExpiredSessionsWithAttributes` |
+| 送った結果の記録（送る前） | 送る前に印を付けない | T-1 | `NotificationServiceTest.writesNothingBeforeSending` |
+| 送った結果の記録（送れた） | 未送信の知らせにだけ書く。回数を1増やし、送信済みにし、次に送る時刻を空にする | T-1、T-3 | `NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach`、`NotificationFlowIntegrationTest.settledNotificationsAreNotOverwritten`、`NotificationRepositoryIT.writesResults` |
+| 送った結果の記録（送れなかった） | 回数を1増やし、7回で「送れない」にする。7回より少なければ、次に送る時刻を決め直す。数の上限で拒まれた場合も同じ | T-1、T-3 | `NotificationServiceTest.failureWritesNextTimeAndRecordsGivingUp`、`ResendMailSenderTest.refusalKeepsOnlyStatusAndName`、`ResendMailSenderTest.transportFailureBecomesResult`、`ResendMailSenderTest.callOverTenSecondsIsNotSent`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationRepositoryIT.writesResults` |
+| 送った結果の記録（上書きしない） | 回数は書き換えの中で1増やす。送信済みの知らせを、送れなかった結果で上書きしない。送れたという結果は未送信の知らせにだけ書き、「送れない」か送信済みの知らせを書き換えない | T-1、T-3 | `NotificationServiceTest.failureOnSettledNotificationDoesNotRecordGivingUp`、`NotificationFlowIntegrationTest.settledNotificationsAreNotOverwritten`、`NotificationRepositoryIT.writesResults` |
+| 次に送る時刻 | 送ろうとした時刻より後の、最初の10分の区切りにする | T-1 | `NotificationServiceTest.nextSendAtIsFirstBoundaryStrictlyAfter`、`NotificationServiceTest.recordsWithNextBoundary` |
+| 知らせの中身 | 金額、内容、結果、扱った承認者の表示の名前、扱った日時を書く。送り先は申請者のメールアドレス。文字だけの形式 | T-1、T-5 | `NotificationServiceTest.buildsMailText`、`ResendMailSenderTest.passesValuesAsPlainText`、`NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach` |
