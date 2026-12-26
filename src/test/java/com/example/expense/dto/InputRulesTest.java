@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** 空欄と長さ。 */
@@ -24,6 +25,42 @@ class InputRulesTest {
         assertTrue(InputRules.isBlank(""));
         assertTrue(InputRules.isBlank(" 　\t\n"));
         assertFalse(InputRules.isBlank(" a "));
+    }
+
+    /** 改行できない空白などを含めて空白とみなし、幅のない文字は空白とみなさないことを確かめる。 */
+    @Test
+    void spaceRangeIncludesNoBreakSpaces() {
+        for (char space : new char[] {' ', '\t', '\u00A0', '\u2007', '\u202F', '\u3000', '\u2028'}) {
+            String text = String.valueOf(space);
+            assertTrue(InputRules.isSpace(space), "U+" + Integer.toHexString(space));
+            assertTrue(InputRules.isBlank(text + text));
+            assertTrue(InputRules.hasSurroundingSpace(text + "a"));
+            assertTrue(InputRules.hasSurroundingSpace("a" + text));
+            assertFalse(InputRules.hasSurroundingSpace("a" + text + "b"));
+        }
+        assertFalse(InputRules.isBlank("\u200B"));
+        assertFalse(InputRules.isBlank("\uFEFF"));
+        assertFalse(InputRules.hasSurroundingSpace(""));
+        assertFalse(InputRules.hasSurroundingSpace(WIDE));
+    }
+
+    /** 対になっていないサロゲートだけを、壊れた文字とみなすことを確かめる。 */
+    @Test
+    void unpairedSurrogateIsDetected() {
+        for (String broken : new String[] {"\uD800", "\uDFFF", "a\uD800b", "\uDC00\uD800", WIDE + "\uD842"}) {
+            assertTrue(InputRules.hasUnpairedSurrogate(broken));
+        }
+        assertFalse(InputRules.hasUnpairedSurrogate(""));
+        assertFalse(InputRules.hasUnpairedSurrogate("a" + WIDE + "\uD7FF\uE000"));
+    }
+
+    /** 文字でない値と、壊れた文字の欄の名前を返すことを確かめる。 */
+    @Test
+    void loginRequestRejectsNonTextAndUnpairedSurrogate() {
+        for (Object value : new Object[] {1, 1.5, true, Map.of(), List.of("a"), "a\uD800"}) {
+            assertEquals(List.of("loginName"), new LoginRequest(value, "x").invalidFields());
+            assertEquals(List.of("password"), new LoginRequest("a", value).invalidFields());
+        }
     }
 
     /** 長さをコードポイントで数える境目を確かめる。 */

@@ -107,13 +107,13 @@ public class UserRegistrationService {
                 text(node, "email", number),
                 text(node, "passwordHash", number));
         String loginName = entry.loginName();
-        // strip は、前後の空白(全角の空白を含む)を除く
-        if (InputRules.exceeds(loginName, InputRules.LOGIN_NAME_MAX) || !loginName.equals(loginName.strip())) {
+        if (InputRules.exceeds(loginName, InputRules.LOGIN_NAME_MAX) || InputRules.hasSurroundingSpace(loginName)) {
             throw broken(number, "loginName");
         }
         String email = entry.email();
         if (InputRules.exceeds(email, InputRules.EMAIL_MAX)
-                || email.chars().anyMatch(Character::isISOControl)
+                || InputRules.hasSurroundingSpace(email)
+                || email.codePoints().anyMatch(UserRegistrationService::isControlOrLineSeparator)
                 || !validator.validateProperty(entry, "email").isEmpty()) {
             throw broken(number, "email");
         }
@@ -130,6 +130,14 @@ public class UserRegistrationService {
                 entry.roles().contains(Role.APPROVER.name()),
                 0,
                 null);
+    }
+
+    /** 改行などの制御文字か、行の区切りの文字(U+2028)、段落の区切りの文字(U+2029)なら真。 */
+    private static boolean isControlOrLineSeparator(int codePoint) {
+        int type = Character.getType(codePoint);
+        return Character.isISOControl(codePoint)
+                || type == Character.LINE_SEPARATOR
+                || type == Character.PARAGRAPH_SEPARATOR;
     }
 
     /**

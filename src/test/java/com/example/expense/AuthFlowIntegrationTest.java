@@ -254,17 +254,53 @@ class AuthFlowIntegrationTest {
         assertEquals(401, status(new ApiClient(mockMvc).login("a\0b", "x")));
     }
 
-    /** 読めない本文と、違う形式の要求は、本文のない応答になることを確かめる。 */
+    /** JSON として読めない本文、null、組でない本文は、両方の欄の E-7 になることを確かめる。 */
     @Test
-    void unreadableBodyAndWrongContentTypeHaveNoBody() throws Exception {
+    void unreadableOrNullBodyIsInvalidInput() throws Exception {
         ApiClient client = new ApiClient(mockMvc);
 
-        MvcResult broken = client.loginRaw("{broken");
+        for (String json : new String[] {"{broken", "", "null", "[]", "1", "\"text\""}) {
+            assertFields(client.loginRaw(json), "loginName", "password");
+        }
+    }
+
+    /** 数、真偽の値、組、並びは、文字に置き換えずに、その欄の E-7 になることを確かめる。 */
+    @Test
+    void nonTextValuesAreInvalidInputAndNotCounted() throws Exception {
+        String password = TestUsers.newPassword();
+        String name = register(password, true, false);
+        ApiClient client = new ApiClient(mockMvc);
+
+        for (String value : new String[] {"1", "1.5", "true", "{}", "{\"a\":\"b\"}", "[]", "[\"a\"]"}) {
+            assertFields(client.loginRaw("{\"loginName\":" + value + ",\"password\":\"x\"}"), "loginName");
+            assertFields(client.loginRaw("{\"loginName\":\"" + name + "\",\"password\":" + value + "}"), "password");
+        }
+
+        assertEquals(0, account(name).failedLoginCount());
+    }
+
+    /** 対になっていないサロゲートは、照合の前に E-7 になり、失敗の回数に数えないことを確かめる。 */
+    @Test
+    void unpairedSurrogateIsInvalidInputAndNotCounted() throws Exception {
+        String password = TestUsers.newPassword();
+        String name = register(password, true, false);
+        ApiClient client = new ApiClient(mockMvc);
+
+        assertFields(client.loginRaw("{\"loginName\":\"a\\ud800\",\"password\":\"x\"}"), "loginName");
+        assertFields(client.loginRaw("{\"loginName\":\"" + name + "\",\"password\":\"\\udc00\"}"), "password");
+
+        assertEquals(0, account(name).failedLoginCount());
+    }
+
+    /** 違う形式の要求は、本文のない 415 になることを確かめる。 */
+    @Test
+    void wrongContentTypeHasNoBody() throws Exception {
+        ApiClient client = new ApiClient(mockMvc);
+        client.fetchToken();
+
         MvcResult form = client.send(client.postWithToken("/api/login")
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED).content("loginName=a&password=b"));
 
-        assertEquals(400, status(broken));
-        assertEquals("", body(broken));
         assertEquals(415, status(form));
         assertEquals("", body(form));
     }

@@ -53,7 +53,7 @@ class UserListBreakerTest {
     /**
      * 観点2(処理の設計書「一覧と登録」: ハッシュが決めた方式の形、「最初のパスワード」: ソルト16バイト・出力32バイト)。
      * 形の確かめを通るが、ソルトと出力が1バイトのハッシュは、登録の前に止まる。
-     * (通ってしまうと、その人のログインの照合で部品が例外を出す。LoginBreakerTest で確かめる)
+     * (通ってしまうと、その人のログインの照合で部品が例外を出す)
      */
     @Test
     void hashWithTooShortSaltAndOutputStops() {
@@ -67,5 +67,35 @@ class UserListBreakerTest {
     @Test
     void hashWithUndecodablePartsStops() {
         assertStops("passwordHash", "$argon2id$v=19$m=19456,t=2,p=1$a$b");
+    }
+
+    /**
+     * 観点2(処理の設計書「一覧と登録」: 改行などの制御文字がないこと)。
+     * 行の区切り(U+2028、U+2029)を含むメールアドレスは止まる。
+     */
+    @Test
+    void emailWithLineSeparatorStops() {
+        assertStops("email", "taro\u2028@example.com");
+        assertStops("email", "taro@example.com\u2029");
+    }
+
+    /**
+     * 観点2(処理の設計書「一覧と登録」: 空白に全角の空白を含める、メールアドレスの形)。
+     * 前後に全角の空白があるメールアドレスは止まる。
+     */
+    @Test
+    void emailWithSurroundingFullWidthSpaceStops() {
+        assertStops("email", "　taro@example.com");
+        assertStops("email", "taro@example.com　");
+    }
+
+    /**
+     * 観点2(処理の設計書「一覧と登録」: ログインの名前の前後に空白がない)。
+     * 前後に、改行できない空白(U+00A0)がある名前は止まる。
+     */
+    @Test
+    void loginNameWithSurroundingNoBreakSpaceStops() {
+        assertStops("loginName", "\u00A0taro");
+        assertStops("loginName", "taro\u00A0");
     }
 }

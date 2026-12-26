@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -29,6 +30,7 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -63,12 +65,22 @@ public class AuthController {
         if (!invalid.isEmpty()) {
             return ResponseEntity.badRequest().body(ErrorResponse.invalidInput(invalid));
         }
-        Optional<LoginUser> user = loginService.login(body.loginName(), body.password());
+        Optional<LoginUser> user = loginService.login(body.loginNameText(), body.passwordText());
         if (user.isEmpty()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ErrorResponse.LOGIN_FAILED);
         }
         startSession(user.get(), request, response);
         return ResponseEntity.ok(toResponse(user.get()));
+    }
+
+    /**
+     * ログインの本文が JSON として読めないか、null のときは、E-7(欄は両方)を返す。
+     * 読めなかった中身は返さず、記録もしない。
+     */
+    // 受け口のクラスの中の @ExceptionHandler は、このクラスの例外にだけ、全体の扱いより先に使われる
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> unreadableLoginBody() {
+        return ResponseEntity.badRequest().body(ErrorResponse.invalidInput(List.of("loginName", "password")));
     }
 
     /** ログアウトする。ログインの状態を消す(合言葉も一緒に消える)。 */

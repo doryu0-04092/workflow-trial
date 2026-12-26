@@ -190,6 +190,33 @@ class UserRegistrationServiceTest {
         }
     }
 
+    /** 行の区切りと段落の区切りの文字を含むメールアドレスで止まることを確かめる。 */
+    @Test
+    void emailWithLineOrParagraphSeparatorStops() {
+        for (String email : new String[] {"ta\u2028ro@example.com", "ta\u2029ro@example.com"}) {
+            assertStops("email", item -> item.put("email", email));
+        }
+    }
+
+    /** 前後に、改行できない空白や全角の空白があるメールアドレスとログインの名前で止まることを確かめる。 */
+    @Test
+    void surroundingSpacesOfAnyKindStop() {
+        for (String space : new String[] {" ", "\u00A0", "\u2007", "\u202F", "\u3000"}) {
+            assertStops("email", item -> item.put("email", space + "taro@example.com"));
+            assertStops("email", item -> item.put("email", "taro@example.com" + space));
+            assertStops("loginName", item -> item.put("loginName", space + "taro"));
+            assertStops("loginName", item -> item.put("loginName", "taro" + space));
+        }
+    }
+
+    /** 改行できない空白だけの項目で止まることを確かめる。 */
+    @Test
+    void noBreakSpaceOnlyItemsStop() {
+        for (String field : new String[] {"loginName", "displayName", "email", "passwordHash"}) {
+            assertStops(field, item -> item.put(field, "\u00A0\u2007\u202F"));
+        }
+    }
+
     /** 方式や設定の値が違うハッシュで止まることを確かめる。 */
     @Test
     void wrongHashStops() {

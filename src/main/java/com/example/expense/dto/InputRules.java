@@ -1,5 +1,5 @@
 /*
- * 役割: 入力の扱いの決まり(空欄の見分け方と、長さの数え方)をまとめる。
+ * 役割: 入力の扱いの決まり(空白と空欄の見分け方、長さの数え方、文字として壊れた値の見分け方)をまとめる。
  * 存在理由: ログインの入口、パスワードをハッシュにする道具、利用する人の一覧の確かめで、同じ数え方にするため。
  */
 package com.example.expense.dto;
@@ -26,10 +26,33 @@ public final class InputRules {
     private InputRules() {
     }
 
-    /** 無いか、空か、空白(全角の空白を含む)だけなら真。 */
+    /**
+     * 空白とみなす文字なら真。Java の isWhitespace(タブ、改行なども含む)か、
+     * isSpaceChar(U+00A0、U+2007、U+202F などの改行できない空白、全角の空白も含む)に当たる文字。
+     */
+    public static boolean isSpace(int codePoint) {
+        return Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint);
+    }
+
+    /** 無いか、空か、空白だけなら真。 */
     public static boolean isBlank(String value) {
-        // String.isBlank は、全角の空白(U+3000)も空白とみなす
-        return value == null || value.isBlank();
+        // InputRules::isSpace は、1文字ずつ isSpace に渡す書き方
+        return value == null || value.codePoints().allMatch(InputRules::isSpace);
+    }
+
+    /** 前か後ろに空白があるなら真。 */
+    public static boolean hasSurroundingSpace(String value) {
+        return !value.isEmpty()
+                && (isSpace(value.codePointAt(0)) || isSpace(value.codePointBefore(value.length())));
+    }
+
+    /**
+     * 対になっていないサロゲート(2つで1文字を表す符号の片方だけ)があるなら真。文字として正しくない値である。
+     */
+    public static boolean hasUnpairedSurrogate(String value) {
+        // codePoints は、対になった2つを1文字にまとめるので、この範囲の値が残るのは片方だけのときである
+        return value.codePoints()
+                .anyMatch(codePoint -> codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE);
     }
 
     /** 長さが上限を超えるなら真。長さは、UTF-16 の数でなくコードポイントで数える。 */

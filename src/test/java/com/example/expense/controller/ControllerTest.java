@@ -72,6 +72,16 @@ class ControllerTest {
         verifyNoInteractions(loginService);
     }
 
+    /** 読めないログインの本文は、両方の欄の E-7 になり、サービスを呼ばないことを確かめる。 */
+    @Test
+    void unreadableLoginBodyIsInvalidInput() {
+        var result = controller.unreadableLoginBody();
+
+        assertEquals(HttpStatus.BAD_REQUEST, result.getStatusCode());
+        assertEquals(ErrorResponse.invalidInput(List.of("loginName", "password")), result.getBody());
+        verifyNoInteractions(loginService);
+    }
+
     /** ログインに失敗したとき、今の状態に触れないことを確かめる。 */
     @Test
     void failureDoesNotTouchSession() {
