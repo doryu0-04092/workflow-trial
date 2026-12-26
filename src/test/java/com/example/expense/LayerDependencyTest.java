@@ -18,10 +18,13 @@ import com.tngtech.archunit.lang.ArchRule;
 @AnalyzeClasses(packages = "com.example.expense", importOptions = ImportOption.DoNotIncludeTests.class)
 class LayerDependencyTest {
 
-    /** コントローラー → サービス → リポジトリ の向きだけを許す。 */
+    /**
+     * 置き場所ごとに、呼んでよい先だけを許す(処理の設計書の「プログラムの分け方」)。
+     * 呼ぶ向きは、コントローラー → サービス → リポジトリ の一方向になる。
+     */
     @ArchTest
     static final ArchRule LAYERS_ARE_CALLED_IN_ONE_DIRECTION = layeredArchitecture()
-            // 層のクラスどうしの依存だけを調べる(起動のクラスや設定は、層に数えない)
+            // 下で定義した置き場所どうしの依存だけを調べる(起動のクラスは数えない)
             .consideringOnlyDependenciesInLayers()
             // 実装がない層は調べない(テストを行わない)のが、正式な形(テスト計画書の K-4)。
             // 置き場所の名前を間違えて、層ができたのに調べないまま通ることは、
@@ -30,15 +33,22 @@ class LayerDependencyTest {
             .layer("Controller").definedBy("com.example.expense.controller..")
             .layer("Service").definedBy("com.example.expense.service..")
             .layer("Repository").definedBy("com.example.expense.repository..")
-            .whereLayer("Controller").mayNotBeAccessedByAnyLayer()
-            .whereLayer("Service").mayOnlyBeAccessedByLayers("Controller")
-            .whereLayer("Repository").mayOnlyBeAccessedByLayers("Service");
+            .layer("Entity").definedBy("com.example.expense.entity..")
+            .layer("Dto").definedBy("com.example.expense.dto..")
+            .layer("Config").definedBy("com.example.expense.config..")
+            .layer("Tool").definedBy("com.example.expense.tool..")
+            .whereLayer("Controller").mayOnlyAccessLayers("Service", "Dto")
+            .whereLayer("Service").mayOnlyAccessLayers("Repository", "Entity", "Dto")
+            .whereLayer("Repository").mayOnlyAccessLayers("Entity")
+            .whereLayer("Entity").mayNotAccessAnyLayer()
+            .whereLayer("Dto").mayNotAccessAnyLayer()
+            .whereLayer("Config").mayOnlyAccessLayers("Service", "Dto")
+            .whereLayer("Tool").mayOnlyAccessLayers("Config");
 
     /**
-     * 本番のクラスは、3つの層と設定の置き場所にだけ置く(例外は起動のクラス)。
+     * 本番のクラスは、決めた置き場所にだけ置く(例外は起動のクラス)。
      * ほかの場所に置くと上の層の決まりが調べないので、置いた時点で失敗にする。
-     * エンティティ、受け渡し用のクラス、メール送信の部品、ジョブの入口、利用する人の登録の置き場所は、
-     * それを作る機能の Issue で決めて、この決まりに足す(層に入れる場合は足さない)。
+     * メール送信の部品とジョブの入口の置き場所は、それを作る機能の Issue で決めて、この決まりに足す。
      */
     // 「すべてのクラスは、どれかに当てはまる」の形にして、調べる対象が空にならないようにしている
     @ArchTest
@@ -47,7 +57,10 @@ class LayerDependencyTest {
                     "com.example.expense.controller..",
                     "com.example.expense.service..",
                     "com.example.expense.repository..",
-                    "com.example.expense.config..")
+                    "com.example.expense.entity..",
+                    "com.example.expense.dto..",
+                    "com.example.expense.config..",
+                    "com.example.expense.tool..")
             .orShould().be(ExpenseApplication.class);
 
     /**
