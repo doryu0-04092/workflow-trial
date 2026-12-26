@@ -1,5 +1,5 @@
 /*
- * 役割: Spring Security が拒んだときの応答と記録(E-1、E-2、挙げていない URL)。
+ * 役割: Spring Security が拒んだときの応答と記録(E-1、E-2、E-3、挙げていない URL)。
  * 存在理由: 画面への転送ではなく、仕様の状態コードと本文を返し、拒んだ操作を記録に残すため。
  */
 package com.example.expense.config;
@@ -41,13 +41,19 @@ public class SecurityErrorHandlers implements AuthenticationEntryPoint, AccessDe
         writer.write(response, HttpServletResponse.SC_UNAUTHORIZED, ErrorResponse.LOGIN_REQUIRED);
     }
 
-    /** 合言葉がないか違う(E-1)、または、ログインしている人が挙げていない入口に来た(403 だけを返す)。 */
+    /**
+     * 合言葉がないか違う(E-1)、ログインしている人の役割が足りない(E-3)、
+     * または、ログインしている人が挙げていない入口に来た(403 だけを返す)。
+     */
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException error)
             throws IOException {
         if (error instanceof CsrfException) {
             operationLog.forgedRequestRejected(currentUserId(), request.getMethod(), request.getRequestURI());
             writer.write(response, HttpServletResponse.SC_FORBIDDEN, ErrorResponse.FORGED_REQUEST);
+        } else if (RestrictedEndpoints.isRoleRestricted(request)) {
+            operationLog.roleRejected(currentUserId(), request.getMethod(), request.getRequestURI());
+            writer.write(response, HttpServletResponse.SC_FORBIDDEN, ErrorResponse.ROLE_NOT_ALLOWED);
         } else {
             operationLog.forbiddenRejected(currentUserId(), request.getMethod(), request.getRequestURI());
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);

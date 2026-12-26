@@ -5,6 +5,7 @@
  */
 package com.example.expense.service;
 
+import com.example.expense.dto.InputRules;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,8 +16,15 @@ import org.springframework.stereotype.Component;
 public class OperationLog {
 
     /** 記録に名前を出してよい入口。ほかの URL は、送った人が決める文字なので出さない。 */
-    private static final Set<String> KNOWN_ENDPOINTS =
-            Set.of("POST /api/login", "POST /api/logout", "GET /api/me", "GET /api/csrf-token");
+    private static final Set<String> KNOWN_ENDPOINTS = Set.of(
+            "POST /api/login", "POST /api/logout", "GET /api/me", "GET /api/csrf-token",
+            "POST /api/applications", "GET /api/applications/mine");
+
+    /** 申請の詳細の入口の、記録での名前。送られた番号の文字は入れない。 */
+    private static final String DETAIL_ENDPOINT = "GET /api/applications/{番号}";
+
+    /** 申請の詳細の URL の、番号の前の部分。 */
+    private static final String DETAIL_PREFIX = "/api/applications/";
 
     private static final Logger LOG = LoggerFactory.getLogger(OperationLog.class);
 
@@ -44,25 +52,70 @@ public class OperationLog {
         LOG.info("操作=ログアウト 利用する人={}", userId);
     }
 
+    /** 申請した。 */
+    public void applied(long userId, long applicationId) {
+        LOG.info("操作=申請 利用する人={}{}", userId, application(applicationId));
+    }
+
     /** 偽の送信とみなして拒んだ(E-1)。 */
     public void forgedRequestRejected(Long userId, String method, String path) {
-        LOG.info("操作=偽の送信とみなして拒んだ(E-1) 入口={} 利用する人={}", endpoint(method, path), who(userId));
+        LOG.info("操作=偽の送信とみなして拒んだ(E-1) 入口={} 利用する人={}{}",
+                endpoint(method, path), who(userId), application(numberInPath(method, path)));
     }
 
     /** ログインしていない人の操作を拒んだ(E-2)。 */
     public void unauthenticatedRejected(String method, String path) {
-        LOG.info("操作=ログインしていない人の操作を拒んだ(E-2) 入口={} 利用する人={}", endpoint(method, path), who(null));
+        LOG.info("操作=ログインしていない人の操作を拒んだ(E-2) 入口={} 利用する人={}{}",
+                endpoint(method, path), who(null), application(numberInPath(method, path)));
+    }
+
+    /** 役割が足りない人の操作を拒んだ(E-3)。 */
+    public void roleRejected(Long userId, String method, String path) {
+        LOG.info("操作=権限がなく拒んだ(E-3) 入口={} 利用する人={}{}",
+                endpoint(method, path), who(userId), application(numberInPath(method, path)));
+    }
+
+    /** ない申請か、見る権限のない申請の詳細を拒んだ(E-4)。番号が数として読めないときは null を渡す。 */
+    public void applicationNotVisible(long userId, Long applicationId) {
+        LOG.info("操作=権限がなく拒んだ(E-4) 入口={} 利用する人={}{}",
+                DETAIL_ENDPOINT, userId, application(applicationId));
     }
 
     /** ログインしている人の、権限のない操作(挙げていない URL)を拒んだ。 */
     public void forbiddenRejected(Long userId, String method, String path) {
-        LOG.info("操作=権限がなく拒んだ 入口={} 利用する人={}", endpoint(method, path), who(userId));
+        LOG.info("操作=権限がなく拒んだ 入口={} 利用する人={}{}",
+                endpoint(method, path), who(userId), application(numberInPath(method, path)));
     }
 
     /** 記録に書く入口の名前を作る。決めた入口でなければ、送った人の打った文字を出さない言い方にする。 */
     private static String endpoint(String method, String path) {
         String endpoint = method + " " + path;
-        return KNOWN_ENDPOINTS.contains(endpoint) ? endpoint : "挙げていない URL";
+        if (KNOWN_ENDPOINTS.contains(endpoint)) {
+            return endpoint;
+        }
+        return isDetail(method, path) ? DETAIL_ENDPOINT : "挙げていない URL";
+    }
+
+    /** 申請の詳細の入口への要求なら真。承認者の側の一覧(pending)は、今は挙げていない入口である。 */
+    private static boolean isDetail(String method, String path) {
+        if (!"GET".equals(method) || !path.startsWith(DETAIL_PREFIX)) {
+            return false;
+        }
+        String rest = path.substring(DETAIL_PREFIX.length());
+        // indexOf が負なら、後ろに / の区切りがない
+        return !rest.isEmpty() && rest.indexOf('/') < 0 && !"pending".equals(rest);
+    }
+
+    /** 詳細の URL の番号が数として読めるときは、その番号。それ以外は null。 */
+    private static Long numberInPath(String method, String path) {
+        return isDetail(method, path)
+                ? InputRules.applicationNumber(path.substring(DETAIL_PREFIX.length()))
+                : null;
+    }
+
+    /** 記録の「どの申請か」の部分を作る。申請に関わらないときは、何も書かない。 */
+    private static String application(Long applicationId) {
+        return applicationId == null ? "" : " 申請=" + applicationId;
     }
 
     /** 記録の「だれが」に書く文字を作る。 */

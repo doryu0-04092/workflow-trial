@@ -233,33 +233,33 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 | 番号 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| F-1 | 申請者が、金額と内容を示して申請できる | T-1、T-3、T-5 | |
+| F-1 | 申請者が、金額と内容を示して申請できる | T-1、T-3、T-5 | `ApplicationServiceTest.appliesAsLoggedInUser`、`ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationFlowIT.applyListAndDetail` |
 | F-2 | 承認者が、申請中の申請を確かめて、承認か却下ができる | T-1、T-3、T-5 | |
-| F-3 | 申請者が、自分の申請の状態を確かめられる | T-1、T-3 | |
-| F-4 | 状態は申請中で始まり、承認済みか却下にだけ変わる | T-1、T-3 | |
+| F-3 | 申請者が、自分の申請の状態を確かめられる | T-1、T-3 | `ApplicationServiceTest.listsOwnApplications`、`ApplicationServiceTest.showsOwnDetail`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationRepositoryIT.readsOnlyOwnApplications` |
+| F-4 | 状態は申請中で始まり、承認済みか却下にだけ変わる | T-1、T-3 | `ApplicationServiceTest.appliesAsLoggedInUser`、`ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationRepositoryIT.insertsAndReturnsId`（申請中で始まる分。承認と却下の分は次の機能で足す） |
 | F-5 | 承認か却下が決まったら、申請者にメールで知らせる | T-1、T-3、T-5 | |
 | F-6 | 知らせが届かなくても、承認と却下は成立する | T-1、T-3、T-5 | |
 | F-7 | 届かなかった知らせを、あとで知らせ直す | T-1、T-3、T-5 | |
 | F-8 | 自分の申請は、自分で承認も却下もできない | T-1、T-3 | |
-| F-9 | 扱った承認者と日時を残し、申請者も見られる | T-1、T-3 | |
+| F-9 | 扱った承認者と日時を残し、申請者も見られる | T-1、T-3 | `ApplicationServiceTest.listsOwnApplications`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationRepositoryIT.readsOnlyOwnApplications`（申請者が見る分。残す分は次の機能で足す） |
 
 ### 業務ルール
 
 | 番号 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| BR-1 | 申請の状態の移り方 | T-1、T-3 | |
+| BR-1 | 申請の状態の移り方 | T-1、T-3 | `ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationSchemaIT.rejectsInvalidValues`（申請中で始まる分。承認と却下の分は次の機能で足す） |
 | BR-2 | 承認と却下は、承認者の役割を持つ人だけ | T-1、T-3 | |
 | BR-3 | 自分の申請は、承認も却下もできない | T-1、T-3 | |
-| BR-4 | 両方の役割を持てる | T-1、T-3 | `LoginServiceTest.successReturnsUserAfterMatchingThenRecording`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
+| BR-4 | 両方の役割を持てる | T-1、T-3 | `LoginServiceTest.successReturnsUserAfterMatchingThenRecording`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`ApplicationFlowIntegrationTest.roleDecidesWhichEntriesCanBeUsed`、`ApplicationFlowIT.applyListAndDetail` |
 | BR-5 | 知らせが届かないときの扱い（成立、知らせ直し、回数の上限） | T-1、T-3、T-5 | |
-| BR-6 | 取り消しと直しはできない（その API と操作がない） | T-1、T-5 | |
-| BR-7 | 他人の申請は、見ることも変えることもできない（承認者の例外を除く） | T-1、T-3 | |
+| BR-6 | 取り消しと直しはできない（その API と操作がない） | T-1、T-5 | `ApplicationFlowIntegrationTest.approverEntriesAndChangeMethodsAreDenied`、`ApplicationFlowIT.deniedRequestsChangeNothing` |
+| BR-7 | 他人の申請は、見ることも変えることもできない（承認者の例外を除く） | T-1、T-3 | `ApplicationServiceTest.hiddenDetailIsEmptyAndRecorded`、`ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationRepositoryIT.readsOnlyOwnApplications`（申請者の分。承認者の例外は次の機能で足す） |
 
 ### 非機能の要件
 
 | 番号 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| N-1 | ログインした人だけが使える | T-1、T-3 | `AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
+| N-1 | ログインした人だけが使える | T-1、T-3 | `AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing` |
 | N-2 | やり取りの中身を暗号化する | T-5 | |
 | N-3 | 知らせ直しを、決まった間隔で行う | T-1、T-3、T-5 | |
 | N-4 | 続けて失敗するとログインできない。ログアウトと操作しないときに、ログインの状態を消す | T-1、T-3 | `LoginAttemptServiceTest.fifthFailureLocksAndResetsCount`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`SessionExpiryIntegrationTest.expiresAt30Minutes`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.repeatedFailuresLockWithSameResponse`、`LoginFlowIT.sessionUnusedFor30MinutesIsNotAccepted`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
@@ -271,10 +271,10 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | API-1 | ログイン | T-1、T-3 | `ControllerTest.successCreatesNewSessionWithToken`、`ControllerTest.failureDoesNotTouchSession`、`AuthFlowIntegrationTest.loginMeLogout`、`AuthFlowIntegrationTest.loginWhileLoggedInSucceedsAndReplacesState`、`AuthFlowIntegrationTest.failedLoginWhileLoggedInKeepsState`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`LoginFlowIT.loggedInPersonCanLoginAgain`、`AuthFlowIntegrationTest.wrongContentTypeHasNoBody` |
 | API-2 | ログアウト | T-1、T-3 | `ControllerTest.logoutInvalidatesSession`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | API-3 | 自分の表示の名前と役割 | T-1、T-3 | `ControllerTest.meAndCsrfToken`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
-| API-4 | 経費の申請 | T-1、T-3 | |
-| API-5 | 自分の申請の一覧 | T-1、T-3 | |
+| API-4 | 経費の申請 | T-1、T-3 | `ApplicationControllerTest.contentOf200CodePointsIsPassed`、`ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationFlowIntegrationTest.writeFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.writeFailureReturnsOnlyInquiryNumber` |
+| API-5 | 自分の申請の一覧 | T-1、T-3 | `ApplicationServiceTest.listsOwnApplications`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIT.applyListAndDetail` |
 | API-6 | 申請中の申請の一覧 | T-1、T-3 | |
-| API-7 | 申請の詳細 | T-1、T-3 | |
+| API-7 | 申請の詳細 | T-1、T-3 | `ApplicationControllerTest.hiddenDetailIsNotFound`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIT.applyListAndDetail` |
 | API-8 | 承認 | T-1、T-3 | |
 | API-9 | 却下 | T-1、T-3 | |
 | API-10 | 合言葉の受け取り | T-1、T-3 | `ControllerTest.meAndCsrfToken`、`AuthFlowIntegrationTest.csrfTokenResponseHasTokenAndHeaderName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
@@ -285,13 +285,13 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 | 番号 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| E-1 | 偽の送信とみなしたら 403。何も変えない | T-1、T-3 | `ConfigPartsTest.csrfFailureReturnsE1`、`AuthFlowIntegrationTest.missingOrWrongTokenIsRejectedWithoutChange`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.requestWithoutTokenChangesNothing` |
-| E-2 | ログインしていないと 401 | T-1、T-3 | `ConfigPartsTest.entryPointReturnsE2`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
-| E-3 | 役割が足りないと 403 | T-1、T-3 | |
-| E-4 | 申請がないか、見る権限がないと 404 | T-1、T-3 | |
+| E-1 | 偽の送信とみなしたら 403。何も変えない | T-1、T-3 | `ConfigPartsTest.csrfFailureReturnsE1`、`AuthFlowIntegrationTest.missingOrWrongTokenIsRejectedWithoutChange`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.requestWithoutTokenChangesNothing`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing` |
+| E-2 | ログインしていないと 401 | T-1、T-3 | `ConfigPartsTest.entryPointReturnsE2`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing` |
+| E-3 | 役割が足りないと 403 | T-1、T-3 | `SecurityErrorHandlersRoleTest.roleRestrictedEntriesReturnE3`、`ApplicationFlowIntegrationTest.roleDecidesWhichEntriesCanBeUsed`、`ApplicationFlowIT.deniedRequestsChangeNothing`（承認と却下の分は次の機能で足す） |
+| E-4 | 申請がないか、見る権限がないと 404 | T-1、T-3 | `ApplicationServiceTest.hiddenDetailIsEmptyAndRecorded`、`ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIT.applyListAndDetail`（承認と却下の分は次の機能で足す） |
 | E-5 | 申請中でない申請の承認か却下は 409 | T-1、T-3 | |
 | E-6 | 自分の申請の承認か却下は 403 | T-1、T-3 | |
-| E-7 | 入力が正しくないと 400 | T-1、T-3 | `InputRulesTest.loginRequestReportsInvalidFields`、`InputRulesTest.loginRequestAcceptsBoundaries`、`AuthFlowIntegrationTest.invalidInputReturnsFieldNamesOnlyAndIsNotCounted`、`AuthFlowIntegrationTest.lengthLimitsAreCountedInCodePoints`、`AuthFlowIntegrationTest.spacesAreNotTrimmed`、`InputRulesTest.spaceRangeIncludesNoBreakSpaces`、`InputRulesTest.unpairedSurrogateIsDetected`、`InputRulesTest.loginRequestRejectsNonTextAndUnpairedSurrogate`、`ControllerTest.unreadableLoginBodyIsInvalidInput`、`AuthFlowIntegrationTest.unreadableOrNullBodyIsInvalidInput`、`AuthFlowIntegrationTest.nonTextValuesAreInvalidInputAndNotCounted`、`AuthFlowIntegrationTest.unpairedSurrogateIsInvalidInputAndNotCounted`、`LoginBreakerIntegrationTest.unpairedSurrogatePasswordIsNotAnUnexpectedError`、`LoginBreakerIntegrationTest.loginNameOfOtherSpacesOnlyIsBlank` |
+| E-7 | 入力が正しくないと 400 | T-1、T-3 | `InputRulesTest.loginRequestReportsInvalidFields`、`InputRulesTest.loginRequestAcceptsBoundaries`、`AuthFlowIntegrationTest.invalidInputReturnsFieldNamesOnlyAndIsNotCounted`、`AuthFlowIntegrationTest.lengthLimitsAreCountedInCodePoints`、`AuthFlowIntegrationTest.spacesAreNotTrimmed`、`InputRulesTest.spaceRangeIncludesNoBreakSpaces`、`InputRulesTest.unpairedSurrogateIsDetected`、`InputRulesTest.loginRequestRejectsNonTextAndUnpairedSurrogate`、`ControllerTest.unreadableLoginBodyIsInvalidInput`、`AuthFlowIntegrationTest.unreadableOrNullBodyIsInvalidInput`、`AuthFlowIntegrationTest.nonTextValuesAreInvalidInputAndNotCounted`、`AuthFlowIntegrationTest.unpairedSurrogateIsInvalidInputAndNotCounted`、`LoginBreakerIntegrationTest.unpairedSurrogatePasswordIsNotAnUnexpectedError`、`LoginBreakerIntegrationTest.loginNameOfOtherSpacesOnlyIsBlank`、`ApplicationServiceTest.rejectsInvalidValues`、`ApplicationControllerTest.contentOf201CodePointsIsRejected`、`ApplicationControllerTest.unreadableBodyIsInvalidInput`、`ApplicationFlowIntegrationTest.rejectsInvalidInput`、`ApplicationFlowIT.invalidInputIsNotWritten` |
 | E-8 | ログインの失敗は、理由にかかわらず同じ 401 | T-1、T-3 | `AuthFlowIntegrationTest.failureResponsesAreTheSame`、`LoginFlowIT.repeatedFailuresLockWithSameResponse` |
 
 ### 守りの作り
@@ -307,7 +307,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | G-5 | 扱った承認者と日時を残す | T-1、T-3 | |
 | G-6 | ログインの前の状態を大量に作られることは受け入れる（受け入れる理由である、中身が合言葉だけで、操作しなければ消えることを確かめる） | T-1、T-3 | `SessionExpiryIntegrationTest.stateBeforeLoginAlsoExpiresAndHoldsOnlyToken` |
 | G-7 | わざと失敗を重ねてログインできなくする嫌がらせは受け入れる（ログインできない間の失敗で期限が延びず、期限のあとはログインできることを確かめる） | T-1、T-3 | `LoginAttemptServiceTest.lockedDoesNotChangeAnything`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`LoginFlowIT.repeatedFailuresLockWithSameResponse` |
-| G-8 | 操作の記録を残す。記録に書かないもの（パスワード、合言葉、ログインの状態の番号、API の鍵、メールアドレス、申請の内容、打ち込まれたログインの名前、起動を止めるときの利用する人の一覧の中身）が記録に出ないことは、記録を捕まえて確かめる | T-1、T-3、T-5 | `OperationLogTest.writesUserNumberAndOperation`、`AuthFlowIntegrationTest.operationsAreRecordedWithoutSecrets`、`StartupIntegrationTest.brokenItemStopsStartupWithoutLoggingContent`、`StartupIntegrationTest.unreadableListStopsStartupWithoutLoggingContent` |
+| G-8 | 操作の記録を残す。記録に書かないもの（パスワード、合言葉、ログインの状態の番号、API の鍵、メールアドレス、申請の内容、打ち込まれたログインの名前、起動を止めるときの利用する人の一覧の中身）が記録に出ないことは、記録を捕まえて確かめる | T-1、T-3、T-5 | `OperationLogTest.writesUserNumberAndOperation`、`AuthFlowIntegrationTest.operationsAreRecordedWithoutSecrets`、`StartupIntegrationTest.brokenItemStopsStartupWithoutLoggingContent`、`StartupIntegrationTest.unreadableListStopsStartupWithoutLoggingContent`、`OperationLogTest.writesApplicationOperations`、`SecurityErrorHandlersRoleTest.unreadableNumberIsNotWritten`、`ApplicationFlowIntegrationTest.operationsAreRecordedWithoutContentOrTypedText`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.deniedRequestsChangeNothing` |
 
 ### 設計の値
 
@@ -319,8 +319,8 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | パスワードの照合を同時に行う数 | 4件まで。超えた分は待つ | T-1 | `PasswordHashingTest.atMostFourRunAtOnce`、`PasswordHashingTest.permitIsReturnedWhenMatchingThrows` |
 | Cloud Run のサービスの台の数の上限 | 1台（設定を読み戻す） | T-5 | |
 | ログインしてからの最長の時間 | 置かない。操作を続けている間は、ログインの状態が続く | T-1 | `SessionExpiryIntegrationTest.noMaximumLifetimeWhileUsed` |
-| 金額の上限 | 1,000,000円は受け付け、超えると E-7 | T-1、T-3 | |
-| 内容の長さの上限 | 200文字は受け付け、超えると E-7 | T-1、T-3 | |
+| 金額の上限 | 1,000,000円は受け付け、超えると E-7 | T-1、T-3 | `ApplicationServiceTest.acceptsBoundaries`、`ApplicationFlowIntegrationTest.acceptsBoundaries`、`ApplicationFlowIntegrationTest.rejectsInvalidInput`、`ApplicationSchemaIT.acceptsValidValues`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationFlowIT.invalidInputIsNotWritten` |
+| 内容の長さの上限 | 200文字は受け付け、超えると E-7 | T-1、T-3 | `ApplicationServiceTest.acceptsBoundaries`、`ApplicationControllerTest.contentOf200CodePointsIsPassed`、`ApplicationControllerTest.contentOf201CodePointsIsRejected`、`ApplicationSchemaIT.acceptsValidValues`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.invalidInputIsNotWritten` |
 | アプリが一緒に送る数の上限 | 5件まで。残りは捨てない。ジョブはすべて送る | T-1、T-3 | |
 | Cloud SQL の許可するネットワーク | 1つも登録しない（設定を読み戻す） | T-5 | |
 | アカウントと役割 | 3つのアカウントの役割が、構成図の表のとおり。アプリ用とジョブ用には、ジョブを起こす権限がない（設定を読み戻す） | T-5 | |
@@ -330,7 +330,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 | いまの状態と操作 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| （なし）で申請する | 申請者が行い、申請中になる | T-1、T-3 | |
+| （なし）で申請する | 申請者が行い、申請中になる | T-1、T-3 | `ApplicationServiceTest.appliesAsLoggedInUser`、`ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationFlowIntegrationTest.roleDecidesWhichEntriesCanBeUsed`、`ApplicationFlowIT.applyListAndDetail` |
 | 申請中で承認する | 承認者（自分の申請を除く）が行い、承認済みになる | T-1、T-3 | |
 | 申請中で却下する | 承認者（自分の申請を除く）が行い、却下になる | T-1、T-3 | |
 
@@ -346,10 +346,10 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | ログインする | ログインしていない人、申請者、承認者のだれでもできる（ログイン済みの人は、成功すれば状態と合言葉が新しくなり、失敗すれば前の状態が残る） | T-1、T-3 | `AuthFlowIntegrationTest.loginMeLogout`、`AuthFlowIntegrationTest.loginWhileLoggedInSucceedsAndReplacesState`、`AuthFlowIntegrationTest.failedLoginWhileLoggedInKeepsState`、`LoginFlowIT.loggedInPersonCanLoginAgain` |
 | ログアウトする | ログインした人だけができる | T-1、T-3 | `AuthFlowIntegrationTest.loginMeLogout`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
 | 自分の表示の名前と役割を確かめる | ログインした人だけができる | T-1、T-3 | `AuthFlowIntegrationTest.loginMeLogout`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
-| 経費の申請をする | 申請者だけができる | T-1、T-3 | |
-| 自分の申請の一覧を見る | 申請者だけができる | T-1、T-3 | |
+| 経費の申請をする | 申請者だけができる | T-1、T-3 | `ApplicationFlowIntegrationTest.roleDecidesWhichEntriesCanBeUsed`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing` |
+| 自分の申請の一覧を見る | 申請者だけができる | T-1、T-3 | `ApplicationFlowIntegrationTest.roleDecidesWhichEntriesCanBeUsed`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing` |
 | 申請中の申請の一覧を見る | 承認者だけができる。自分の申請は出ない | T-1、T-3 | |
-| 申請の詳細を見る | 申請者は自分の申請、承認者は申請中の他人の申請 | T-1、T-3 | |
+| 申請の詳細を見る | 申請者は自分の申請、承認者は申請中の他人の申請 | T-1、T-3 | `ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIT.applyListAndDetail`（申請者の分。承認者の分は次の機能で足す） |
 | 承認と却下をする | 承認者だけができる。自分の申請は除く | T-1、T-3 | |
 
 ### Spring Security の設定で確かめること
@@ -360,20 +360,20 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | `POST /api/login` | ログインなしで使える | T-1、T-3 | `AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | `GET /api/csrf-token` | ログインなしで使える | T-1、T-3 | `AuthFlowIntegrationTest.csrfTokenResponseHasTokenAndHeaderName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | `POST /api/logout`、`GET /api/me` | ログインした人だけ | T-1、T-3 | `AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
-| `POST /api/applications`、`GET /api/applications/mine` | 申請者だけ | T-1、T-3 | |
+| `POST /api/applications`、`GET /api/applications/mine` | 申請者だけ | T-1、T-3 | `ApplicationFlowIntegrationTest.roleDecidesWhichEntriesCanBeUsed`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing` |
 | `GET /api/applications/pending` | 承認者だけ | T-1、T-3 | |
-| `GET /api/applications/{番号}` | 申請者と承認者 | T-1、T-3 | |
+| `GET /api/applications/{番号}` | 申請者と承認者 | T-1、T-3 | `ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.applyListAndDetail`（申請者の分。承認者の分は次の機能で足す） |
 | `POST /api/applications/{番号}/approve`、`POST /api/applications/{番号}/reject` | 承認者だけ | T-1、T-3 | |
-| 上のどれでもない URL | すべて拒む | T-1、T-3 | `AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
+| 上のどれでもない URL | すべて拒む | T-1、T-3 | `AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIntegrationTest.approverEntriesAndChangeMethodsAreDenied`、`SecurityErrorHandlersRoleTest.unlistedEntriesHaveNoBody`、`ApplicationFlowIT.deniedRequestsChangeNothing` |
 | 部品が初めから用意するログインの画面と、ログアウトの URL | 使われないこと | T-1、T-3 | `AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
 
 ### 設計で「テストする」とした項目
 
 | 項目 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| 内部でのエラーの処理の回し先（`/error`） | E-1〜E-8 と予期しないエラーが、仕様のとおりに返る。外から `/error` を呼んだら拒む | T-1、T-3 | `ControllerTest.errorPageKeepsClientStatusWithoutBody`、`ControllerTest.errorPageReturnsInquiryNumberForServerError`、`AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
+| 内部でのエラーの処理の回し先（`/error`） | E-1〜E-8 と予期しないエラーが、仕様のとおりに返る。外から `/error` を呼んだら拒む | T-1、T-3 | `ControllerTest.errorPageKeepsClientStatusWithoutBody`、`ControllerTest.errorPageReturnsInquiryNumberForServerError`、`AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIT.writeFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.invalidInputIsNotWritten` |
 | ログインの状態の作り直し | ログインしたときに作り直し、前の状態と合言葉を引き継がない | T-1、T-3 | `AuthFlowIntegrationTest.loginRecreatesSessionAndToken`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
-| 空白だけの内容 | データベースの制約でも拒む（全角の空白を含む）。アプリの確かめと同じ結果になる | T-3 | |
+| 空白だけの内容 | データベースの制約でも拒む（全角の空白を含む）。アプリの確かめと同じ結果になる | T-3 | `ApplicationSchemaIT.blankRangeMatchesApplication`、`ApplicationFlowIT.invalidInputIsNotWritten` |
 
 ### 画面ごとの表示の決まり
 

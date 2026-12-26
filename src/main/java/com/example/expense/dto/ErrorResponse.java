@@ -25,6 +25,12 @@ public record ErrorResponse(String code, String message, List<String> fields) {
     /** E-2: ログインしていない。 */
     public static final ErrorResponse LOGIN_REQUIRED = new ErrorResponse("E-2", "ログインが必要です。", null);
 
+    /** E-3: 役割が足りない。 */
+    public static final ErrorResponse ROLE_NOT_ALLOWED = new ErrorResponse("E-3", "その操作はできません。", null);
+
+    /** E-4: 指定した申請がない。または、見る権限がない(どちらかは明かさない)。 */
+    public static final ErrorResponse NOT_FOUND = new ErrorResponse("E-4", "指定した申請がありません。", null);
+
     /** E-8: ログインに失敗した(理由にかかわらず同じ)。 */
     public static final ErrorResponse LOGIN_FAILED = new ErrorResponse("E-8", "ログインできません。", null);
 
