@@ -268,7 +268,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 | 番号 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| API-1 | ログイン | T-1、T-3 | `ControllerTest.successCreatesNewSessionWithToken`、`ControllerTest.failureDoesNotTouchSession`、`AuthFlowIntegrationTest.loginMeLogout`、`AuthFlowIntegrationTest.loginWhileLoggedInSucceedsAndReplacesState`、`AuthFlowIntegrationTest.failedLoginWhileLoggedInKeepsState`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`LoginFlowIT.loggedInPersonCanLoginAgain` |
+| API-1 | ログイン | T-1、T-3 | `ControllerTest.successCreatesNewSessionWithToken`、`ControllerTest.failureDoesNotTouchSession`、`AuthFlowIntegrationTest.loginMeLogout`、`AuthFlowIntegrationTest.loginWhileLoggedInSucceedsAndReplacesState`、`AuthFlowIntegrationTest.failedLoginWhileLoggedInKeepsState`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`LoginFlowIT.loggedInPersonCanLoginAgain`、`AuthFlowIntegrationTest.wrongContentTypeHasNoBody` |
 | API-2 | ログアウト | T-1、T-3 | `ControllerTest.logoutInvalidatesSession`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | API-3 | 自分の表示の名前と役割 | T-1、T-3 | `ControllerTest.meAndCsrfToken`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | API-4 | 経費の申請 | T-1、T-3 | |
@@ -291,7 +291,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | E-4 | 申請がないか、見る権限がないと 404 | T-1、T-3 | |
 | E-5 | 申請中でない申請の承認か却下は 409 | T-1、T-3 | |
 | E-6 | 自分の申請の承認か却下は 403 | T-1、T-3 | |
-| E-7 | 入力が正しくないと 400 | T-1、T-3 | `InputRulesTest.loginRequestReportsInvalidFields`、`InputRulesTest.loginRequestAcceptsBoundaries`、`AuthFlowIntegrationTest.invalidInputReturnsFieldNamesOnlyAndIsNotCounted`、`AuthFlowIntegrationTest.lengthLimitsAreCountedInCodePoints`、`AuthFlowIntegrationTest.spacesAreNotTrimmed` |
+| E-7 | 入力が正しくないと 400 | T-1、T-3 | `InputRulesTest.loginRequestReportsInvalidFields`、`InputRulesTest.loginRequestAcceptsBoundaries`、`AuthFlowIntegrationTest.invalidInputReturnsFieldNamesOnlyAndIsNotCounted`、`AuthFlowIntegrationTest.lengthLimitsAreCountedInCodePoints`、`AuthFlowIntegrationTest.spacesAreNotTrimmed`、`InputRulesTest.spaceRangeIncludesNoBreakSpaces`、`InputRulesTest.unpairedSurrogateIsDetected`、`InputRulesTest.loginRequestRejectsNonTextAndUnpairedSurrogate`、`ControllerTest.unreadableLoginBodyIsInvalidInput`、`AuthFlowIntegrationTest.unreadableOrNullBodyIsInvalidInput`、`AuthFlowIntegrationTest.nonTextValuesAreInvalidInputAndNotCounted`、`AuthFlowIntegrationTest.unpairedSurrogateIsInvalidInputAndNotCounted`、`LoginBreakerIntegrationTest.unpairedSurrogatePasswordIsNotAnUnexpectedError`、`LoginBreakerIntegrationTest.loginNameOfOtherSpacesOnlyIsBlank` |
 | E-8 | ログインの失敗は、理由にかかわらず同じ 401 | T-1、T-3 | `AuthFlowIntegrationTest.failureResponsesAreTheSame`、`LoginFlowIT.repeatedFailuresLockWithSameResponse` |
 
 ### 守りの作り
@@ -396,7 +396,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 |---|---|---|---|
 | 照合の部品 | Argon2id の部品だけで照合する。方式を見分けて照合する仕組み（`DelegatingPasswordEncoder`）は使わない | T-1 | `PasswordHashingTest.applicationEncoderIsLimitedArgon2Only`、`PasswordHashingTest.hashUsesDecidedSettings` |
 | 一覧が読めない | 起動を止める | T-1 | `UserRegistrationServiceTest.unreadableListStops`、`StartupIntegrationTest.unreadableListStopsStartupWithoutLoggingContent` |
-| 項目の欠け | 起動を止める | T-1 | `UserRegistrationServiceTest.missingBlankOrNonTextItemsStop`、`UserRegistrationServiceTest.loginNameLengthAndSurroundingSpaces`、`UserRegistrationServiceTest.emailLengthBoundary`、`UserRegistrationServiceTest.brokenEmailStops` |
+| 項目の欠け | 起動を止める | T-1 | `UserRegistrationServiceTest.missingBlankOrNonTextItemsStop`、`UserRegistrationServiceTest.loginNameLengthAndSurroundingSpaces`、`UserRegistrationServiceTest.emailLengthBoundary`、`UserRegistrationServiceTest.brokenEmailStops`、`UserRegistrationServiceTest.emailWithLineOrParagraphSeparatorStops`、`UserRegistrationServiceTest.surroundingSpacesOfAnyKindStop`、`UserRegistrationServiceTest.noBreakSpaceOnlyItemsStop`、`UserListBreakerTest.emailWithLineSeparatorStops`、`UserListBreakerTest.emailWithSurroundingFullWidthSpaceStops`、`UserListBreakerTest.loginNameWithSurroundingNoBreakSpaceStops` |
 | ログインの名前の重なり | 起動を止める | T-1 | `UserRegistrationServiceTest.duplicateLoginNameStops` |
 | 役割がない | 起動を止める | T-1 | `UserRegistrationServiceTest.badRolesStop` |
 | `{noop}` の印の付いた値 | 起動を止める | T-1 | `UserRegistrationServiceTest.wrongHashStops`、`StartupIntegrationTest.brokenItemStopsStartupWithoutLoggingContent` |
