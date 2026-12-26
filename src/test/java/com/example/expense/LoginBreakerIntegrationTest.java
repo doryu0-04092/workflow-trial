@@ -23,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /** ログインの入口の境目。 */
+@UseFakeMail
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")

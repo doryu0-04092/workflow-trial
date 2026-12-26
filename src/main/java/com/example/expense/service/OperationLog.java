@@ -79,6 +79,25 @@ public class OperationLog {
                 decision.endpoint(), userId, application(applicationId));
     }
 
+    /** 知らせを送れた。ジョブが送ったときは、userId に null を渡す。 */
+    void notificationSent(Long userId, long applicationId) {
+        LOG.info("操作=知らせを送れた 利用する人={}{}", sender(userId), application(applicationId));
+    }
+
+    /**
+     * 知らせを送れなかった。状態コードと種類だけを書き、送信のサービスが返す文は書かない。
+     * ジョブが送ったときは、userId に null を渡す。
+     */
+    void notificationNotSent(Long userId, long applicationId, Integer statusCode, String errorType) {
+        LOG.info("操作=知らせを送れなかった 利用する人={}{} 状態コード={} 種類={}",
+                sender(userId), application(applicationId), statusCode == null ? "なし" : statusCode, errorType);
+    }
+
+    /** 回数の上限に達したので、知らせを「送れない」にした。 */
+    void notificationGivenUp(Long userId, long applicationId) {
+        LOG.info("操作=知らせを送れないにした 利用する人={}{}", sender(userId), application(applicationId));
+    }
+
     /** 偽の送信とみなして拒んだ(E-1)。 */
     public void forgedRequestRejected(Long userId, String method, String path) {
         LOG.info("操作=偽の送信とみなして拒んだ(E-1) 入口={} 利用する人={}{}",
@@ -152,6 +171,11 @@ public class OperationLog {
     /** 記録の「どの申請か」の部分を作る。申請に関わらないときは、何も書かない。 */
     private static String application(Long applicationId) {
         return applicationId == null ? "" : " 申請=" + applicationId;
+    }
+
+    /** 知らせの記録の「だれが」。番号がないのは、ジョブが送ったとき。 */
+    private static String sender(Long userId) {
+        return userId == null ? "番号なし(ジョブ)" : userId.toString();
     }
 
     /** 記録の「だれが」に書く文字を作る。 */

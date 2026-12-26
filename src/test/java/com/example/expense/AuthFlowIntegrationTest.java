@@ -38,6 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /** ログイン、ログアウト、自分の確認、合言葉の流れ。 */
+@UseFakeMail
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")

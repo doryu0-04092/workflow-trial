@@ -7,6 +7,7 @@ package com.example.expense.config;
 import com.example.expense.service.UserRegistrationService;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.PropertySource;
 import org.springframework.stereotype.Component;
@@ -14,6 +15,8 @@ import org.springframework.stereotype.Component;
 /** 起動のときの登録。例外が出ると、アプリの起動は止まる。 */
 // ApplicationRunner を実装した部品は、アプリの起動の最後に run が呼ばれる
 @Component
+// ジョブの起動(プロファイル job)では、登録をしない。ジョブには一覧を渡さないため
+@Profile("!job")
 public class UserRegistrationRunner implements ApplicationRunner {
 
     /** 一覧を渡す設定の名前。環境変数では APP_USERS_JSON になる。 */

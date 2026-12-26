@@ -8,6 +8,8 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
@@ -37,18 +39,21 @@ class LayerDependencyTest {
             .layer("Dto").definedBy("com.example.expense.dto..")
             .layer("Config").definedBy("com.example.expense.config..")
             .layer("Tool").definedBy("com.example.expense.tool..")
+            .layer("Mail").definedBy("com.example.expense.mail..")
+            .layer("Job").definedBy("com.example.expense.job..")
             .whereLayer("Controller").mayOnlyAccessLayers("Service", "Dto")
-            .whereLayer("Service").mayOnlyAccessLayers("Repository", "Entity", "Dto")
+            .whereLayer("Service").mayOnlyAccessLayers("Repository", "Entity", "Dto", "Mail")
             .whereLayer("Repository").mayOnlyAccessLayers("Entity")
             .whereLayer("Entity").mayNotAccessAnyLayer()
             .whereLayer("Dto").mayNotAccessAnyLayer()
             .whereLayer("Config").mayOnlyAccessLayers("Service", "Dto")
-            .whereLayer("Tool").mayOnlyAccessLayers("Config");
+            .whereLayer("Tool").mayOnlyAccessLayers("Config")
+            .whereLayer("Mail").mayNotAccessAnyLayer()
+            .whereLayer("Job").mayOnlyAccessLayers("Service", "Dto");
 
     /**
      * 本番のクラスは、決めた置き場所にだけ置く(例外は起動のクラス)。
      * ほかの場所に置くと上の層の決まりが調べないので、置いた時点で失敗にする。
-     * メール送信の部品とジョブの入口の置き場所は、それを作る機能の Issue で決めて、この決まりに足す。
      */
     // 「すべてのクラスは、どれかに当てはまる」の形にして、調べる対象が空にならないようにしている
     @ArchTest
@@ -60,7 +65,9 @@ class LayerDependencyTest {
                     "com.example.expense.entity..",
                     "com.example.expense.dto..",
                     "com.example.expense.config..",
-                    "com.example.expense.tool..")
+                    "com.example.expense.tool..",
+                    "com.example.expense.mail..",
+                    "com.example.expense.job..")
             .orShould().be(ExpenseApplication.class);
 
     /**
@@ -72,4 +79,28 @@ class LayerDependencyTest {
             .that().resideOutsideOfPackages(
                     "com.example.expense.service..", "com.example.expense.repository..")
             .should().dependOnClassesThat().resideInAPackage("com.example.expense.repository..");
+
+    /** サービスは、メール送信の約束と受け渡す値だけを使い、送る部品そのものは使わない。 */
+    @ArchTest
+    static final ArchRule SERVICES_USE_ONLY_THE_MAIL_CONTRACT = noClasses()
+            .that().resideInAPackage("com.example.expense.service..")
+            .should().dependOnClassesThat(mailImplementations());
+
+    /** Resend の部品(com.resend)を使えるのは、mail だけ。 */
+    @ArchTest
+    static final ArchRule ONLY_MAIL_USES_RESEND = noClasses()
+            .that().resideOutsideOfPackage("com.example.expense.mail..")
+            .should().dependOnClassesThat().resideInAPackage("com.resend..");
+
+    /** mail のうち、約束(MailSender)と受け渡す値(Mail、SendResult)でないもの。 */
+    private static DescribedPredicate<JavaClass> mailImplementations() {
+        // DescribedPredicate は「条件と、その説明」の組。test がその条件
+        return new DescribedPredicate<>("mail の約束と受け渡す値でないもの") {
+            @Override
+            public boolean test(JavaClass type) {
+                return type.getPackageName().startsWith("com.example.expense.mail")
+                        && !java.util.Set.of("MailSender", "Mail", "SendResult").contains(type.getSimpleName());
+            }
+        };
+    }
 }

@@ -37,6 +37,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /** ログインできない期限の境目と、書き換えの失敗。 */
+@UseFakeMail
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")

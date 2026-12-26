@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -36,6 +38,8 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.transaction.support.TransactionOperations;
 
 /** 申請のサービス。 */
 class ApplicationServiceTest {
@@ -50,8 +54,11 @@ class ApplicationServiceTest {
     /** 扱った日時に使う、止めた時計の時刻。 */
     private static final Instant NOW = Instant.parse("2030-05-06T07:08:09Z");
 
+    private final NotificationService notifications = mock(NotificationService.class);
+
     private final ApplicationService service =
-            new ApplicationService(repository, log, Clock.fixed(NOW, ZoneOffset.UTC));
+            new ApplicationService(repository, log, Clock.fixed(NOW, ZoneOffset.UTC),
+                    notifications, TransactionOperations.withoutTransaction());
 
     private final LoginUser both = new LoginUser(7, "o", "表示", List.of(Role.APPLICANT, Role.APPROVER));
 
@@ -264,6 +271,44 @@ class ApplicationServiceTest {
 
         assertThrows(IllegalStateException.class, () -> service.approve(approver, 1L));
         assertThrows(IllegalStateException.class, () -> service.reject(approver, 2L));
+        verifyNoInteractions(log);
+    }
+
+    /** 書き換え、知らせの記録、成功の記録、送信の順に呼ぶことを確かめる。 */
+    @Test
+    void recordsNotificationThenSendsAfterDecision() {
+        when(repository.findPendingByIdExceptApplicant(1, 6)).thenReturn(Optional.of(row(1, "PENDING")));
+        when(repository.handle(1, 6, "APPROVED", NOW)).thenReturn(1);
+
+        service.approve(approver, 1L);
+
+        InOrder order = inOrder(repository, notifications, log);
+        order.verify(repository).handle(1, 6, "APPROVED", NOW);
+        order.verify(notifications).record(1, NOW);
+        order.verify(log).handled(6, Decision.APPROVE, 1);
+        order.verify(notifications).sendAfterDecision(6, 1);
+    }
+
+    /** 書き換えた件数が0なら、知らせを記録せず、送らないことを確かめる。 */
+    @Test
+    void zeroUpdatedRowsMakesNoNotification() {
+        when(repository.findPendingByIdExceptApplicant(1, 6)).thenReturn(Optional.of(row(1, "PENDING")));
+
+        refused(approver, 1L);
+
+        verifyNoInteractions(notifications);
+    }
+
+    /** 知らせの記録が失敗したら、例外のまま上げて(書き換えも戻る)、送らないことを確かめる。 */
+    @Test
+    void notificationRecordFailureStopsBeforeSending() {
+        when(repository.findPendingByIdExceptApplicant(1, 6)).thenReturn(Optional.of(row(1, "PENDING")));
+        when(repository.handle(1, 6, "APPROVED", NOW)).thenReturn(1);
+        doThrow(new IllegalStateException()).when(notifications).record(1, NOW);
+
+        assertThrows(IllegalStateException.class, () -> service.approve(approver, 1L));
+
+        verify(notifications, never()).sendAfterDecision(anyLong(), anyLong());
         verifyNoInteractions(log);
     }
 }

@@ -40,6 +40,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 /** 申請の流れ。 */
+@UseFakeMail
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -368,6 +369,7 @@ class ApplicationFlowIntegrationTest {
     @Test
     void listsPendingApplicationsOfOthers() throws Exception {
         // 前のテストが残した申請中の申請を片付けて、一覧の全体を比べられるようにする
+        jdbc.update("DELETE FROM notifications");
         jdbc.update("DELETE FROM applications");
         Person both = person(true, true);
         Person other = person(true, false);

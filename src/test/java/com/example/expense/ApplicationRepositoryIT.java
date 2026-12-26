@@ -24,6 +24,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 /** 申請の読み書き。 */
+@UseFakeMail
 @SpringBootTest
 @ActiveProfiles("e2e")
 class ApplicationRepositoryIT {
@@ -94,6 +95,7 @@ class ApplicationRepositoryIT {
     /** 申請中の他人の申請だけを、番号の大きい順に読むことを確かめる。 */
     @Test
     void readsOnlyPendingApplicationsOfOthers() {
+        jdbc.update("DELETE FROM notifications");
         jdbc.update("DELETE FROM applications");
         long applicant = newUser();
         long approver = newUser();
