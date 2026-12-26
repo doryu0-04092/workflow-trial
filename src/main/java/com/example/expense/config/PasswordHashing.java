@@ -38,4 +38,12 @@ public final class PasswordHashing {
     public static boolean isTooLong(String password) {
         return InputRules.exceeds(password, InputRules.PASSWORD_MAX);
     }
+
+    /**
+     * パスワードに、対になっていないサロゲート(文字として正しくない値)があるなら真。
+     * 手元の道具は設定の層だけを呼ぶ決まりなので、ここを通して同じ見分け方を使う。
+     */
+    public static boolean hasUnpairedSurrogate(String password) {
+        return InputRules.hasUnpairedSurrogate(password);
+    }
 }

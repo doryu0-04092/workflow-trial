@@ -141,12 +141,12 @@ class UserRegistrationServiceTest {
     /** ログインの名前の長さの境目と、前後の空白を確かめる。 */
     @Test
     void loginNameLengthAndSurroundingSpaces() {
-        assertStops("loginName", item -> item.put("loginName", WIDE.repeat(101)));
+        assertStops("loginName", item -> item.put("loginName", "a".repeat(101)));
         for (String name : new String[] {" taro", "taro ", "　taro", "taro　", "taro\n"}) {
             assertStops("loginName", item -> item.put("loginName", name));
         }
         Map<String, Object> item = item();
-        item.put("loginName", WIDE.repeat(100));
+        item.put("loginName", "a".repeat(100));
         service.register(json(List.of(item)));
         verify(users).insertIfAbsent(any());
     }
@@ -255,6 +255,79 @@ class UserRegistrationServiceTest {
     void undecodableSaltOrOutputStops() {
         for (String parts : new String[] {"a$" + base64(32), base64(16) + "$a"}) {
             assertStops("passwordHash", item -> item.put("passwordHash", PREFIX + parts));
+        }
+    }
+
+    /** 指定の項目を変えた一覧が、その値のまま登録されることを確かめる。 */
+    private void assertRegisters(String field, String value) {
+        UserRepository repository = mock(UserRepository.class);
+        Map<String, Object> item = item();
+        item.put(field, value);
+
+        new UserRegistrationService(repository, JsonMapper.shared(), VALIDATOR).register(json(List.of(item)));
+
+        verify(repository).insertIfAbsent(any());
+    }
+
+    /** ログインの名前は、半角の英字、数字、「.」「_」「-」だけを認め、範囲の両端の隣の文字で止まることを確かめる。 */
+    @Test
+    void loginNameAllowsOnlyDecidedCharacters() {
+        assertRegisters("loginName", "AZaz09._-");
+        assertRegisters("loginName", "-");
+        // 「@」「[」「`」「{」「/」「:」は、認める範囲の両端のすぐ隣の文字
+        for (String name : new String[] {
+            "ta@ro", "ta[ro", "ta`ro", "ta{ro", "ta/ro", "ta:ro", "ta ro", "ta+ro", "たろう", "ｔａｒｏ", "１",
+            "é", "ta\u0000ro", "ta\u200Bro", "ta\uD800", WIDE
+        }) {
+            assertStops("loginName", item -> item.put("loginName", name));
+        }
+    }
+
+    /** メールアドレスは、U+0021 から U+007E の文字だけを認めることを確かめる。 */
+    @Test
+    void emailAllowsOnlyVisibleAsciiCharacters() {
+        // U+0021 は「!」、U+007E は「~」
+        assertRegisters("email", "!#$%&'*+-/=?^_`{|}~.a1@example.com");
+        for (String email : new String[] {
+            "ta ro@example.com", "ta\u001Fro@example.com", "ta\u007Fro@example.com", "ta\u0080ro@example.com",
+            "たろう@example.com", "taro@例え.jp", "ｔaro@example.com", "ta\u200Bro@example.com",
+            "ta\uD800ro@example.com"
+        }) {
+            assertStops("email", item -> item.put("email", email));
+        }
+    }
+
+    /** 表示の名前は、文字、結合の印、数字、句読点、記号と、間の半角と全角の空白を認めることを確かめる。 */
+    @Test
+    void displayNameAllowsDecidedCharacters() {
+        for (String name : new String[] {
+            "山田 太郎", "山田\u3000太郎", "Aa\u01C5\u02B0", "e\u0301\u0903\u20DD", "1\u2160\u00BD",
+            "_-()\u00AB\u00BB.、。", "+$^\u00A9", WIDE, "\uD83D\uDE00"
+        }) {
+            assertRegisters("displayName", name);
+        }
+    }
+
+    /**
+     * 表示の名前の、制御文字、書式の文字、サロゲート、私用の文字、割り当てのない文字、
+     * 決めた2つのほかの空白で止まることを確かめる。
+     */
+    @Test
+    void displayNameRejectsOtherCharacters() {
+        for (String character : new String[] {
+            "\u0000", "\t", "\n", "\u007F", "\u0085", "\u00AD", "\u200B", "\u200D", "\u202E", "\uFEFF",
+            "\uD800", "\uDC00", "\uE000", "\u0378", "\uFFFF", "\u00A0", "\u2003", "\u2028", "\u2029"
+        }) {
+            assertStops("displayName", item -> item.put("displayName", "山田" + character + "太郎"));
+        }
+    }
+
+    /** 表示の名前の前後に空白があると止まることを確かめる。 */
+    @Test
+    void displayNameWithSurroundingSpacesStops() {
+        for (String space : new String[] {" ", "\u3000", "\u00A0"}) {
+            assertStops("displayName", item -> item.put("displayName", space + "山田"));
+            assertStops("displayName", item -> item.put("displayName", "山田" + space));
         }
     }
 

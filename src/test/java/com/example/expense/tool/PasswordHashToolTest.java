@@ -95,6 +95,25 @@ class PasswordHashToolTest {
         assertRefused(run(null, new byte[] {(byte) 0x82, (byte) 0xA0}));
     }
 
+    /** 端末から、対になっていないサロゲートを含むパスワードが届いたら、例外にせず断ることを確かめる。 */
+    @Test
+    void refusesUnpairedSurrogateFromConsole() throws IOException {
+        // 前だけ、後ろだけ、順番が逆の3つ
+        for (String password : new String[] {"pw\uD800", "\uDC00pw", "\uDC00\uD800"}) {
+            Console console = mock(Console.class);
+            when(console.readPassword(anyString())).thenReturn(password.toCharArray());
+
+            assertRefused(run(console, new byte[0]));
+            assertFalse(err.toString().contains("pw"));
+        }
+    }
+
+    /** 標準入力に、サロゲートを UTF-8 の3バイトの形で書いた入力が来たら断ることを確かめる。 */
+    @Test
+    void refusesSurrogateBytesFromStandardInput() throws IOException {
+        assertRefused(run(null, new byte[] {'p', 'w', (byte) 0xED, (byte) 0xA0, (byte) 0x80}));
+    }
+
     /** 端末があるときは、表示しない読み方を使うことを確かめる。 */
     @Test
     void readsFromConsoleWithoutEcho() throws IOException {

@@ -63,6 +63,11 @@ public final class PasswordHashTool {
             err.println("パスワードが長すぎます(128文字まで)。");
             return 1;
         }
+        // 照合の部品は、この値を渡すと例外になる。ログインでも受け付けないので、ここで断る
+        if (PasswordHashing.hasUnpairedSurrogate(password)) {
+            err.println("パスワードに、文字として正しくない値(対になっていないサロゲート)があります。");
+            return 1;
+        }
         out.println(PasswordHashing.argon2().encode(password));
         return 0;
     }

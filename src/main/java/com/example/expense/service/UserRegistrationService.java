@@ -35,6 +35,12 @@ public class UserRegistrationService {
     private static final Pattern ARGON2ID_HASH =
             Pattern.compile("\\$argon2id\\$v=19\\$m=19456,t=2,p=1\\$([A-Za-z0-9+/]+)\\$([A-Za-z0-9+/]+)");
 
+    /** ログインの名前に使ってよい文字。半角の英字、数字、「.」「_」「-」だけ。 */
+    private static final Pattern LOGIN_NAME_CHARACTERS = Pattern.compile("[A-Za-z0-9._-]+");
+
+    /** メールアドレスに使ってよい文字。半角の英数字と記号(U+0021 から U+007E。空白と制御文字は入らない)。 */
+    private static final Pattern EMAIL_CHARACTERS = Pattern.compile("[\\x21-\\x7E]+");
+
     private final UserRepository users;
 
     private final JsonMapper jsonMapper;
@@ -107,13 +113,19 @@ public class UserRegistrationService {
                 text(node, "email", number),
                 text(node, "passwordHash", number));
         String loginName = entry.loginName();
-        if (InputRules.exceeds(loginName, InputRules.LOGIN_NAME_MAX) || InputRules.hasSurroundingSpace(loginName)) {
+        if (InputRules.exceeds(loginName, InputRules.LOGIN_NAME_MAX)
+                || !LOGIN_NAME_CHARACTERS.matcher(loginName).matches()) {
             throw broken(number, "loginName");
+        }
+        String displayName = entry.displayName();
+        // UserRegistrationService::isDisplayNameCharacter は、1文字ずつこのメソッドに渡す書き方
+        if (InputRules.hasSurroundingSpace(displayName)
+                || !displayName.codePoints().allMatch(UserRegistrationService::isDisplayNameCharacter)) {
+            throw broken(number, "displayName");
         }
         String email = entry.email();
         if (InputRules.exceeds(email, InputRules.EMAIL_MAX)
-                || InputRules.hasSurroundingSpace(email)
-                || email.codePoints().anyMatch(UserRegistrationService::isControlOrLineSeparator)
+                || !EMAIL_CHARACTERS.matcher(email).matches()
                 || !validator.validateProperty(entry, "email").isEmpty()) {
             throw broken(number, "email");
         }
@@ -123,7 +135,7 @@ public class UserRegistrationService {
         return new UserAccount(
                 null,
                 loginName,
-                entry.displayName(),
+                displayName,
                 email,
                 entry.passwordHash(),
                 entry.roles().contains(Role.APPLICANT.name()),
@@ -132,12 +144,28 @@ public class UserRegistrationService {
                 null);
     }
 
-    /** 改行などの制御文字か、行の区切りの文字(U+2028)、段落の区切りの文字(U+2029)なら真。 */
-    private static boolean isControlOrLineSeparator(int codePoint) {
-        int type = Character.getType(codePoint);
-        return Character.isISOControl(codePoint)
-                || type == Character.LINE_SEPARATOR
-                || type == Character.PARAGRAPH_SEPARATOR;
+    /**
+     * 表示の名前に使ってよい文字なら真。半角の空白(U+0020)、全角の空白(U+3000)と、
+     * Unicode の一般カテゴリーが、文字(L)、結合の印(M)、数字(N)、句読点(P)、記号(S)の文字。
+     * ここに挙げない種類(制御文字、書式の文字、サロゲート、私用、割り当てなしなど)は、すべて偽。
+     */
+    private static boolean isDisplayNameCharacter(int codePoint) {
+        if (codePoint == ' ' || codePoint == '\u3000') {
+            return true;
+        }
+        // 「case A, B -> 値」は、どれかに当たればその値を返す switch の書き方
+        return switch (Character.getType(codePoint)) {
+            case Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER,
+                    Character.MODIFIER_LETTER, Character.OTHER_LETTER,
+                    Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK,
+                    Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER,
+                    Character.CONNECTOR_PUNCTUATION, Character.DASH_PUNCTUATION, Character.START_PUNCTUATION,
+                    Character.END_PUNCTUATION, Character.INITIAL_QUOTE_PUNCTUATION,
+                    Character.FINAL_QUOTE_PUNCTUATION, Character.OTHER_PUNCTUATION,
+                    Character.MATH_SYMBOL, Character.CURRENCY_SYMBOL, Character.MODIFIER_SYMBOL,
+                    Character.OTHER_SYMBOL -> true;
+            default -> false;
+        };
     }
 
     /**
