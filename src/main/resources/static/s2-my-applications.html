@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<!--
+  画面: S-2 自分の申請の一覧(申請者)
+  役割: 自分の申請の金額、内容、状態、扱った承認者と日時を表にする。
+  存在理由: 申請者が、自分の申請の状態を確かめるため。表の行は、画面のプログラムが入れる。
+-->
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>自分の申請の一覧: 経費の申請と承認</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/common.js" defer></script>
+  <script src="/js/my-applications.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <p class="app-name">経費の申請と承認</p>
+    <!-- ログインしている人(API-3)。読み込めるまで出さない -->
+    <p id="user-info" class="user-info" hidden>ログイン中: <span id="displayName"></span>（<span id="roles"></span>）</p>
+    <nav id="nav" hidden>
+      <ul>
+        <li><a href="/s3-new-application.html">経費の申請をする</a></li>
+        <li data-role="APPROVER"><a href="/s4-pending.html">申請中の申請の一覧へ</a></li>
+      </ul>
+    </nav>
+    <!-- ログアウト(API-2)。画面のプログラムが動き出すまで出さない -->
+    <form id="logout-form" class="logout-form" method="post" hidden>
+      <button type="submit">ログアウト</button>
+    </form>
+  </header>
+
+  <main>
+    <noscript><p class="message">この画面を使うには、JavaScript を有効にしてください。</p></noscript>
+    <p id="load-error" class="message" role="alert" hidden></p>
+    <!-- この画面を使える役割がないとき -->
+    <section id="not-allowed" hidden>
+      <p>この画面は使えません。</p>
+      <ul>
+        <li data-role="APPLICANT"><a href="/s2-my-applications.html">自分の申請の一覧へ</a></li>
+        <li data-role="APPROVER"><a href="/s4-pending.html">申請中の申請の一覧へ</a></li>
+      </ul>
+    </section>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <p id="message" class="message" role="alert" hidden></p>
+    <div id="content" hidden>
+      <h1>自分の申請の一覧</h1>
+      <table id="table" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">申請の番号</th>
+            <th scope="col" role="columnheader">金額</th>
+            <th scope="col" role="columnheader">内容</th>
+            <th scope="col" role="columnheader">申請の状態</th>
+            <th scope="col" role="columnheader">扱った承認者</th>
+            <th scope="col" role="columnheader">扱った日時</th>
+          </tr>
+        </thead>
+        <tbody id="rows" role="rowgroup"></tbody>
+      </table>
+      <p id="empty" hidden>申請はありません。</p>
+    </div>
+  </main>
+</body>
+</html>

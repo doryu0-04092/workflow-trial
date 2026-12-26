@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!--
+  画面: S-3 経費の申請(申請者)
+  役割: 金額と内容を受け取る。
+  存在理由: 申請者が、経費の申請をするため。
+  注意: 内容の200文字はコードポイントで数えるため、数え方の違う maxlength は付けない。
+-->
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>経費の申請: 経費の申請と承認</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/common.js" defer></script>
+  <script src="/js/new-application.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <p class="app-name">経費の申請と承認</p>
+    <!-- ログインしている人(API-3)。読み込めるまで出さない -->
+    <p id="user-info" class="user-info" hidden>ログイン中: <span id="displayName"></span>（<span id="roles"></span>）</p>
+    <nav id="nav" hidden>
+      <ul>
+        <li><a href="/s2-my-applications.html">自分の申請の一覧に戻る</a></li>
+      </ul>
+    </nav>
+    <!-- ログアウト(API-2)。画面のプログラムが動き出すまで出さない -->
+    <form id="logout-form" class="logout-form" method="post" hidden>
+      <button type="submit">ログアウト</button>
+    </form>
+  </header>
+
+  <main>
+    <noscript><p class="message">この画面を使うには、JavaScript を有効にしてください。</p></noscript>
+    <p id="load-error" class="message" role="alert" hidden></p>
+    <!-- この画面を使える役割がないとき -->
+    <section id="not-allowed" hidden>
+      <p>この画面は使えません。</p>
+      <ul>
+        <li data-role="APPLICANT"><a href="/s2-my-applications.html">自分の申請の一覧へ</a></li>
+        <li data-role="APPROVER"><a href="/s4-pending.html">申請中の申請の一覧へ</a></li>
+      </ul>
+    </section>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <p id="message" class="message" role="alert" hidden></p>
+    <div id="content" hidden>
+      <h1>経費の申請</h1>
+      <form id="application-form" method="post" novalidate autocomplete="off" hidden>
+        <p>
+          <label for="amount">金額（円）</label><br>
+          <input type="text" id="amount" name="amount" inputmode="numeric" aria-describedby="amount-hint amount-error">
+          <br><small id="amount-hint">1円以上 1,000,000円以下の整数</small>
+          <span id="amount-error" class="field-error" role="alert" hidden></span>
+        </p>
+        <p>
+          <label for="content-field">内容</label><br>
+          <textarea id="content-field" name="content" rows="4" aria-describedby="content-hint content-error"></textarea>
+          <br><small id="content-hint">200文字まで</small>
+          <span id="content-error" class="field-error" role="alert" hidden></span>
+        </p>
+        <p class="actions"><button type="submit">申請する</button></p>
+      </form>
+    </div>
+  </main>
+</body>
+</html>

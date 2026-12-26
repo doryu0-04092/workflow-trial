@@ -404,8 +404,9 @@ class AuthFlowIntegrationTest {
         loggedIn.fetchToken();
         anonymous.fetchToken();
 
-        for (String path : List.of("/", "/login", "/logout", "/error", "/api/login", "/api/logout", "/api/me/",
-                "/api/applications", "/index.html")) {
+        // 画面のファイル(/ と /index.html など)はログインなしで読めるので、ここには入れない(ScreenFileIntegrationTest)
+        for (String path : List.of("/login", "/logout", "/error", "/api/login", "/api/logout", "/api/me/",
+                "/api/applications")) {
             assertEquals(401, status(anonymous.send(get(path))), path);
             MvcResult denied = loggedIn.send(get(path));
             assertEquals(403, status(denied), path);

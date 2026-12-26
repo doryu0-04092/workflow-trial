@@ -51,6 +51,13 @@ jobs:
           # ビルドの番号(+9)まで書いて、取れる Java を1つに決める
           java-version: '21.0.13+9'
 
+      # 画面の自動テスト(名前が ScreenIT で終わる)が使うブラウザーを、pom.xml で固定した Playwright の版の手順で取る。
+      # 取るのは Chromium の画面を出さない版だけ(一緒に ffmpeg も取る)。取得元と版は、テスト計画書の T-4 に書く
+      - name: テスト用のブラウザーを用意する
+        run: |
+          ./mvnw -B -ntp -q dependency:build-classpath -Dmdep.outputFile=target/test-classpath.txt
+          java -cp "$(cat target/test-classpath.txt)" com.microsoft.playwright.CLI install --only-shell chromium
+
       # verify は、組み立て、単体のテスト、E2E テスト、通らない分岐の確かめの順にすべて動かす
       - name: 組み立てとテスト
         run: ./mvnw -B -ntp verify
