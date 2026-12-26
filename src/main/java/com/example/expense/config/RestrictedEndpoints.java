@@ -14,8 +14,14 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 /** 役割で分ける入口。 */
 final class RestrictedEndpoints {
 
-    /** 承認者の側の一覧。今は挙げていない入口と同じく拒む({番号} の許可に当たらないようにする)。 */
-    static final RequestMatcher PENDING = pathPattern(HttpMethod.GET, "/api/applications/pending");
+    /** 承認と却下の入口。 */
+    static final RequestMatcher DECISION = new OrRequestMatcher(
+            pathPattern(HttpMethod.POST, "/api/applications/{id}/approve"),
+            pathPattern(HttpMethod.POST, "/api/applications/{id}/reject"));
+
+    /** 承認者だけが使える入口。 */
+    static final RequestMatcher APPROVER_ONLY = new OrRequestMatcher(
+            pathPattern(HttpMethod.GET, "/api/applications/pending"), DECISION);
 
     /** 申請者だけが使える入口。 */
     static final RequestMatcher APPLICANT_ONLY = new OrRequestMatcher(
@@ -31,6 +37,6 @@ final class RestrictedEndpoints {
 
     /** 役割で分ける入口への要求なら真。 */
     static boolean isRoleRestricted(HttpServletRequest request) {
-        return !PENDING.matches(request) && (APPLICANT_ONLY.matches(request) || DETAIL.matches(request));
+        return APPLICANT_ONLY.matches(request) || APPROVER_ONLY.matches(request) || DETAIL.matches(request);
     }
 }

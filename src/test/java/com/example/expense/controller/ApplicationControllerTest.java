@@ -19,8 +19,10 @@ import com.example.expense.dto.Role;
 import com.example.expense.entity.Application;
 import com.example.expense.repository.ApplicationRepository;
 import com.example.expense.service.ApplicationService;
+import com.example.expense.service.HandlingRefusedException;
 import com.example.expense.service.InvalidApplicationException;
 import com.example.expense.service.OperationLog;
+import java.time.Clock;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -35,7 +37,8 @@ class ApplicationControllerTest {
     private final ApplicationRepository repository = mock(ApplicationRepository.class);
 
     private final ApplicationController controller =
-            new ApplicationController(new ApplicationService(repository, mock(OperationLog.class)));
+            new ApplicationController(
+                    new ApplicationService(repository, mock(OperationLog.class), Clock.systemUTC()));
 
     private final LoginUser user = new LoginUser(1, "n", "表示", List.of(Role.APPLICANT));
 
@@ -81,5 +84,21 @@ class ApplicationControllerTest {
             assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
             assertEquals(ErrorResponse.NOT_FOUND, response.getBody());
         }
+    }
+
+    /** 扱えない理由ごとに、E-4(404)、E-5(409)、E-6(403)の応答になることを確かめる。 */
+    @Test
+    void refusalReasonsBecomeDecidedResponses() {
+        assertRefusal(HandlingRefusedException.Reason.NOT_FOUND, HttpStatus.NOT_FOUND, ErrorResponse.NOT_FOUND);
+        assertRefusal(HandlingRefusedException.Reason.NOT_PENDING, HttpStatus.CONFLICT, ErrorResponse.NOT_PENDING);
+        assertRefusal(HandlingRefusedException.Reason.OWN_APPLICATION, HttpStatus.FORBIDDEN,
+                ErrorResponse.OWN_APPLICATION);
+    }
+
+    /** 理由に対する状態コードと本文を確かめる。 */
+    private void assertRefusal(HandlingRefusedException.Reason reason, HttpStatus status, ErrorResponse body) {
+        ResponseEntity<ErrorResponse> response = controller.handlingRefused(new HandlingRefusedException(reason));
+        assertEquals(status, response.getStatusCode());
+        assertEquals(body, response.getBody());
     }
 }

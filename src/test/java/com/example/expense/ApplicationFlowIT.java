@@ -1,6 +1,6 @@
 /*
  * 役割: E2E テストの「通し」(テスト計画書の T-3)のうち、経費の申請の分。本物のサーバーに HTTP で送り、本物の PostgreSQL を直接読む。
- * 存在理由: 申請、自分の一覧、詳細と、拒む操作が、本物の動きで仕様のとおりになり、応答、表、記録が食い違わないことを確かめるため。
+ * 存在理由: 申請、一覧、詳細、承認と却下、拒む操作が、本物の動きで仕様のとおりになり、応答、表、記録が食い違わないことを確かめるため。
  */
 package com.example.expense;
 
@@ -17,11 +17,16 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -221,9 +226,13 @@ class ApplicationFlowIT {
         assertEquals(401, anonymous.get("/api/applications/mine").statusCode());
         assertEquals(401, anonymous.get("/api/applications/typed%20word").statusCode());
 
-        for (HttpResponse<String> denied : List.of(approver.get(PENDING_PATH), me.get(PENDING_PATH),
+        for (HttpResponse<String> notAllowed : List.of(me.get(PENDING_PATH),
                 me.send("POST", "/api/applications/1/approve", null),
-                me.send("POST", "/api/applications/1/reject", null),
+                me.send("POST", "/api/applications/1/reject", null))) {
+            assertEquals(403, notAllowed.statusCode());
+            assertEquals("E-3", JsonPath.read(notAllowed.body(), "$.code"));
+        }
+        for (HttpResponse<String> denied : List.of(
                 me.send("PUT", "/api/applications/1", json),
                 me.send("PATCH", "/api/applications/1", json),
                 me.send("DELETE", "/api/applications/1", null),
@@ -250,5 +259,220 @@ class ApplicationFlowIT {
         assertEquals(500, response.statusCode());
         assertEquals(Set.of("inquiryId"), JsonPath.<Map<String, Object>>read(response.body(), "$").keySet());
         assertEquals(0, count(me.userId));
+    }
+
+    /** 承認(approve)か却下(reject)を送る。 */
+    private static HttpResponse<String> handle(Browser browser, Object id, String action) throws Exception {
+        return browser.send("POST", "/api/applications/" + id + "/" + action, null);
+    }
+
+    /** 申請の行。 */
+    private Map<String, Object> row(long id) {
+        return jdbc.queryForMap("SELECT * FROM applications WHERE id = ?", id);
+    }
+
+    /** 申請、別の人が承認か却下、申請者が結果を見る、の流れで、応答と表と記録が合うことを確かめる。 */
+    @Test
+    void applyDecideAndSeeResult(CapturedOutput output) throws Exception {
+        Browser me = person(true, false);
+        Browser approver = person(false, true);
+
+        for (String[] action : new String[][] {{"approve", "APPROVED", "承認"}, {"reject", "REJECTED", "却下"}}) {
+            long id = id(me.apply("{\"amount\":1,\"content\":\"secret-content\"}"));
+            assertEquals(id, ((Number) JsonPath.read(approver.get(PENDING_PATH).body(), "$[0].id")).longValue());
+            assertEquals(200, approver.get("/api/applications/" + id).statusCode());
+
+            HttpResponse<String> result = handle(approver, id, action[0]);
+
+            assertEquals(200, result.statusCode(), result.body());
+            assertEquals(action[1], JsonPath.read(result.body(), "$.status"));
+            assertEquals(action[1], row(id).get("status"));
+            assertEquals(approver.userId, row(id).get("handled_by"));
+            Instant at = jdbc.queryForObject(
+                    "SELECT handled_at FROM applications WHERE id = ?", OffsetDateTime.class, id).toInstant();
+            String detail = me.get("/api/applications/" + id).body();
+            assertEquals(action[1], JsonPath.read(detail, "$.status"));
+            assertEquals("表示の名前 " + approver.name, JsonPath.read(detail, "$.handledByName"));
+            assertEquals(at, Instant.parse(JsonPath.read(detail, "$.handledAt")));
+            String mine = me.get("/api/applications/mine").body();
+            assertEquals(action[1], JsonPath.read(mine, "$[0].status"));
+            assertEquals(404, approver.get("/api/applications/" + id).statusCode());
+            assertTrue(output.getOut().contains(
+                    "操作=" + action[2] + " 利用する人=" + approver.userId + " 申請=" + id));
+        }
+        assertFalse(output.getAll().contains("secret-content"));
+    }
+
+    /** 扱えない操作が仕様の形で返り、行が変わらず、記録が残ることを確かめる。 */
+    @Test
+    void refusedDecisionsChangeNothing(CapturedOutput output) throws Exception {
+        Browser both = person(true, true);
+        Browser other = person(true, false);
+        Browser approver = person(false, true);
+        long ownPending = id(both.apply("{\"amount\":1,\"content\":\"a\"}"));
+        long ownDone = id(both.apply("{\"amount\":1,\"content\":\"a\"}"));
+        long othersDone = id(other.apply("{\"amount\":1,\"content\":\"a\"}"));
+        assertEquals(200, handle(approver, ownDone, "approve").statusCode());
+        assertEquals(200, handle(approver, othersDone, "reject").statusCode());
+        Map<String, Object> pendingRow = row(ownPending);
+        Map<String, Object> ownDoneRow = row(ownDone);
+        Map<String, Object> othersDoneRow = row(othersDone);
+
+        HttpResponse<String> ownRefused = handle(both, ownPending, "approve");
+        HttpResponse<String> notPending = handle(both, ownDone, "reject");
+
+        assertEquals(403, ownRefused.statusCode());
+        assertEquals("E-6", JsonPath.read(ownRefused.body(), "$.code"));
+        assertEquals(409, notPending.statusCode());
+        assertEquals("E-5", JsonPath.read(notPending.body(), "$.code"));
+        for (Object id : new Object[] {othersDone, 999999999, "abc", "0", "-1", "99999999999999999999"}) {
+            HttpResponse<String> hidden = handle(approver, id, "approve");
+            assertEquals(404, hidden.statusCode(), String.valueOf(id));
+            assertEquals("E-4", JsonPath.read(hidden.body(), "$.code"));
+        }
+        assertEquals(pendingRow, row(ownPending));
+        assertEquals(ownDoneRow, row(ownDone));
+        assertEquals(othersDoneRow, row(othersDone));
+        assertTrue(output.getOut().contains("(E-6) 入口=POST /api/applications/{番号}/approve 利用する人="
+                + both.userId + " 申請=" + ownPending));
+        assertTrue(output.getOut().contains("(E-4) 入口=POST /api/applications/{番号}/approve 利用する人="
+                + approver.userId + " 申請=" + othersDone));
+    }
+
+    /** 2人の承認者が同じ申請を同時に扱うと、決まるのは1回だけで、行は成功した側の内容になることを確かめる。 */
+    @Test
+    void concurrentDecisionsDecideOnlyOnce() throws Exception {
+        Browser me = person(true, false);
+        Browser first = person(false, true);
+        Browser second = person(false, true);
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            // 重なる時機はそのつど変わるので、何度も繰り返す
+            for (int round = 0; round < 20; round++) {
+                long id = id(me.apply("{\"amount\":1,\"content\":\"a\"}"));
+                String secondAction = round % 2 == 0 ? "approve" : "reject";
+                CyclicBarrier start = new CyclicBarrier(2);
+                Future<HttpResponse<String>> one = executor.submit(() -> {
+                    start.await();
+                    return handle(first, id, "approve");
+                });
+                Future<HttpResponse<String>> two = executor.submit(() -> {
+                    start.await();
+                    return handle(second, id, secondAction);
+                });
+                HttpResponse<String> a = one.get();
+                HttpResponse<String> b = two.get();
+
+                assertEquals(Set.of(200, 404), Set.of(a.statusCode(), b.statusCode()), a.body() + b.body());
+                Browser winner = a.statusCode() == 200 ? first : second;
+                HttpResponse<String> won = a.statusCode() == 200 ? a : b;
+                assertEquals("E-4", JsonPath.read((a.statusCode() == 200 ? b : a).body(), "$.code"));
+                assertEquals(winner.userId, row(id).get("handled_by"));
+                assertEquals(JsonPath.<String>read(won.body(), "$.status"), row(id).get("status"));
+            }
+        }
+    }
+
+    /**
+     * 書き換えが失敗したら、問い合わせ番号だけを返し、行が変わらないことを確かめる。
+     * ログインしたあとに承認者の行を消して、表の結び付きの制約で本当に失敗させる。
+     */
+    @Test
+    void handleFailureReturnsOnlyInquiryNumber() throws Exception {
+        Browser me = person(true, false);
+        Browser approver = person(false, true);
+        long id = id(me.apply("{\"amount\":1,\"content\":\"a\"}"));
+        Map<String, Object> before = row(id);
+        jdbc.update("DELETE FROM users WHERE id = ?", approver.userId);
+
+        for (String action : new String[] {"approve", "reject"}) {
+            HttpResponse<String> response = handle(approver, id, action);
+            assertEquals(500, response.statusCode());
+            assertEquals(Set.of("inquiryId"),
+                    JsonPath.<Map<String, Object>>read(response.body(), "$").keySet());
+        }
+        assertEquals(before, row(id));
+    }
+
+    /** 承認と却下の入口でも、偽の送信とログインしていない人を、この順に拒み、行が変わらないことを確かめる。 */
+    @Test
+    void forgedAndAnonymousDecisionsChangeNothing(CapturedOutput output) throws Exception {
+        Browser me = person(true, false);
+        Browser approver = person(false, true);
+        long id = id(me.apply("{\"amount\":1,\"content\":\"a\"}"));
+        Map<String, Object> before = row(id);
+        Browser anonymous = new Browser();
+        anonymous.fetchToken();
+        String token = approver.token;
+
+        for (String action : new String[] {"approve", "reject"}) {
+            approver.token = null;
+            HttpResponse<String> noToken = handle(approver, id, action);
+            approver.token = "bad";
+            HttpResponse<String> forged = handle(approver, id, action);
+            HttpResponse<String> notLoggedIn = handle(anonymous, id, action);
+
+            for (HttpResponse<String> response : List.of(noToken, forged)) {
+                assertEquals(403, response.statusCode());
+                assertEquals("E-1", JsonPath.read(response.body(), "$.code"));
+            }
+            assertEquals(401, notLoggedIn.statusCode());
+            assertEquals("E-2", JsonPath.read(notLoggedIn.body(), "$.code"));
+        }
+        approver.token = token;
+
+        assertEquals(before, row(id));
+        assertEquals(401, anonymous.get(PENDING_PATH).statusCode());
+        assertTrue(output.getOut().contains("(E-1) 入口=POST /api/applications/{番号}/approve 利用する人="
+                + approver.userId + " 申請=" + id));
+        assertTrue(output.getOut().contains(
+                "(E-2) 入口=POST /api/applications/{番号}/reject 利用する人=番号なし(ログインしていない) 申請=" + id));
+    }
+
+    /** 承認者の一覧に、自分の申請と扱い終わった申請が出ないことを確かめる。 */
+    @Test
+    void pendingListHasOnlyOthersPending() throws Exception {
+        Browser both = person(true, true);
+        Browser other = person(true, false);
+        long own = id(both.apply("{\"amount\":1,\"content\":\"a\"}"));
+        long done = id(other.apply("{\"amount\":2,\"content\":\"b\"}"));
+        long open = id(other.apply("{\"amount\":3,\"content\":\"c\"}"));
+        assertEquals(200, handle(both, done, "approve").statusCode());
+
+        String list = both.get(PENDING_PATH).body();
+
+        List<Long> ids = JsonPath.<List<Number>>read(list, "$[*].id").stream().map(Number::longValue).toList();
+        assertEquals(open, ids.get(0));
+        assertFalse(ids.contains(own));
+        assertFalse(ids.contains(done));
+        assertEquals("表示の名前 " + other.name, JsonPath.read(list, "$[0].applicantName"));
+        assertEquals(3, (int) JsonPath.read(list, "$[0].amount"));
+    }
+
+    /** 承認と却下に本文を送っても、形や種類にかかわらず無視することを、本物のサーバーで確かめる。 */
+    @Test
+    void decisionIgnoresAnyBody() throws Exception {
+        Browser me = person(true, false);
+        Browser approver = person(false, true);
+
+        for (String type : new String[] {"multipart/form-data", "multipart/form-data; boundary=x",
+            "application/x-www-form-urlencoded", "text/plain", "application/json"}) {
+            for (String action : new String[] {"approve", "reject"}) {
+                long id = id(me.apply("{\"amount\":1,\"content\":\"a\"}"));
+                HttpRequest request = HttpRequest.newBuilder(
+                                URI.create("http://localhost:" + port + "/api/applications/" + id + "/" + action))
+                        .POST(HttpRequest.BodyPublishers.ofString("{broken"))
+                        .header("Content-Type", type)
+                        .header("Cookie", approver.cookie)
+                        .header("X-CSRF-TOKEN", approver.token)
+                        .build();
+
+                HttpResponse<String> response =
+                        approver.client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+                assertEquals(200, response.statusCode(), type + " " + response.body());
+                assertEquals(approver.userId, row(id).get("handled_by"));
+            }
+        }
     }
 }

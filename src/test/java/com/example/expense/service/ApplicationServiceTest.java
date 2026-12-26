@@ -1,6 +1,6 @@
 /*
  * 役割: 申請のサービスの単体のテスト。
- * 存在理由: 値の境界、申請者の決め方、見える申請の決め方、呼んだ先が失敗したときの動きを確かめるため。
+ * 存在理由: 値の境界、申請者の決め方、見える申請の決め方、承認と却下の順と書き換え、呼んだ先が失敗したときの動きを確かめるため。
  */
 package com.example.expense.service;
 
@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -16,14 +19,18 @@ import static org.mockito.Mockito.when;
 import com.example.expense.dto.ApplicationCreatedResponse;
 import com.example.expense.dto.ApplicationDetailResponse;
 import com.example.expense.dto.ApplicationSummaryResponse;
+import com.example.expense.dto.HandledApplicationResponse;
 import com.example.expense.dto.LoginUser;
+import com.example.expense.dto.PendingApplicationResponse;
 import com.example.expense.dto.Role;
 import com.example.expense.entity.Application;
 import com.example.expense.entity.ApplicationRow;
 import com.example.expense.repository.ApplicationRepository;
 import java.lang.reflect.Field;
 import java.math.BigInteger;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -40,7 +47,13 @@ class ApplicationServiceTest {
 
     private final OperationLog log = mock(OperationLog.class);
 
-    private final ApplicationService service = new ApplicationService(repository, log);
+    /** 扱った日時に使う、止めた時計の時刻。 */
+    private static final Instant NOW = Instant.parse("2030-05-06T07:08:09Z");
+
+    private final ApplicationService service =
+            new ApplicationService(repository, log, Clock.fixed(NOW, ZoneOffset.UTC));
+
+    private final LoginUser both = new LoginUser(7, "o", "表示", List.of(Role.APPLICANT, Role.APPROVER));
 
     private final LoginUser applicant = new LoginUser(5, "n", "表示", List.of(Role.APPLICANT));
 
@@ -153,5 +166,104 @@ class ApplicationServiceTest {
         verify(log).applicationNotVisible(5, null);
         verify(log).applicationNotVisible(6, 9L);
         verify(repository, org.mockito.Mockito.times(1)).findByIdAndApplicant(9, 5);
+    }
+
+    /** 読み出した申請の行を作る。 */
+    private static ApplicationRow row(long id, String status) {
+        return new ApplicationRow(id, "申請者", 10, "a", status, null, null);
+    }
+
+    /** 承認者の一覧は、ログインしている人を除く条件で読み、決めた項目だけの形にすることを確かめる。 */
+    @Test
+    void listsPendingExceptOwn() {
+        when(repository.findPendingExceptApplicant(6)).thenReturn(List.of(row(2, "PENDING"), row(1, "PENDING")));
+
+        assertEquals(List.of(new PendingApplicationResponse(2, "申請者", 10, "a"),
+                new PendingApplicationResponse(1, "申請者", 10, "a")), service.pending(approver));
+        assertTrue(service.pending(both).isEmpty());
+    }
+
+    /** 承認者は申請中の他人の申請を見られ、両方の役割の人は、自分の申請を先に読むことを確かめる。 */
+    @Test
+    void approverSeesPendingApplicationOfOthers() {
+        when(repository.findPendingByIdExceptApplicant(1, 6)).thenReturn(Optional.of(row(1, "PENDING")));
+        when(repository.findPendingByIdExceptApplicant(2, 7)).thenReturn(Optional.of(row(2, "PENDING")));
+        when(repository.findByIdAndApplicant(3, 7)).thenReturn(Optional.of(row(3, "APPROVED")));
+
+        assertEquals(1, service.detail(approver, 1L).orElseThrow().id());
+        assertEquals(2, service.detail(both, 2L).orElseThrow().id());
+        assertEquals(3, service.detail(both, 3L).orElseThrow().id());
+
+        verify(repository, never()).findPendingByIdExceptApplicant(3, 7);
+        verify(repository, never()).findByIdAndApplicant(anyLong(), org.mockito.ArgumentMatchers.eq(6L));
+        verifyNoInteractions(log);
+    }
+
+    /** 承認と却下が、ログインしている人と今の時刻で書き換え、記録することを確かめる。 */
+    @Test
+    void approvesAndRejectsAsLoggedInUser() {
+        when(repository.findPendingByIdExceptApplicant(anyLong(), anyLong()))
+                .thenReturn(Optional.of(row(1, "PENDING")));
+        when(repository.handle(anyLong(), anyLong(), anyString(), any())).thenReturn(1);
+
+        assertEquals(new HandledApplicationResponse(1, "APPROVED"), service.approve(approver, 1L));
+        assertEquals(new HandledApplicationResponse(2, "REJECTED"), service.reject(both, 2L));
+
+        verify(repository).handle(1, 6, "APPROVED", NOW);
+        verify(repository).handle(2, 7, "REJECTED", NOW);
+        verify(log).handled(6, Decision.APPROVE, 1);
+        verify(log).handled(7, Decision.REJECT, 2);
+    }
+
+    /** 扱って、拒まれた理由を返す。 */
+    private HandlingRefusedException.Reason refused(LoginUser user, Long id) {
+        return assertThrows(HandlingRefusedException.class, () -> service.approve(user, id)).reason();
+    }
+
+    /** 見えない申請は E-4、見えるが申請中でないものは E-5、自分の申請中の申請は E-6 で、書き換えないことを確かめる。 */
+    @Test
+    void refusesInDecidedOrder() {
+        when(repository.findByIdAndApplicant(1, 7)).thenReturn(Optional.of(row(1, "APPROVED")));
+        when(repository.findByIdAndApplicant(2, 7)).thenReturn(Optional.of(row(2, "REJECTED")));
+        when(repository.findByIdAndApplicant(3, 7)).thenReturn(Optional.of(row(3, "PENDING")));
+
+        assertEquals(HandlingRefusedException.Reason.NOT_PENDING, refused(both, 1L));
+        assertEquals(HandlingRefusedException.Reason.NOT_PENDING, refused(both, 2L));
+        // E-5 は記録の一覧にないので、記録しない
+        verifyNoInteractions(log);
+        assertEquals(HandlingRefusedException.Reason.OWN_APPLICATION, refused(both, 3L));
+        assertEquals(HandlingRefusedException.Reason.NOT_FOUND, refused(both, 4L));
+        assertEquals(HandlingRefusedException.Reason.NOT_FOUND, refused(approver, 3L));
+        assertEquals(HandlingRefusedException.Reason.NOT_FOUND, refused(approver, null));
+        assertEquals(HandlingRefusedException.Reason.NOT_FOUND, refused(applicant, 4L));
+
+        verify(log).ownApplicationRefused(7, Decision.APPROVE, 3);
+        verify(log).handlingNotVisible(7, Decision.APPROVE, 4L);
+        verify(log).handlingNotVisible(6, Decision.APPROVE, 3L);
+        verify(log).handlingNotVisible(6, Decision.APPROVE, null);
+        verify(repository, never()).handle(anyLong(), anyLong(), anyString(), any());
+    }
+
+    /** 読んだあとで先に扱われて0件になったら E-4 で、成功の記録を残さないことを確かめる。 */
+    @Test
+    void zeroUpdatedRowsIsNotFound() {
+        when(repository.findPendingByIdExceptApplicant(1, 6)).thenReturn(Optional.of(row(1, "PENDING")));
+
+        assertEquals(HandlingRefusedException.Reason.NOT_FOUND, refused(approver, 1L));
+
+        verify(log).handlingNotVisible(6, Decision.APPROVE, 1L);
+        verify(log, never()).handled(anyLong(), any(), anyLong());
+    }
+
+    /** 読み出しや書き換えが失敗したら、例外のまま上げて、記録を残さないことを確かめる。 */
+    @Test
+    void handlingFailurePropagatesWithoutLog() {
+        when(repository.findPendingByIdExceptApplicant(1, 6)).thenReturn(Optional.of(row(1, "PENDING")));
+        when(repository.handle(anyLong(), anyLong(), anyString(), any())).thenThrow(new IllegalStateException());
+        when(repository.findPendingByIdExceptApplicant(2, 6)).thenThrow(new IllegalStateException());
+
+        assertThrows(IllegalStateException.class, () -> service.approve(approver, 1L));
+        assertThrows(IllegalStateException.class, () -> service.reject(approver, 2L));
+        verifyNoInteractions(log);
     }
 }

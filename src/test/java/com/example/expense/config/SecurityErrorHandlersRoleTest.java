@@ -39,7 +39,8 @@ class SecurityErrorHandlersRoleTest {
     @Test
     void roleRestrictedEntriesReturnE3(CapturedOutput output) throws IOException {
         for (String[] entry : new String[][] {{"POST", "/api/applications"}, {"GET", "/api/applications/mine"},
-            {"GET", "/api/applications/12"}}) {
+            {"GET", "/api/applications/12"}, {"GET", "/api/applications/pending"},
+            {"POST", "/api/applications/12/approve"}, {"POST", "/api/applications/12/reject"}}) {
             String body = deny(entry[0], entry[1]).getContentAsString(StandardCharsets.UTF_8);
             assertEquals("{\"code\":\"E-3\",\"message\":\"その操作はできません。\"}", body);
         }
@@ -63,11 +64,11 @@ class SecurityErrorHandlersRoleTest {
         assertTrue(output.getOut().contains("(E-3) 入口=GET /api/applications/{番号} "));
     }
 
-    /** 承認者の側の一覧と、挙げていない入口は、本文のない 403 のままであることを確かめる。 */
+    /** 挙げていない入口は、本文のない 403 のままであることを確かめる。 */
     @Test
     void unlistedEntriesHaveNoBody() throws IOException {
-        for (String[] entry : new String[][] {{"GET", "/api/applications/pending"},
-            {"POST", "/api/applications/1/approve"}, {"PUT", "/api/applications/1"}, {"GET", "/api/applications"}}) {
+        for (String[] entry : new String[][] {{"POST", "/api/applications/pending"},
+            {"GET", "/api/applications/1/approve"}, {"PUT", "/api/applications/1"}, {"GET", "/api/applications"}}) {
             assertEquals("", deny(entry[0], entry[1]).getContentAsString(), entry[1]);
         }
     }

@@ -181,4 +181,19 @@ class ConfigPartsTest {
         assertTrue(cookie.contains("; HttpOnly"));
         assertTrue(cookie.contains("; SameSite=Lax"));
     }
+
+    /** 承認と却下だけは multipart として読み分けず、ほかの入口は読み分けることを確かめる。 */
+    @Test
+    void decisionsAreNotReadAsMultipart() {
+        org.springframework.web.multipart.MultipartResolver resolver = new MultipartConfig().multipartResolver();
+        for (String[] entry : new String[][] {{"/api/applications/1/approve", "false"},
+            {"/api/applications/abc/reject", "false"}, {"/api/applications", "true"}, {"/api/login", "true"}}) {
+            MockHttpServletRequest multipart = new MockHttpServletRequest("POST", entry[0]);
+            multipart.setContentType("multipart/form-data");
+            assertEquals(Boolean.parseBoolean(entry[1]), resolver.isMultipart(multipart), entry[0]);
+        }
+        MockHttpServletRequest json = new MockHttpServletRequest("POST", "/api/applications");
+        json.setContentType("application/json");
+        org.junit.jupiter.api.Assertions.assertFalse(resolver.isMultipart(json));
+    }
 }
