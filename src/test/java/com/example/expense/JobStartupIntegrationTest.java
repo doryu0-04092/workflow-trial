@@ -1,12 +1,14 @@
 /*
  * 役割: ジョブの起動を、本番と同じ指定(プロファイル job)で、同じプロセスの中で確かめる(T-1b)。
- * テストの枠組み(@SpringBootTest)は起動の型を上書きするので、サーバーが立たないことそのものは、ここでは確かめられない。
+ * テストの枠組み(@SpringBootTest)は起動の型を上書きするので、本番の指定がサーバーを止めることそのものは確かめられない。
+ * 本番と同じ、サーバーのない型で、守りの設定などが起動を妨げないことを確かめる。
  * 存在理由: 要求を受けるサーバーを立てずに、知らせを送り、期限が切れた状態を消し、利用する人を登録しないことを確かめるため。
  * 利用する人の一覧を渡した形で起動する。
  */
 package com.example.expense;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.expense.config.UserRegistrationRunner;
@@ -24,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.web.context.WebApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -31,7 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** ジョブの起動。 */
 @UseFakeMail
-@SpringBootTest(args = "--spring.profiles.active=test,job")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, args = "--spring.profiles.active=test,job")
 class JobStartupIntegrationTest {
 
     /** ほかのテストと分けた、このテストだけのデータベース。 */
@@ -89,7 +92,8 @@ class JobStartupIntegrationTest {
     /** サーバーを立てない指定が読まれ、知らせをすべて送り、期限が切れた状態だけを中身ごと消し、登録をしないことを確かめる。 */
     @Test
     void runsOnceWithoutServer() {
-        // テストの枠組みは起動の型を自分で決めるので、ここでは本番の指定が読まれたことを確かめる
+        // テストの枠組みは起動の型を自分で決めるので、本番の指定と同じ型(NONE)で起こし、本番の指定が読まれたことも確かめる
+        assertFalse(context instanceof WebApplicationContext);
         assertEquals("none", context.getEnvironment().getProperty("spring.main.web-application-type"));
         assertEquals(1, context.getBeansOfType(NotificationJobRunner.class).size());
         assertTrue(context.getBeansOfType(UserRegistrationRunner.class).isEmpty());

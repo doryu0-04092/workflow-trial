@@ -5,6 +5,7 @@
 package com.example.expense;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.expense.config.UserRegistrationRunner;
@@ -12,10 +13,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.web.context.WebApplicationContext;
 
 /** 一覧のないジョブの起動。 */
 @UseFakeMail
-@SpringBootTest(args = {
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, args = {
     "--spring.profiles.active=job",
     "--spring.datasource.url=jdbc:h2:mem:joblist;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE"})
 class JobWithoutUserListIntegrationTest {
@@ -26,7 +28,8 @@ class JobWithoutUserListIntegrationTest {
     /** 起動できて、サーバーを立てない指定が読まれ、登録の呼び出しがないことを確かめる。 */
     @Test
     void startsAndFinishes() {
-        // テストの枠組みは起動の型を自分で決めるので、ここでは本番の指定が読まれたことを確かめる
+        // テストの枠組みは起動の型を自分で決めるので、本番の指定と同じ型(NONE)で起こし、本番の指定が読まれたことも確かめる
+        assertFalse(context instanceof WebApplicationContext);
         assertEquals("none", context.getEnvironment().getProperty("spring.main.web-application-type"));
         assertTrue(context.getBeansOfType(UserRegistrationRunner.class).isEmpty());
     }
