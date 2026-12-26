@@ -13,7 +13,7 @@
 | T-1b | 結合のテスト（部品をつないで確かめる） | 手元と CI |
 | T-2 | 層の決まりのテスト | 手元と CI |
 | T-3 | E2E テスト（端から端まで通すテスト。画面は除く） | CI。手元は、動かしたいときだけ |
-| T-4 | 画面の自動テスト（今は入れない） | ― |
+| T-4 | 画面の自動テスト（ブラウザーを動かして画面を通す） | CI（E2E テストと同じ時）。手元は、動かしたいときだけ |
 | T-5 | 公開の前の確認 | Cloud Run（Google のアプリを動かすサービス）の上 |
 
 ### T-1: 単体のテスト
@@ -32,7 +32,7 @@
 - 単体のテストと同じく、手元のメモリの上だけで動かし、外のデータベースも Docker も使わない。データベースの本物の動きは、E2E テスト（T-3）で確かめる。
 - データベースが要る結合のテストは、単体のテストの延長として、単体のテストと同じ H2（メモリの上で動くデータベース）を、PostgreSQL に似せる設定で使う。
 - つなぐ部品は本物を使い、つながない外の部品（リポジトリ、メール送信）は偽物に差し替える。例: 受け口（コントローラー）と業務の処理（サービス）をつないで、入力から応答までのデータを確かめる。
-- ファイルの名前は、終わりを `IntegrationTest` にする。単体のテストと同じ仕組み（surefire。組み立ての道具 Maven の、単体のテストを動かす部品）で動き、分岐を数える記録（合格の基準の K-3）にそのまま入る。E2E テストのファイルの名前は、終わりを `IT` にする。
+- ファイルの名前は、終わりを `IntegrationTest` にする。単体のテストと同じ仕組み（surefire。組み立ての道具 Maven の、単体のテストを動かす部品）で動き、分岐を数える記録（合格の基準の K-3）にそのまま入る。E2E テストのファイルの名前は、終わりを `IT` にする。画面の自動テスト（T-4）は、`screen` の置き場所の下の、終わりが `ScreenIT` の名前にし、E2E テスト（T-3）と見分ける。
 - 実行の結果は、テストのクラスごとに、クラスの名前つきで記録に残る。名前の終わりの `IntegrationTest` で、結合のテストとして実行されたことが分かる。K-3 の記録は、通った分岐を合わせて数えるためのもので、どのテストを実行したかの記録ではない。
 
 ### T-2: 層の決まりのテスト
@@ -93,11 +93,30 @@
 
 ### T-4: 画面の自動テスト
 
-今は入れない。画面を作って動きを確かめるときに、入れるかを考える。
+画面の自動テスト。Playwright for Java（Chromium）で、アプリを起こし、本物の PostgreSQL（`e2e` のプロファイル）を使い、E2E テストと同じ時に CI で流す。手元は、動かしたいときだけである。
+
+- ファイルは、テストの `screen` の置き場所に置き、名前の終わりを `ScreenIT` にする。
+- メール送信は、メール送信の偽の部品を使う。テストは、自分で使うデータを用意する。
+- 画面の操作だけでは起こせないエラーの表示は、ブラウザーの側で要求や応答を差し替えて確かめる。
+- JavaScript だけの単体のテストは置かない。
+
+#### ブラウザーと動かす部品の取得元と版
+
+ブラウザーは、下の Playwright の版に結び付いた Playwright 自身の手順（`com.microsoft.playwright.CLI` の `install --only-shell chromium`）で先に取り、テストの実行中には取りに行かない。手元でも、初めに同じ手順で取る。
+
+| もの | 版 | 取得元 |
+|---|---|---|
+| Playwright for Java（`com.microsoft.playwright` の `playwright`、`driver`、`driver-bundle`） | 1.66.1（`pom.xml` で固定） | Maven Central |
+| Node.js（`driver-bundle` に含まれ、部品を動かすもの） | v26.15.1（Windows 版で確かめた） | Maven Central（`driver-bundle` の中） |
+| Chrome Headless Shell（Chromium の画面を出さない版） | 161.0.8219.4（Playwright の番号 1260） | `https://cdn.playwright.dev/builds/cft/161.0.8219.4/` |
+| FFmpeg（一緒に取られる） | Playwright の番号 1013 | `https://cdn.playwright.dev/dbazure/download/playwright/builds/ffmpeg/1013/`（予備は `playwright.download.prss.microsoft.com`） |
+| winldd（Windows だけで使う） | Playwright の番号 1007 | `https://cdn.playwright.dev/dbazure/download/playwright/builds/winldd/1007/` |
+
+CI では、OS の部品の追加の取得（`--with-deps`）はしない。
 
 ### T-5: 公開の前の確認
 
-Cloud Run に載せないと確かめられないことと、画面で確かめることを、公開の前に確かめる。進め方は、下の「公開の前の確認（T-5）」にまとめる。
+Cloud Run に載せないと確かめられないことと、責任者が画面で触って確かめることを、公開の前に確かめる。進め方は、下の「公開の前の確認（T-5）」にまとめる。
 
 ## テストのやり方
 
@@ -149,6 +168,7 @@ CI で、すべてのテストが通る。
 - 単体のテストと、結合のテスト（T-1b）の記録を合わせて数える。E2E テストの記録は数えない。結合のテストは、単体のテストと同じ仕組み（surefire）で動くので、同じ記録に入る。
 - リポジトリは、約束（インターフェース）だけの部品で、こちらで書いた分岐を持たないので、数える対象にならない。本物の動きは、T-3 の E2E テストで確かめる。
 - そうした分岐が1つでもあれば、CI を失敗にする。
+- 分岐を数えるのは Java だけである。画面のプログラム（JavaScript）の処理は、画面の自動テスト（T-4）で確かめる。
 - 残す理由がある分岐（Java が自動で作るコードなど）は、理由を書いて、数える対象から外す。
 - 割合の数（何%以上で合格）は置かない。
 - 見つかった分岐は、「要らない分岐か、テストが足りないか」を見直す。
@@ -167,6 +187,7 @@ CI で、すべてのテストが通る。
 | 単体のテスト（T-1） | 業務の要件と仕様に合った処理になっていることを確かめる | 処理を持つメソッドができたとき。処理を持つメソッドには、必ず実装する |
 | 結合のテスト（T-1b） | 密接に関係する部品の間の、データの流れと、受け渡すデータの中身を確かめる | 部品の間でデータを受け渡す処理ができたとき |
 | E2E テスト（T-3） | バックエンドからデータベースまでの全体の流れと、流し入れたデータが想定どおりにデータベースに書き込まれることを、合うデータと合わないデータで確かめる | 重要な処理か、主な部品に関わる流れができたとき。リポジトリの読み書きと、表ができたときは、必ず |
+| 画面の自動テスト（T-4） | 画面の操作から API とデータベースまでがつながり、仕様で決めた画面の動きになることを確かめる。分岐は数えない（分岐を数えるのは Java だけ） | 画面か、画面のプログラムの処理ができたとき |
 
 - 単体のテストは、処理を持たないもの（まだない部品、データを入れるだけの部品、約束（インターフェース）だけの部品）には要らない。層の決まりのテスト（T-2）は、まだ実装がない層を調べない。
 - コードのプルリクエストごとに、検証役（作ったものが決めたとおりかを判定する AI の役）が、段ごとに、要るテストがあることを確かめる。テストが実行され、件数が 0 でないことは、CI の結果で確かめる。
@@ -204,7 +225,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
    - ジョブが、サービスと同じアプリのまとまり（コンテナのイメージ。アプリを動かすのに要るものをひとまとめにしたもの）を使えるか。
    - ジョブの料金のかかり方。
    - サービスの台の数の上限が、1台になっていること（設定を読み戻す）。
-5. **画面ごとの表示の決まり。** 責任者が、S-1〜S-5 の表示の決まり（例: 両方の役割を持つ人に、自分の申請の承認の操作を出さない）を、画面で確かめる。画面の自動テストを入れるかは、画面を作ったあとに考える。
+5. **画面ごとの表示の決まり。** 責任者が、S-1〜S-5 の表示の決まり（例: 両方の役割を持つ人に、自分の申請の承認の操作を出さない）を、画面で触って確かめる。画面の自動テストは T-4 で入れた。
 
 本物のメールは、この確認で試験用のアドレスへ送るときと、公開のあとに試験用のアドレスへ送るときだけ使う。一度失敗してあとで送れる流れは、本物では起こしにくいので、T-3 で確かめる（メール送信の偽の部品で、1回目を失敗させる）。
 
@@ -259,7 +280,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 | 番号 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| N-1 | ログインした人だけが使える | T-1、T-3 | `AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.forgedAndAnonymousDecisionsChangeNothing` |
+| N-1 | ログインした人だけが使える | T-1、T-3、T-4 | `AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.forgedAndAnonymousDecisionsChangeNothing`、`ScreenFileIntegrationTest.unlistedFilesAreDenied`、`AccessScreenIT.anonymousMovesToLogin`、`AccessScreenIT.expiredSessionMovesToLogin` |
 | N-2 | やり取りの中身を暗号化する | T-5 | |
 | N-3 | 知らせ直しを、決まった間隔で行う | T-1、T-3、T-5 | `NotificationServiceTest.nextSendAtIsFirstBoundaryStrictlyAfter`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationFlowIT.failsOnceThenSentByJob` |
 | N-4 | 続けて失敗するとログインできない。ログアウトと操作しないときに、ログインの状態を消す | T-1、T-3 | `LoginAttemptServiceTest.fifthFailureLocksAndResetsCount`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`SessionExpiryIntegrationTest.expiresAt30Minutes`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.repeatedFailuresLockWithSameResponse`、`LoginFlowIT.sessionUnusedFor30MinutesIsNotAccepted`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
@@ -356,7 +377,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 | 対象 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| 画面のファイル（HTML・CSS・JavaScript） | だれでも読める | T-1、T-3 | |
+| 画面のファイル（HTML・CSS・JavaScript） | だれでも読める（`GET` だけ）。挙げていないファイルの名前と、`GET` 以外は拒む | T-1、T-3 | `ScreenFileIntegrationTest.everyScreenFileCanBeReadWithoutLogin`、`ScreenFileIntegrationTest.loggedInPersonCanReadScreenFiles`、`ScreenFileIntegrationTest.unlistedFilesAreDenied`、`ScreenFileIntegrationTest.otherMethodsOnScreenFilesAreDenied`、`ScreenFileIT.everyScreenFileCanBeReadWithoutLogin`、`ScreenFileIT.unlistedUrlsAndOtherMethodsAreDenied` |
 | `POST /api/login` | ログインなしで使える | T-1、T-3 | `AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | `GET /api/csrf-token` | ログインなしで使える | T-1、T-3 | `AuthFlowIntegrationTest.csrfTokenResponseHasTokenAndHeaderName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | `POST /api/logout`、`GET /api/me` | ログインした人だけ | T-1、T-3 | `AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
@@ -364,7 +385,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | `GET /api/applications/pending` | 承認者だけ | T-1、T-3 | `ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`SecurityErrorHandlersRoleTest.roleRestrictedEntriesReturnE3`、`ApplicationFlowIT.pendingListHasOnlyOthersPending` |
 | `GET /api/applications/{番号}` | 申請者と承認者 | T-1、T-3 | `ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationServiceTest.approverSeesPendingApplicationOfOthers`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers` |
 | `POST /api/applications/{番号}/approve`、`POST /api/applications/{番号}/reject` | 承認者だけ | T-1、T-3 | `ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`SecurityErrorHandlersRoleTest.roleRestrictedEntriesReturnE3`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
-| 上のどれでもない URL | すべて拒む | T-1、T-3 | `AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIntegrationTest.changeMethodsAreDenied`、`SecurityErrorHandlersRoleTest.unlistedEntriesHaveNoBody`、`ApplicationFlowIT.deniedRequestsChangeNothing` |
+| 上のどれでもない URL | すべて拒む | T-1、T-3 | `AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIntegrationTest.changeMethodsAreDenied`、`SecurityErrorHandlersRoleTest.unlistedEntriesHaveNoBody`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ScreenFileIntegrationTest.unlistedFilesAreDenied`、`ScreenFileIntegrationTest.otherMethodsOnScreenFilesAreDenied`、`ScreenFileIT.unlistedUrlsAndOtherMethodsAreDenied` |
 | 部品が初めから用意するログインの画面と、ログアウトの URL | 使われないこと | T-1、T-3 | `AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
 
 ### 設計で「テストする」とした項目
@@ -377,18 +398,23 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 ### 画面ごとの表示の決まり
 
-責任者が、画面で確かめる。
+画面の自動テスト（T-4）で確かめ、責任者も画面で触って確かめる（T-5）。
 
 | 画面 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| S-1 | ログインできなかったときは、どの理由でも同じ表示 | T-5 | |
-| S-2 | 自分の申請だけを表示する。申請中の申請には、扱った承認者と日時がない。取り消しと直しの操作がない。承認者の役割も持つ人は S-4 に移れる | T-5 | |
-| S-3 | 入力が正しくないときに表示が出る | T-5 | |
-| S-4 | 自分の申請を表示しない。扱った申請は一覧から消える。申請者の役割も持つ人は S-2 に移れる | T-5 | |
-| S-5 | 見える申請だけを表示し、ほかは「ない」と表示する。自分の申請には承認と却下の操作を出さない。取り消しと直しの操作がない | T-5 | |
-| S-2、S-4、S-5 | 申請の内容に `<script>alert(1)</script>` などの、画面の部品に見える文字を入れて申請し、どの画面でも文字のまま表示される（画面の部品として扱われず、プログラムも動かない） | T-5 | |
+| S-1 | ログインできなかったときは、どの理由でも同じ表示 | T-4、T-5 | `ErrorScreenIT.loginShowsFailures` |
+| S-2 | 自分の申請だけを表示する。申請中の申請には、扱った承認者と日時がない。取り消しと直しの操作がない。承認者の役割も持つ人は S-4 に移れる | T-4、T-5 | `ContentScreenIT.listsAndDetailShowDecidedItems`、`ContentScreenIT.listsAreSortedByNumber`、`ContentScreenIT.emptyListsShowSentence`、`ContentScreenIT.movesAlongEveryArrow`、`ContentScreenIT.narrowScreenKeepsTable` |
+| S-3 | 入力が正しくないときに表示が出る | T-4、T-5 | `InputScreenIT.digitsAreSentAsNumber`、`InputScreenIT.outOfRangeIsJudgedByServer`、`InputScreenIT.unreadableAmountIsNotSent`、`InputScreenIT.contentBoundaries` |
+| S-4 | 自分の申請を表示しない。扱った申請は一覧から消える。申請者の役割も持つ人は S-2 に移れる | T-4、T-5 | `ContentScreenIT.listsAndDetailShowDecidedItems`、`FlowScreenIT.applyLogoutDecideAndSeeResult`、`ContentScreenIT.movesAlongEveryArrow` |
+| S-5 | 見える申請だけを表示し、ほかは「ない」と表示する。自分の申請には承認と却下の操作を出さない。取り消しと直しの操作がない | T-4、T-5 | `AccessScreenIT.ownApplicationHasNoActions`、`AccessScreenIT.hiddenMissingAndUnreadableLookSame`、`ContentScreenIT.confirmationShowsContentAndCancelSendsNothing`、`ErrorScreenIT.handledWhileOpenBecomesNotFound` |
+| S-2、S-4、S-5 | 申請の内容に `<script>alert(1)</script>` などの、画面の部品に見える文字を入れて申請し、どの画面でも文字のまま表示される（画面の部品として扱われず、プログラムも動かない） | T-4、T-5 | `SafetyScreenIT.contentIsShownAsText`、`SafetyScreenIT.displayNameIsShownAsText` |
+| S-1〜S-5 | ログインから申請、承認と却下、結果の確認までが通り、画面の表示がデータベースの中身と合う。移り先は役割で決まり、ログイン済みの人もログインし直せる | T-4、T-5 | `FlowScreenIT.applyLogoutDecideAndSeeResult`、`ContentScreenIT.loginMovesByRoleAndShowsUser`、`ContentScreenIT.loggedInPersonCanLoginAgain` |
+| S-2〜S-5 | ログインしていないときと状態が消えたときは S-1 に移る。役割が足りない画面は使えない。ログアウトのあとに「戻る」で中身が出ない | T-4、T-5 | `AccessScreenIT.anonymousMovesToLogin`、`AccessScreenIT.expiredSessionMovesToLogin`、`AccessScreenIT.screenWithoutRoleShowsOnlyLinks`、`AccessScreenIT.backAfterLogoutShowsNothing` |
+| S-1〜S-5 | エラー、通信の失敗、読み込みの失敗が決まったとおりに表示され、続けて押しても要求が1回になる | T-4 | `ErrorScreenIT.loadFailureShowsOnlySentence`、`ErrorScreenIT.forgedLoginFetchesTokenAgain`、`ErrorScreenIT.loginShowsServerAndNetworkFailures`、`ErrorScreenIT.forgedSendAsksToOperateAgain`、`ErrorScreenIT.applyShowsFailures`、`ErrorScreenIT.decisionShowsFailures`、`ErrorScreenIT.failedLogoutStays`、`ErrorScreenIT.secondPressSendsNothing` |
+| S-1〜S-5 | 合言葉と入力の値が URL と保存場所に残らない。結果の表示は1回だけ。プログラムが動かないときは送れない。`/favicon.ico` を求めず、読み込みの指定の違反が出ない | T-4 | `SafetyScreenIT.secretsStayOutOfUrlAndStorage`、`SafetyScreenIT.flashIsShownOnceAndRemoved`、`SafetyScreenIT.flashDoesNotSurviveFailedLoad`、`SafetyScreenIT.storageFailureKeepsMoving`、`SafetyScreenIT.unusableStorageKeepsScreensWorking`、`SafetyScreenIT.unknownFlashIsIgnored`、`SafetyScreenIT.nothingCanBeSentWithoutScript`、`SafetyScreenIT.nothingCanBeSentWhenScriptFailsToLoad`、`SafetyScreenIT.faviconIcoIsNotRequested` |
+| 画面のファイル | 使わないと決めた書き方がない。`form` はすべて `method="post"`。画面のしるしにプログラムがない | T-1 | `ScreenFileSourceTest.forbiddenWritingsAreNotUsed`、`ScreenFileSourceTest.htmlKeepsDecidedShape`、`ScreenFileSourceTest.faviconHasNoProgram` |
 
-画面の移り方（ログインの状態がないときは S-1 に移る、役割が足りない画面は使えない、など）も、あわせて画面で確かめる。
+画面の移り方（ログインの状態がないときは S-1 に移る、役割が足りない画面は使えない、など）も、あわせて画面で触って確かめる。
 
 ### パスワードの照合と、利用する人の登録
 
