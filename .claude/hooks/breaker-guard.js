@@ -45,10 +45,16 @@ function normalizeForCompare(p) {
   return process.platform === 'win32' ? unified.toLowerCase() : unified;
 }
 
-// 書き先が、作業のフォルダの src/test/java の下にあるかを確かめる。
+// 壊す役がテストを書ける置き場所（テスト計画書の、テストの段と置き場所の対応）。
+//   共通の部品（src/test/support）とテストの設定（src/test/resources）は、ほかのテストの動きを変えられるので入れない。
+const WRITABLE_TEST_ROOTS = ['unit', 'integration', 'e2e'];
+
+// 書き先が、作業のフォルダの src/test/（unit か integration か e2e）/java の下にあるかを確かめる。
+//   終わりに / を付けて比べるのは、名前の頭だけが同じ別のフォルダ（javaX など）を通さないため。
 function isUnderTestJava(projectDir, absolutePath) {
-  const base = normalizeForCompare(path.resolve(projectDir, 'src', 'test', 'java')) + '/';
-  return normalizeForCompare(absolutePath).startsWith(base);
+  const target = normalizeForCompare(absolutePath);
+  return WRITABLE_TEST_ROOTS.some((root) =>
+    target.startsWith(normalizeForCompare(path.resolve(projectDir, 'src', 'test', root, 'java')) + '/'));
 }
 
 // 本物の Git の場所（絶対パス）を、PATH から探して返す。見つからなければ null を返す。
@@ -147,7 +153,7 @@ function checkWrite(projectDir, toolInput) {
   }
   const absolutePath = resolveRealPath(path.resolve(projectDir, filePath));
   if (!isUnderTestJava(fs.realpathSync.native(projectDir), absolutePath)) {
-    block('書けるのは、作業のフォルダの src/test/java の下だけです（' + filePath + '）');
+    block('書けるのは、作業のフォルダの src/test/unit/java、src/test/integration/java、src/test/e2e/java の下だけです（' + filePath + '）');
   }
   // 壊す役のテストは、ファイルの名前に Breaker を含める決まり（breaker.md）。
   //   存在理由: テストの側に本番と同じ名前のクラスを置くと、テストを流すときに本番の代わりに読まれ、
