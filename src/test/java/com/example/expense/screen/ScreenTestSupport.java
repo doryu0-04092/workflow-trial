@@ -49,6 +49,13 @@ abstract class ScreenTestSupport {
 
     static final String DETAIL = "/s5-detail.html?id=";
 
+    /* 上部のリンクの文字と並び(役割ごと) */
+    static final String[] APPLICANT_LINKS = {"ホーム", "自分の申請の一覧"};
+
+    static final String[] APPROVER_LINKS = {"ホーム", "申請中の申請の一覧"};
+
+    static final String[] BOTH_LINKS = {"ホーム", "自分の申請の一覧", "申請中の申請の一覧"};
+
     private static Playwright playwright;
 
     private static Browser browser;
@@ -180,6 +187,24 @@ abstract class ScreenTestSupport {
         page.locator("#logout-form button").click();
         assertThat(page).hasURL("http://localhost:" + port + LOGIN);
         assertThat(page.locator("#login-form")).isVisible();
+    }
+
+    /** 上部の見えるリンクの文字と順が指定のとおりで、ログアウトのボタンがあることを確かめる。 */
+    void assertHeader(String[] links) {
+        assertThat(page.locator("header a:visible")).hasText(links);
+        assertThat(page.locator("#logout-form button")).isVisible();
+        assertThat(page.locator("#logout-form button")).hasText("ログアウト");
+    }
+
+    /** 上部の「ホーム」の行き先が指定の画面で、押すとそこに移ることを確かめる。 */
+    void goHome(String home) {
+        assertThat(page.locator("#nav-home")).hasAttribute("href", home);
+        // 今いる画面がホームのときは URL が変わらないので、印が消えることで読み込み直しを確かめる
+        page.evaluate("() => { window.beforeHome = true; }");
+        page.locator("#nav").getByText("ホーム").click();
+        page.waitForFunction("() => window.beforeHome === undefined");
+        assertPath(home);
+        assertThat(page.locator("#content")).isVisible();
     }
 
     /** 申請の画面で、欄を埋めて送る。 */

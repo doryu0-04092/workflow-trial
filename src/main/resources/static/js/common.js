@@ -292,7 +292,17 @@
     byId("displayName").textContent = user.displayName;
     byId("roles").textContent = user.roles.map(function (role) { return ROLE_NAMES[role]; }).join("・");
     byId("user-info").hidden = false;
+    showNav(user);
     setUpLogout();
+  }
+
+  // 上部のリンク(ホーム、役割で使える一覧)を出す。行き先は、プログラムと HTML に書いた決まった値だけ。
+  // 出し分けは見た目のためだけで、守りはサーバーの許可に頼る
+  function showNav(user) {
+    const nav = byId("nav");
+    byId("nav-home").href = homePath(user);
+    showForRoles(nav, user);
+    nav.hidden = false;
   }
 
   function setUpLogout() {
@@ -341,11 +351,6 @@
       const render = await prepare(user);
       render();
       showHeader(user);
-      const nav = byId("nav");
-      if (nav !== null) {
-        showForRoles(nav, user);
-        nav.hidden = false;
-      }
       byId("content").hidden = false;
       if (flash !== null && byId("notice") !== null) {
         show(byId("notice"), flashText(flash));

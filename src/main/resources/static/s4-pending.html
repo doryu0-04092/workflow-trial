@@ -19,9 +19,13 @@
     <p class="app-name">経費の申請と承認</p>
     <!-- ログインしている人(API-3)。読み込めるまで出さない -->
     <p id="user-info" class="user-info" hidden>ログイン中: <span id="displayName"></span>（<span id="roles"></span>）</p>
+    <!-- 上部のリンク。どの画面でも同じ並び。読み込めるまで出さない。
+         「ホーム」の行き先は、画面のプログラム(common.js)が役割で決めて入れる -->
     <nav id="nav" hidden>
       <ul>
-        <li data-role="APPLICANT"><a href="/s2-my-applications.html">自分の申請の一覧へ</a></li>
+        <li><a id="nav-home">ホーム</a></li>
+        <li data-role="APPLICANT"><a href="/s2-my-applications.html">自分の申請の一覧</a></li>
+        <li data-role="APPROVER"><a href="/s4-pending.html">申請中の申請の一覧</a></li>
       </ul>
     </nav>
     <!-- ログアウト(API-2)。画面のプログラムが動き出すまで出さない -->

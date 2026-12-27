@@ -26,16 +26,97 @@ class ContentScreenIT extends ScreenTestSupport {
         login(applicant);
         assertPath(MINE);
         assertThat(page.locator("#user-info")).hasText("ログイン中: " + applicant.displayName() + "（申請者）");
-        assertThat(page.locator("#nav a:visible")).hasText(new String[] {"経費の申請をする"});
+        assertHeader(APPLICANT_LINKS);
         logout();
         login(approver);
         assertPath(PENDING);
         assertThat(page.locator("#user-info")).hasText("ログイン中: " + approver.displayName() + "（承認者）");
+        assertHeader(APPROVER_LINKS);
         logout();
         login(both);
         assertPath(MINE);
         assertThat(page.locator("#user-info")).hasText("ログイン中: " + both.displayName() + "（申請者・承認者）");
-        assertThat(page.locator("#nav a:visible")).hasText(new String[] {"経費の申請をする", "申請中の申請の一覧へ"});
+        assertHeader(BOTH_LINKS);
+    }
+
+    /** 申請者だけの人の、どの画面と表示でも、上部のリンクが同じ並びで、ホームと一覧に移れることを確かめる。 */
+    @Test
+    void applicantHeaderLinksOnEveryScreen() {
+        Person applicant = person(true, false);
+        Person other = person(true, false);
+        long own = application(applicant, 100, "自分の分");
+        long invisible = application(other, 200, "他人の分");
+
+        login(applicant);
+
+        assertHeaderOnScreens(APPLICANT_LINKS, MINE,
+                new String[] {MINE, NEW, DETAIL + own},
+                new String[] {DETAIL + "abc", DETAIL + "999999999", DETAIL + invisible},
+                new String[] {PENDING});
+    }
+
+    /** 承認者だけの人の、どの画面と表示でも、上部のリンクが同じ並びで、ホームと一覧に移れることを確かめる。 */
+    @Test
+    void approverHeaderLinksOnEveryScreen() {
+        Person approver = person(false, true);
+        Person other = person(true, false);
+        long waiting = application(other, 100, "他人の分");
+        long invisible = application(other, 200, "扱い済み");
+        handle(invisible, approver, "APPROVED");
+
+        login(approver);
+
+        assertHeaderOnScreens(APPROVER_LINKS, PENDING,
+                new String[] {PENDING, DETAIL + waiting},
+                new String[] {DETAIL + "abc", DETAIL + "999999999", DETAIL + invisible},
+                new String[] {MINE, NEW});
+    }
+
+    /** 両方の役割の人の、どの画面と表示でも、上部のリンクが同じ並びで、ホームと一覧に移れることを確かめる。 */
+    @Test
+    void bothRolesHeaderLinksOnEveryScreen() {
+        Person both = person(true, true);
+        Person other = person(true, false);
+        long own = application(both, 100, "自分の分");
+        long waiting = application(other, 200, "他人の分");
+        long invisible = application(other, 300, "扱い済み");
+        handle(invisible, both, "REJECTED");
+
+        login(both);
+
+        assertHeaderOnScreens(BOTH_LINKS, MINE,
+                new String[] {MINE, NEW, PENDING, DETAIL + own, DETAIL + waiting},
+                new String[] {DETAIL + "abc", DETAIL + "999999999", DETAIL + invisible},
+                new String[] {});
+    }
+
+    /**
+     * 画面を開くたびに、上部の並びを確かめ、「ホーム」と一覧のリンクの1つずつを押して移り先を確かめる。
+     * usable は中身が出る画面、missing は「ない」になる詳細、refused は役割が足りない画面。
+     */
+    private void assertHeaderOnScreens(String[] links, String home, String[] usable, String[] missing,
+            String[] refused) {
+        for (String[][] group : new String[][][] {
+            {usable, {"#content"}}, {missing, {"#not-found"}}, {refused, {"#not-allowed"}}}) {
+            for (String path : group[0]) {
+                String shown = group[1][0];
+                openShown(path, shown);
+                assertHeader(links);
+                goHome(home);
+                for (int i = 1; i < links.length; i++) {
+                    openShown(path, shown);
+                    page.locator("#nav").getByText(links[i]).click();
+                    assertPath(links[i].equals("自分の申請の一覧") ? MINE : PENDING);
+                    assertThat(page.locator("#content")).isVisible();
+                }
+            }
+        }
+    }
+
+    /** 画面を開いて、指定の部分が出るまで待つ。 */
+    private void openShown(String path, String shown) {
+        page.navigate(path);
+        assertThat(page.locator(shown)).isVisible();
     }
 
     /** 両方の役割の人が、画面遷移図の矢印のとおりに移れることを確かめる。 */
@@ -47,21 +128,30 @@ class ContentScreenIT extends ScreenTestSupport {
         long others = application(other, 200, "他人の分");
 
         login(both);
-        page.locator("#nav").getByText("経費の申請をする").click();
+        page.locator("#content").getByText("経費の申請をする").click();
         assertPath(NEW);
-        page.locator("#nav").getByText("自分の申請の一覧に戻る").click();
+        page.locator("#nav").getByText("自分の申請の一覧").click();
+        assertPath(MINE);
+        open(NEW);
+        page.locator("#nav").getByText("申請中の申請の一覧").click();
+        assertPath(PENDING);
+        open(DETAIL + own);
+        page.locator("#nav").getByText("申請中の申請の一覧").click();
+        assertPath(PENDING);
+        open(DETAIL + others);
+        page.locator("#nav").getByText("自分の申請の一覧").click();
         assertPath(MINE);
         page.locator("#rows a").first().click();
         assertPath(DETAIL + own);
         page.locator("#back-mine").click();
         assertPath(MINE);
-        page.locator("#nav").getByText("申請中の申請の一覧へ").click();
+        page.locator("#nav").getByText("申請中の申請の一覧").click();
         assertPath(PENDING);
         page.locator("#rows a").first().click();
         assertPath(DETAIL + others);
         page.locator("#back-pending").click();
         assertPath(PENDING);
-        page.locator("#nav").getByText("自分の申請の一覧へ").click();
+        page.locator("#nav").getByText("自分の申請の一覧").click();
         assertPath(MINE);
         logout();
 

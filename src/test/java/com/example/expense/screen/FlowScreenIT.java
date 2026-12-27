@@ -18,6 +18,39 @@ import org.junit.jupiter.api.Test;
 /** 通しの画面のテスト。 */
 class FlowScreenIT extends ScreenTestSupport {
 
+    /** 申請のあとに着く画面で、結果の文が出た状態の上部のリンクと、「ホーム」の移り先を確かめる。 */
+    @Test
+    void headerLeadsHomeAfterApplying() {
+        for (boolean alsoApprover : new boolean[] {false, true}) {
+            login(person(true, alsoApprover));
+            open(NEW);
+            submitApplication("5", "b");
+            assertPath(MINE);
+            assertThat(page.locator("#notice")).isVisible();
+            assertHeader(alsoApprover ? BOTH_LINKS : APPLICANT_LINKS);
+            goHome(MINE);
+            logout();
+        }
+    }
+
+    /** 承認と却下のあとに着く画面で、結果の文が出た状態の上部のリンクと、「ホーム」の移り先を確かめる。 */
+    @Test
+    void headerLeadsHomeAfterDecision() {
+        for (boolean alsoApplicant : new boolean[] {false, true}) {
+            login(person(alsoApplicant, true));
+            for (String action : new String[] {"approve", "reject"}) {
+                long id = application(person(true, false), 1, "a");
+                open(DETAIL + id);
+                decide(action);
+                assertPath(PENDING);
+                assertThat(page.locator("#notice")).isVisible();
+                assertHeader(alsoApplicant ? BOTH_LINKS : APPROVER_LINKS);
+                goHome(alsoApplicant ? MINE : PENDING);
+            }
+            logout();
+        }
+    }
+
     /** 扱った日時を、画面と同じ形(日本時間)にする。 */
     private String handledAt(long id) {
         Instant at = jdbc.queryForObject(
@@ -35,7 +68,7 @@ class FlowScreenIT extends ScreenTestSupport {
             {"approve", "APPROVED", "承認済み", "承認"}, {"reject", "REJECTED", "却下", "却下"}}) {
             login(applicant);
             assertPath(MINE);
-            page.locator("#nav").getByText("経費の申請をする").click();
+            page.locator("#content").getByText("経費の申請をする").click();
             submitApplication("12345", "出張の交通費 " + action[0]);
             assertPath(MINE);
             long id = jdbc.queryForObject("SELECT MAX(id) FROM applications", Long.class);
