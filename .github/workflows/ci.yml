@@ -1,5 +1,5 @@
 # 役割: CI(GitHub の上で、自動で組み立てとテストを動かす仕組み)。
-# 存在理由: 単体のテスト、層の決まり、E2E テスト、通らない分岐の確かめを、
+# 存在理由: 単体と結合のテスト、層の決まり、E2E テスト、通らない分岐の確かめを、
 # main に入れる前(プルリクエスト)と、入れたあと(main への取り込み)に必ず通すため。
 name: ci
 
@@ -18,7 +18,7 @@ jobs:
   build-and-test:
     runs-on: ubuntu-24.04
 
-    # サービスのコンテナ: ジョブの間だけ立てるデータベース(E2E テストがつなぐ先)
+    # サービスのコンテナ: ジョブの間だけ立てるデータベース(名前が IT で終わる、E2E と結合のテストがつなぐ先)
     services:
       postgres:
         image: postgres:18.7
@@ -58,18 +58,18 @@ jobs:
           ./mvnw -B -ntp -q dependency:build-classpath -Dmdep.outputFile=target/test-classpath.txt
           java -cp "$(cat target/test-classpath.txt)" com.microsoft.playwright.CLI install --only-shell chromium
 
-      # verify は、組み立て、単体のテスト、E2E テスト、通らない分岐の確かめの順にすべて動かす
+      # verify は、組み立て、単体と結合のテスト(H2)、名前が IT で終わるテスト(本物の PostgreSQL)、通らない分岐の確かめの順にすべて動かす
       - name: 組み立てとテスト
         run: ./mvnw -B -ntp verify
         env:
-          # E2E テストがつなぐ先(上のサービスのコンテナ)。application-e2e.properties が読む。
-          # SPRING_ で始まる名前にすると、単体のテストの H2 の指定より優先されるので、使わない
+          # 名前が IT で終わるテストがつなぐ先(上のサービスのコンテナ)。application-e2e.properties が読む。
+          # SPRING_ で始まる名前にすると、単体と結合のテストの H2 の指定より優先されるので、使わない
           E2E_DB_URL: jdbc:postgresql://localhost:5432/expense
           E2E_DB_USERNAME: expense
           E2E_DB_PASSWORD: ci-throwaway
 
       # JaCoCo の確かめは、記録がないと飛ばされて成功になる。
-      # そのまま通さないように、分岐を数えるのに使う記録(単体のテストのもの)があることを確かめる(中身が空でも失敗)
+      # そのまま通さないように、分岐を数えるのに使う記録(単体と結合のテストのもの)があることを確かめる(中身が空でも失敗)
       - name: 分岐の記録があることを確かめる
         run: |
           record=target/jacoco.exec

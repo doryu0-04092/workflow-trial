@@ -152,8 +152,35 @@
       </plugin>
 
       <!--
-        テストの分け方: 単体のテスト(名前が Test で終わる)と結合のテスト(名前が IntegrationTest で終わる)は test の段で surefire が動かす。
-        E2E テスト(名前が IT で終わる)は、integration-test の段で failsafe が動かす。
+        テストのコードの置き場所を、単体(unit)、結合(integration)、E2E(e2e)、共通の部品(support)の4つに分けて伝える。
+        テストの組み立てだけに使う設定で、アプリには入らない。版は親が決める。
+      -->
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>build-helper-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>add-test-sources</id>
+            <phase>generate-test-sources</phase>
+            <goals>
+              <goal>add-test-source</goal>
+            </goals>
+            <configuration>
+              <sources>
+                <source>src/test/unit/java</source>
+                <source>src/test/integration/java</source>
+                <source>src/test/e2e/java</source>
+                <source>src/test/support/java</source>
+              </sources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+
+      <!--
+        テストの動かし分け: 置き場所ではなく、名前の終わりで分ける。
+        名前が Test(IntegrationTest を含む)で終わるものは、test の段で surefire が動かす。
+        名前が IT で終わるもの(E2E と、本物の PostgreSQL を使う結合のテスト)は、integration-test の段で failsafe が動かす。
         failsafe の実行の指定は、親が持っている。
       -->
       <plugin>
@@ -174,7 +201,7 @@
         テストが一度も通らない分岐(if と switch の分かれ道)が1つでもあれば、失敗にする(テスト計画書の K-3)。
         数えるのは、単体のテストと、部品をつないで確かめるテスト(名前が IntegrationTest で終わる)の記録だけ。
         部品をつないで確かめるテストも surefire が動かすので、設定を足さなくても同じ記録に入る。
-        E2E テストの記録は取らない。
+        名前が IT で終わるテスト(E2E と、本物の PostgreSQL を使う結合のテスト)の記録は取らない。
         数える対象から外すものは、今はない。
       -->
       <plugin>
@@ -189,7 +216,7 @@
               <goal>prepare-agent</goal>
             </goals>
             <configuration>
-              <!-- 指定を入れる名前。上の surefire だけが読むので、E2E テストの記録は取られない -->
+              <!-- 指定を入れる名前。上の surefire だけが読むので、名前が IT で終わるテストの記録は取られない -->
               <propertyName>unitRecordArgLine</propertyName>
             </configuration>
           </execution>
