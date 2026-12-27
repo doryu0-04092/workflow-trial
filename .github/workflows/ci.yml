@@ -77,3 +77,8 @@ jobs:
             echo "::error::テストの記録がありません: $record"
             exit 1
           fi
+
+      # Cloud Run に載せるコンテナのイメージが、組み立てられなくなっていないことを確かめる(作り方は Dockerfile)。
+      # 組み立てるだけで、イメージはどこにも送らない
+      - name: コンテナのイメージを組み立てる
+        run: docker build .
