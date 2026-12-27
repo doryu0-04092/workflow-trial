@@ -276,6 +276,11 @@
     return user.roles.indexOf(role) !== -1;
   }
 
+  // その人のホーム(ログインのあとに最初に出る画面)。申請者の役割があれば S-2、承認者の役割だけなら S-4
+  function homePath(user) {
+    return hasRole(user, "APPLICANT") ? "/s2-my-applications.html" : "/s4-pending.html";
+  }
+
   // 持っていない役割向けの部分(data-role の指定)は出さない
   function showForRoles(container, user) {
     container.querySelectorAll("[data-role]").forEach(function (element) {
@@ -434,6 +439,7 @@
     handleSendError: handleSendError,
     load: load,
     hasRole: hasRole,
+    homePath: homePath,
     showForRoles: showForRoles,
     openScreen: openScreen,
     renderList: renderList,
