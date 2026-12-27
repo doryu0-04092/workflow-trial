@@ -147,6 +147,10 @@ Cloud Run に載せないと確かめられないことと、責任者が画面�
 
 本物のメールは、テストで送らない。本物のメールを送るのは、下の公開の前の確認と、公開のあとに、試験用のアドレスへ送るときだけである。
 
+### W-5: コンテナのイメージの組み立て
+
+CI の必須のチェックのジョブの最後で、コンテナのイメージが組み立てられることを確かめる。組み立てるだけで、イメージはどこにも送らない。組み立てたイメージを動かすことは、CI ではしない。作り方の決まりは、[システム構成図](../04-design/architecture.md)の「コンテナのイメージ」にある。
+
 ### 実装のときに確かめること
 
 - 単体と結合のテストで使う H2 で、ログインの状態の表の列の型（バイトの並びを入れる bytea）や、空白だけの内容を拒む制約が、そのまま動くか。
@@ -221,10 +225,17 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
      - Cloud SQL（データベース）の許可するネットワーク（データベースの外からつないでよいネットワーク）が、1つも登録されていないこと。
      - 3つのアカウント（アプリ用、ジョブ用、Scheduler 用）の役割が、構成図の「アカウントと役割」の表のとおりであること。アプリ用とジョブ用のアカウントに、ジョブを起こす権限がないことも確かめる。
      - サービスとジョブに渡す秘密が、Secret Manager（秘密を預かるサービス）の版を固定した参照で、それぞれに要るものだけであること。
-4. **載せ方の確認。**
-   - ジョブが、サービスと同じアプリのまとまり（コンテナのイメージ。アプリを動かすのに要るものをひとまとめにしたもの）を使えるか。
-   - ジョブの料金のかかり方。
-   - サービスの台の数の上限が、1台になっていること（設定を読み戻す）。
+4. **載せ方の確認。** 資料と手元で分かったことは、[構成図](../04-design/architecture.md)の「公開の前に確かめること」にある。Cloud Run の上では、次を確かめる。
+   - ジョブが、サービスと同じアプリのまとまり（コンテナのイメージ。アプリを動かすのに要るものをひとまとめにしたもの）で実行でき、終わること。
+   - サービスとジョブが、Cloud SQL につながること。
+   - ジョブの実際の料金のかかり方（請求の画面）。
+   - 設定を読み戻して、次を確かめる（値は[構成図](../04-design/architecture.md)のとおり）。
+     - サービスの台の数の上限が、1台になっていること。
+     - サービスとジョブが、同じイメージを使っていること。
+     - 接続の数の上限が、サービスは 5、ジョブは 2 であること。
+     - 接続先の指定に、`cloudSqlRefreshStrategy=lazy` があること。
+     - データベースの大きさが、`db-f1-micro` であること。
+     - データベースのバックアップを取らない設定であること。
 5. **画面ごとの表示の決まり。** 責任者が、S-1〜S-5 の表示の決まり（例: 両方の役割を持つ人に、自分の申請の承認の操作を出さない）を、画面で触って確かめる。画面の自動テストは T-4 で入れた。
 
 本物のメールは、この確認で試験用のアドレスへ送るときと、公開のあとに試験用のアドレスへ送るときだけ使う。一度失敗してあとで送れる流れは、本物では起こしにくいので、T-3 で確かめる（メール送信の偽の部品で、1回目を失敗させる）。
@@ -346,6 +357,11 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | アプリが一緒に送る数の上限 | 5件まで。残りは捨てない。ジョブはすべて送る | T-1、T-3 | `NotificationServiceTest.sendsNewOneFirstThenOthers`、`NotificationServiceTest.jobSendsEveryDueOnceAndContinuesAfterFailure`、`NotificationFlowIntegrationTest.sendsUpToFiveOldestDueWithNewOne`、`NotificationFlowIntegrationTest.jobSendsAllDueOnce`、`NotificationRepositoryIT.readsDueInOrder` |
 | 要求の本文の上限 | 5,120 バイトは通し、5,121 バイトから E-9。バイトの数で数える。大きさを知らせない送り方も同じ境目。上限の中の最も大きい正しい入力は断られない。承認と却下は、上限の中の本文を無視する | T-1、T-3 | `RequestSizeLimitFilterTest.declaredWithinLimitPassesAsIs`、`RequestSizeLimitFilterTest.unknownLengthWithinLimitIsPassedOn`、`LoginFlowIT.onlyDeclaredLengthReachesTheApplication`、`ApplicationFlowIntegrationTest.bodyWithoutLengthIsSavedAsSent`、`LoginFlowIT.loginBodyLimitIsCountedInBytes`、`LoginFlowIT.largestValidLoginBodyIsNotRefused`、`ApplicationFlowIT.applicationBodyLimit`、`ApplicationFlowIT.largestValidApplicationBodyIsAccepted`、`ApplicationFlowIT.decisionBodyLimit` |
 | Cloud SQL の許可するネットワーク | 1つも登録しない（設定を読み戻す） | T-5 | |
+| サービスとジョブのイメージ | 同じイメージを使う（設定を読み戻す） | T-5 | |
+| データベースの接続の数の上限 | サービスは 5、ジョブは 2（設定を読み戻す） | T-5 | |
+| 接続先の指定 | `cloudSqlRefreshStrategy=lazy` がある（設定を読み戻す） | T-5 | |
+| データベースの大きさ | `db-f1-micro`（設定を読み戻す） | T-5 | |
+| データベースのバックアップ | 取らない（設定を読み戻す） | T-5 | |
 | アカウントと役割 | 3つのアカウントの役割が、構成図の表のとおり。アプリ用とジョブ用には、ジョブを起こす権限がない（設定を読み戻す） | T-5 | |
 | 秘密の渡し方 | サービスとジョブに、要る秘密だけを、Secret Manager の版を固定した参照で渡す（設定を読み戻す） | T-5 | |
 
