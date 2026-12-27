@@ -28,6 +28,7 @@
     <mybatis-spring-boot.version>4.1.0</mybatis-spring-boot.version>
     <bouncycastle.version>1.87</bouncycastle.version>
     <resend.version>4.36.0</resend.version>
+    <cloud-sql-socket-factory.version>1.31.3</cloud-sql-socket-factory.version>
     <!-- 画面の自動テストでブラウザーを動かす部品。ブラウザーの本体の版も、この版で決まる -->
     <playwright.version>1.66.1</playwright.version>
   </properties>
@@ -83,6 +84,17 @@
     <dependency>
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+    <!--
+      本番のデータベース(Cloud SQL)につなぐ部品(Cloud SQL Java Connector)。上のドライバーに足して使う(実行するときだけ)。
+      接続先の指定に socketFactory を書いたときだけ働くので、手元と CI の、ふつうの PostgreSQL につなぐ形は変わらない。
+      親が版を決めないので固定する
+    -->
+    <dependency>
+      <groupId>com.google.cloud.sql</groupId>
+      <artifactId>postgres-socket-factory</artifactId>
+      <version>${cloud-sql-socket-factory.version}</version>
       <scope>runtime</scope>
     </dependency>
 
