@@ -1,5 +1,5 @@
 /*
- * 役割: 受け口(コントローラー)の単体のテスト。
+ * 役割: ログインの受け口の単体のテスト。
  * 存在理由: 呼ぶ順(入力の確かめ、サービス、ログインの状態の作り直し)と、呼んだ先が失敗したときの動きを確かめるため。
  */
 package com.example.expense.controller;
@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -20,10 +19,8 @@ import com.example.expense.dto.LoginRequest;
 import com.example.expense.dto.LoginUser;
 import com.example.expense.dto.Role;
 import com.example.expense.dto.UserResponse;
-import com.example.expense.service.ErrorRecorder;
 import com.example.expense.service.LoginService;
 import com.example.expense.service.OperationLog;
-import jakarta.servlet.RequestDispatcher;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
@@ -35,10 +32,9 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
-import org.springframework.web.HttpRequestMethodNotSupportedException;
 
-/** 受け口。 */
-class ControllerTest {
+/** ログインの受け口。 */
+class AuthControllerTest {
 
     private final LoginService loginService = mock(LoginService.class);
 
@@ -53,8 +49,6 @@ class ControllerTest {
     private final MockHttpServletResponse response = new MockHttpServletResponse();
 
     private final LoginUser user = new LoginUser(1, "name", "表示", List.of(Role.APPLICANT));
-
-    private final ErrorRecorder recorder = mock(ErrorRecorder.class);
 
     /** テストで入れたログインの情報を、ほかのテストに残さない。 */
     @AfterEach
@@ -151,58 +145,5 @@ class ControllerTest {
         var token = csrf.generateToken(request);
         assertEquals(token.getToken(), controller.csrfToken(token).token());
         assertEquals("X-CSRF-TOKEN", controller.csrfToken(token).headerName());
-    }
-
-    /** 予期しない例外は番号だけを返し、ほかは決まった状態コードになることを確かめる。 */
-    @Test
-    void exceptionHandlerHidesUnexpectedError() {
-        when(recorder.record(any())).thenReturn("id");
-        ApiExceptionHandler handler = new ApiExceptionHandler(recorder);
-
-        var unexpected = handler.handle(new IllegalStateException("secret"));
-        var known = handler.handle(new HttpRequestMethodNotSupportedException("PUT"));
-
-        assertEquals(500, unexpected.getStatusCode().value());
-        assertEquals("id", unexpected.getBody().inquiryId());
-        assertEquals(405, known.getStatusCode().value());
-        assertNull(known.getBody());
-        assertEquals(400, handler.unreadableBody().getStatusCode().value());
-    }
-
-    /** 400 番台は、本文も記録もなしで状態コードを保つことを確かめる。 */
-    @Test
-    void errorPageKeepsClientStatusWithoutBody() {
-        request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 400);
-
-        var result = new ErrorPageController(recorder).error(request);
-
-        assertEquals(400, result.getStatusCode().value());
-        assertNull(result.getBody());
-        verifyNoInteractions(recorder);
-    }
-
-    /** 500 番台は、記録して問い合わせ番号を返すことを確かめる。 */
-    @Test
-    void errorPageReturnsInquiryNumberForServerError() {
-        IllegalStateException error = new IllegalStateException();
-        request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 503);
-        request.setAttribute(RequestDispatcher.ERROR_EXCEPTION, error);
-        when(recorder.record(error)).thenReturn("id");
-
-        var result = new ErrorPageController(recorder).error(request);
-
-        assertEquals(503, result.getStatusCode().value());
-        assertEquals("id", result.getBody().inquiryId());
-    }
-
-    /** 状態コードがないときは、500 として扱うことを確かめる。 */
-    @Test
-    void errorPageWithoutStatusIsServerError() {
-        when(recorder.record(null)).thenReturn("id");
-
-        var result = new ErrorPageController(recorder).error(request);
-
-        assertEquals(500, result.getStatusCode().value());
-        assertEquals("id", result.getBody().inquiryId());
     }
 }

@@ -521,4 +521,36 @@ class AuthFlowIntegrationTest {
             assertFalse(output.getAll().contains(secret), secret);
         }
     }
+
+    /**
+     * 対になっていないサロゲート(JSON の \ud800)のパスワードを送っても、予期しないエラーの 500 にならず、
+     * 入力の誤り(E-7)か失敗(E-8)になることを確かめる。
+     */
+    @Test
+    void unpairedSurrogatePasswordIsNotAnUnexpectedError() throws Exception {
+        String name = register(TestUsers.newPassword(), true, false);
+        for (String loginName : new String[] {name, TestUsers.uniqueName()}) {
+            MvcResult result = new ApiClient(mockMvc)
+                    .loginRaw("{\"loginName\":\"" + loginName + "\",\"password\":\"\\ud800\"}");
+
+            int status = result.getResponse().getStatus();
+            assertEquals(true, status == 400 || status == 401, "status=" + status + " body=" + body(result));
+        }
+    }
+
+    /**
+     * 改行できない空白(U+00A0)、細い空白(U+2009)、全角の空白だけのログインの名前は、空欄とみなして E-7 になることを
+     * 確かめる(API の仕様書「入力の扱い」)。
+     */
+    @Test
+    void loginNameOfOtherSpacesOnlyIsBlank() throws Exception {
+        String password = TestUsers.newPassword();
+        register(password, true, false);
+        for (String blank : new String[] {"\u00A0", "\u00A0\u3000", "\u2009"}) {
+            MvcResult result = new ApiClient(mockMvc).login(blank, password);
+
+            assertEquals(400, result.getResponse().getStatus(), "U+" + Integer.toHexString(blank.charAt(0)));
+            assertEquals("E-7", JsonPath.read(body(result), "$.code"));
+        }
+    }
 }

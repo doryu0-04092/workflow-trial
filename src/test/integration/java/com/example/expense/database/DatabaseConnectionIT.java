@@ -1,6 +1,6 @@
 /*
- * 役割: E2E テスト(テスト計画書の T-3)の土台。アプリが起動して、本物の PostgreSQL 18 につながることを確かめる。
- * 存在理由: 名前が IT で終わるテストは、単体のテストと分けて、verify の段で動く(maven-failsafe-plugin)。
+ * 役割: 結合のテスト(T-1b。本物の PostgreSQL を使う)の土台。アプリが起動して、本物の PostgreSQL 18 につながることを確かめる。
+ * 存在理由: 名前が IT で終わるテストは、H2 を使うテストと分けて、verify の段で動く(maven-failsafe-plugin)。
  * つなぐ先は、環境変数(E2E_DB_URL など)で渡す。値は、このファイルや設定には書かない。
  */
 package com.example.expense.database;

@@ -80,6 +80,11 @@ class UserRegistrationServiceTest {
         verify(users, never()).insertIfAbsent(any());
     }
 
+    /** 1番目の項目を指定の値にした一覧で、上の確かめをする。 */
+    private void assertStops(String field, String value) {
+        assertStops(field, item -> item.put(field, value));
+    }
+
     /** 正しい一覧の全員を、項目のとおりに登録することを確かめる。 */
     @Test
     void registersValidList() {
@@ -352,5 +357,45 @@ class UserRegistrationServiceTest {
 
         assertFalse(error.getMessage().contains("example.com"));
         assertNull(error.getCause());
+    }
+
+    /** ソルトと出力が1バイトのハッシュは、形の確かめを通る文字でも止まることを確かめる(通ると、ログインの照合で部品が例外を出す)。 */
+    @Test
+    void hashWithTooShortSaltAndOutputStops() {
+        assertStops("passwordHash", "$argon2id$v=19$m=19456,t=2,p=1$AA$AA");
+    }
+
+    /** ソルトと出力が Base64 として読めない長さ(1文字)のハッシュで止まることを確かめる。 */
+    @Test
+    void hashWithUndecodablePartsStops() {
+        assertStops("passwordHash", "$argon2id$v=19$m=19456,t=2,p=1$a$b");
+    }
+
+    /** 行の区切り(U+2028)と段落の区切り(U+2029)が、アドレスの「@」の前と末尾にあると止まることを確かめる。 */
+    @Test
+    void emailWithLineSeparatorStops() {
+        assertStops("email", "taro\u2028@example.com");
+        assertStops("email", "taro@example.com\u2029");
+    }
+
+    /** 前後に全角の空白があるメールアドレスで止まることを確かめる。 */
+    @Test
+    void emailWithSurroundingFullWidthSpaceStops() {
+        assertStops("email", "　taro@example.com");
+        assertStops("email", "taro@example.com　");
+    }
+
+    /** 前後に改行できない空白(U+00A0)があるログインの名前で止まることを確かめる。 */
+    @Test
+    void loginNameWithSurroundingNoBreakSpaceStops() {
+        assertStops("loginName", "\u00A0taro");
+        assertStops("loginName", "taro\u00A0");
+    }
+
+    /** 対になっていないサロゲートを含むログインの名前で止まることを確かめる(その名前は、ログインで必ず E-7 になる)。 */
+    @Test
+    void loginNameWithUnpairedSurrogateStops() {
+        assertStops("loginName", "taro\uD800");
+        assertStops("loginName", "\uDC00taro");
     }
 }

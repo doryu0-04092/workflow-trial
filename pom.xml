@@ -201,7 +201,7 @@
         テストが一度も通らない分岐(if と switch の分かれ道)が1つでもあれば、失敗にする(テスト計画書の K-3)。
         数えるのは、単体のテストと、部品をつないで確かめるテスト(名前が IntegrationTest で終わる)の記録だけ。
         部品をつないで確かめるテストも surefire が動かすので、設定を足さなくても同じ記録に入る。
-        E2E テストの記録は取らない。
+        名前が IT で終わるテスト(E2E と、本物の PostgreSQL を使う結合のテスト)の記録は取らない。
         数える対象から外すものは、今はない。
       -->
       <plugin>
@@ -216,7 +216,7 @@
               <goal>prepare-agent</goal>
             </goals>
             <configuration>
-              <!-- 指定を入れる名前。上の surefire だけが読むので、E2E テストの記録は取られない -->
+              <!-- 指定を入れる名前。上の surefire だけが読むので、名前が IT で終わるテストの記録は取られない -->
               <propertyName>unitRecordArgLine</propertyName>
             </configuration>
           </execution>

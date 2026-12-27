@@ -159,4 +159,13 @@ class PasswordHashToolTest {
         }
         assertHashOf("pw");
     }
+
+    /** 端末から対になっていないサロゲートを含むパスワードが届いても、例外にせず、終了の番号 1 で断ることを確かめる。 */
+    @Test
+    void consolePasswordWithUnpairedSurrogateIsRefusedWithoutException() throws IOException {
+        Console console = mock(Console.class);
+        when(console.readPassword(anyString())).thenReturn("pw\uD800".toCharArray());
+
+        assertRefused(run(console, new byte[0]));
+    }
 }

@@ -1,5 +1,5 @@
 /*
- * 役割: E2E テストの「表の作り」(テスト計画書の T-3)のうち、知らせの表の分。本物の PostgreSQL に直接書き込む。
+ * 役割: 結合のテスト(T-1b。本物の PostgreSQL を使う)の「表の作り」のうち、知らせの表の分。本物の PostgreSQL に直接書き込む。
  * 存在理由: notifications の列と制約がテーブル定義書のとおりであることを確かめるため。
  */
 package com.example.expense.database;

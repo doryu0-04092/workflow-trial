@@ -1,15 +1,15 @@
 /*
- * 役割: 入力の扱いの決まりと、ログインの入力の確かめの単体のテスト。
- * 存在理由: 空欄の見分けと、コードポイントでの数え方の境目を確かめるため。
+ * 役割: 入力の扱いの決まりと、入力の形の小さな型の単体のテスト。
+ * 存在理由: 空欄の見分け、コードポイントでの数え方の境目、申請の番号の読み方を確かめるため。
  */
 package com.example.expense.dto;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /** 空欄と長さ。 */
@@ -54,12 +54,16 @@ class InputRulesTest {
         assertFalse(InputRules.hasUnpairedSurrogate("a" + WIDE + "\uD7FF\uE000"));
     }
 
-    /** 文字でない値と、壊れた文字の欄の名前を返すことを確かめる。 */
+    /** 番号は半角の数字で long に収まるときだけ読めることを確かめる。 */
     @Test
-    void loginRequestRejectsNonTextAndUnpairedSurrogate() {
-        for (Object value : new Object[] {1, 1.5, true, Map.of(), List.of("a"), "a\uD800"}) {
-            assertEquals(List.of("loginName"), new LoginRequest(value, "x").invalidFields());
-            assertEquals(List.of("password"), new LoginRequest("a", value).invalidFields());
+    void applicationNumberReadsOnlyAsciiLong() {
+        assertEquals(0L, InputRules.applicationNumber("0"));
+        assertEquals(-1L, InputRules.applicationNumber("-1"));
+        assertEquals(7L, InputRules.applicationNumber("007"));
+        assertEquals(Long.MAX_VALUE, InputRules.applicationNumber("9223372036854775807"));
+        for (String text : new String[] {"", "-", "+1", "1.0", "1e3", "a", "１", "1\n", " 1",
+            "9223372036854775808", "-9223372036854775809"}) {
+            assertNull(InputRules.applicationNumber(text), text);
         }
     }
 
@@ -68,22 +72,6 @@ class InputRulesTest {
     void lengthIsCountedInCodePoints() {
         assertFalse(InputRules.exceeds(WIDE.repeat(100), 100));
         assertTrue(InputRules.exceeds(WIDE.repeat(101), 100));
-    }
-
-    /** 上限ちょうどの入力と、空白のパスワードを受け付けることを確かめる。 */
-    @Test
-    void loginRequestAcceptsBoundaries() {
-        assertEquals(List.of(), new LoginRequest("a", " ").invalidFields());
-        assertEquals(List.of(), new LoginRequest(WIDE.repeat(100), WIDE.repeat(128)).invalidFields());
-    }
-
-    /** 無い、空、上限超えの欄の名前を返すことを確かめる。 */
-    @Test
-    void loginRequestReportsInvalidFields() {
-        List<String> both = List.of("loginName", "password");
-        assertEquals(both, new LoginRequest(null, null).invalidFields());
-        assertEquals(both, new LoginRequest("　", "").invalidFields());
-        assertEquals(both, new LoginRequest(WIDE.repeat(101), WIDE.repeat(129)).invalidFields());
     }
 
     /** 文字にしても、打ち込まれた値が出ないことを確かめる。 */
