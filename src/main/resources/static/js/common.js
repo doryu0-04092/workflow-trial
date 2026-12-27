@@ -246,7 +246,8 @@
       }
     } else if (isError(result, 401, "E-2")) {
       toLogin();
-    } else if (isError(result, 403, "E-3") && typeof result.data.message === "string") {
+    } else if ((isError(result, 403, "E-3") || isError(result, 413, "E-9"))
+        && typeof result.data.message === "string") {
       showMessage(result.data.message);
     } else {
       showFailure(result, checkList);

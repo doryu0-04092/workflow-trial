@@ -122,4 +122,20 @@ class OperationLogTest {
         assertTrue(text.contains("操作=知らせを送れないにした 利用する人=3 申請=204"));
         assertTrue(text.contains("操作=知らせを送れないにした 利用する人=番号なし(ジョブ) 申請=205"));
     }
+
+    /** 大きすぎる要求の記録は、決めた入口の名前と、読める申請の番号だけを書くことを確かめる。 */
+    @Test
+    void writesOversizedOperations(CapturedOutput output) {
+        log.oversizedRejected("POST", "/api/applications");
+        log.oversizedRejected("POST", "/api/applications/301/approve");
+        log.oversizedRejected("PUT", "/api/typed-word");
+
+        String text = output.getOut();
+        assertTrue(text.lines().anyMatch(line -> line.endsWith(
+                "操作=大きすぎる要求を拒んだ(E-9) 入口=POST /api/applications 利用する人=番号なし(確かめる前)")));
+        assertTrue(text.contains(
+                "(E-9) 入口=POST /api/applications/{番号}/approve 利用する人=番号なし(確かめる前) 申請=301"));
+        assertTrue(text.contains("(E-9) 入口=挙げていない URL 利用する人=番号なし(確かめる前)"));
+        assertFalse(text.contains("typed-word"));
+    }
 }

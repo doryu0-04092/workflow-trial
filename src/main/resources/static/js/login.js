@@ -20,6 +20,8 @@
       }
     } else if (app.isError(result, 401, "E-8")) {
       app.showMessage("ログインできません。"); // 理由で分けない
+    } else if (app.isError(result, 413, "E-9") && typeof result.data.message === "string") {
+      app.showMessage(result.data.message); // 大きすぎる入力。打ち込んだ値は残る
     } else if (!app.showFieldErrors(result, ["loginName", "password"])) {
       app.showFailure(result, false);
     }
