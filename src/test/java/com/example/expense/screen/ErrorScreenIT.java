@@ -42,8 +42,9 @@ class ErrorScreenIT extends ScreenTestSupport {
         requests.clear();
         page.navigate(path);
         assertThat(page.locator("#load-error")).hasText(LOAD_FAILED);
-        assertThat(page.locator("#content, #user-info, #logout-form, #not-allowed, #login-form")
+        assertThat(page.locator("#content, #user-info, #nav, #logout-form, #not-allowed, #login-form")
                 .locator("visible=true")).hasCount(0);
+        assertThat(page.locator("header a:visible")).hasCount(0);
         assertThat(page.locator("input, textarea, button").locator("visible=true")).hasCount(0);
         assertEquals(List.of(), postedUrls(), path);
     }
@@ -146,6 +147,7 @@ class ErrorScreenIT extends ScreenTestSupport {
         requests.clear();
         submitApplication("5", "b");
         assertThat(page.locator("#message")).hasText(SEND_AGAIN);
+        assertHeader(BOTH_LINKS);
         assertEquals(1, posts("/api/applications"));
         page.locator("#application-form button").click();
         assertPath(MINE);
@@ -156,6 +158,7 @@ class ErrorScreenIT extends ScreenTestSupport {
             breakTokenOnce("**/" + action);
             decide(action);
             assertThat(page.locator("#message")).hasText(SEND_AGAIN);
+            assertHeader(BOTH_LINKS);
             assertEquals("PENDING", row(target).get("status"));
             decide(action);
             assertPath(PENDING);
@@ -165,6 +168,7 @@ class ErrorScreenIT extends ScreenTestSupport {
         breakTokenOnce("**/api/logout");
         page.locator("#logout-form button").click();
         assertThat(page.locator("#message")).hasText(SEND_AGAIN);
+        assertHeader(BOTH_LINKS);
         logout();
     }
 
@@ -183,6 +187,7 @@ class ErrorScreenIT extends ScreenTestSupport {
                     route -> route.fulfill(response(Integer.parseInt(target[0]), target[1])));
             submitApplication("5", "b");
             assertThat(page.locator("#message")).hasText(target[2]);
+            assertHeader(APPLICANT_LINKS);
             assertThat(page.locator("#content-field")).hasValue("b");
             assertThat(page.locator("#application-form button")).isEnabled();
             page.unroute("**/api/applications");
@@ -190,6 +195,7 @@ class ErrorScreenIT extends ScreenTestSupport {
         page.route("**/api/applications", Route::abort);
         submitApplication("5", "b");
         assertThat(page.locator("#message")).hasText(UNKNOWN + CHECK_LIST);
+        assertHeader(APPLICANT_LINKS);
         page.unroute("**/api/applications");
         page.route("**/api/applications",
                 route -> route.fulfill(response(401, "{\"code\":\"E-2\",\"message\":\"m\"}")));
@@ -208,16 +214,19 @@ class ErrorScreenIT extends ScreenTestSupport {
             page.route(glob, Route::abort);
             decide(action);
             assertThat(page.locator("#message")).hasText(UNKNOWN + CHECK_LIST);
+            assertHeader(APPROVER_LINKS);
             page.unroute(glob);
             page.route(glob, route -> route.fulfill(response(500, "{\"inquiryId\":\"q-3\"}")));
             decide(action);
             assertThat(page.locator("#message")).hasText("エラーが起きました。問い合わせ番号: q-3");
+            assertHeader(APPROVER_LINKS);
             page.unroute(glob);
             page.route(glob, route -> route.fulfill(response(403,
                     "{\"code\":\"E-3\",\"message\":\"その操作はできません。\"}")));
             decide(action);
             assertThat(page.locator("#message")).hasText("その操作はできません。");
             assertThat(page.locator("#actions")).isVisible();
+            assertHeader(APPROVER_LINKS);
             page.unroute(glob);
             for (String[] refused : new String[][] {
                 {"409", "E-5", "この申請は申請中ではありません。"},
@@ -228,6 +237,7 @@ class ErrorScreenIT extends ScreenTestSupport {
                 decide(action);
                 assertThat(page.locator("#message")).hasText(refused[2]);
                 assertThat(page.locator("#actions")).isHidden();
+                assertHeader(APPROVER_LINKS);
                 page.unroute(glob);
             }
         }
@@ -248,6 +258,7 @@ class ErrorScreenIT extends ScreenTestSupport {
         assertThat(page.locator("#detail")).isHidden();
         assertThat(page.locator("#actions")).isHidden();
         assertThat(page.locator("#not-found a:visible")).hasText(new String[] {"申請中の申請の一覧に戻る"});
+        assertHeader(APPROVER_LINKS);
         assertEquals(first.id(), row(id).get("handled_by"));
     }
 
@@ -260,6 +271,7 @@ class ErrorScreenIT extends ScreenTestSupport {
             page.locator("#logout-form button").click();
             assertThat(page.locator("#message")).isVisible();
             assertThat(page.locator("#logout-form button")).isEnabled();
+            assertHeader(APPLICANT_LINKS);
             assertPath(MINE);
             page.unroute("**/api/logout");
         }

@@ -1,6 +1,6 @@
 /*
  * 役割: S-1 ログインの画面の動き(API-10、API-1)。
- * 存在理由: ログインの送信と、役割に応じた移り先、失敗の表示を受け持つため。
+ * 存在理由: ログインの送信と、役割に応じた移り先(ホーム。決め方は common.js)、失敗の表示を受け持つため。
  */
 (function () {
   "use strict";
@@ -40,8 +40,7 @@
     if (result.status === 200 && app.isUser(result.data) && result.data.roles.length > 0) {
       app.takeFlash();
       app.byId("password").value = "";
-      window.location.assign(app.hasRole(result.data, "APPLICANT")
-          ? "/s2-my-applications.html" : "/s4-pending.html");
+      window.location.assign(app.homePath(result.data));
       return;
     }
     await handleError(result);
