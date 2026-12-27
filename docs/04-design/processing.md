@@ -99,7 +99,7 @@
 | E-9 | 設定のフィルター（要求の前後に処理を挟む部品。`RequestSizeLimitFilter`）。ログインの状態を扱う部品より手前で断る |
 
 - エラーを返すときに、Spring Boot は内部で `/error` に処理を回すことがある。「挙げていない URL はすべて拒む」の設定がこれも拒むと、本来のエラーでなく 401 が返るおそれがある。内部で回した分だけを通し、外から `/error` を呼んだ場合は拒む。内部で回した分（`DispatcherType.ERROR`）だけを許可し、回し先は自分で作る（部品の既定のエラーの本文を使わない）。E-1〜E-9 と予期しないエラーがそのとおり返ることをテストする。
-- 本文の大きさのフィルターは、予期しないエラーのフィルターの後ろで、ログインの状態を扱う部品より手前に置く。大きさを知らせる欄（`Content-Length`）が上限を超えるときは、本文を読まずに断る。欄がないときは、5,121 バイトまで読んだところで断り、上限の中なら、読んだ中身を後ろの処理に渡し直す。
+- 本文の大きさのフィルターは、予期しないエラーのフィルターの後ろで、ログインの状態を扱う部品より手前に置く。大きさを知らせる欄（`Content-Length`）が上限を超えるときは、本文を読まずに断る。欄がないときは、5,121 バイトまで読んだところで断り、上限の中なら、読んだ中身を後ろの処理に渡し直す。渡し直した要求でも、フォームの形式の POST の値は、サーバーの部品（Tomcat の `Parameters` と `MediaType`）に読ませて、大きさを知らせる要求と同じにする（読めない組と、値の数が 1,000（URL の値と合わせて数える。部品の初めの値）を超えるときは、例外になる）。
 - 断るときは `sendError` を使わず、状態コードと本文を直接書く（`/error` に回ると、ログインの状態を扱う部品を通りうるため）。断る要求では、ログインの状態を読まず、作らず、データベースを使わない。
 - 欄がない要求の本文を、このフィルターが読んでいる間に読むことに失敗したときだけ、状態コード 400、本文なし、記録なしとする（予期しないエラーにしない）。欄がある要求の読み取りの失敗は、受け口の扱い（ログインと申請は E-7）のままである。後ろの処理で起きた例外は、このフィルターで捕まえない。
 - ファイルの受け取り（multipart）は、設定 `spring.servlet.multipart.enabled=false` で切る。
@@ -290,7 +290,7 @@
 - そのため、手前の仕組みが付けるヘッダーで、暗号化した通信だったかを判断させる設定を、明示する。Spring Boot の設定は `server.request.header.forwarded.strategy`（値は `web-server`、`framework`、`none`）で、`web-server` を指定する。[Spring Boot の手引き](https://docs.spring.io/spring-boot/how-to/webserver.html)の「Running Behind a Front-end Proxy Server」には、"If your application runs in a supported Cloud Platform, the `server.request.header.forwarded.strategy` property defaults to `web-server`. In all other instances, it defaults to `none`." とある。どの基盤が当たるかは書かれていないので、明示する。設定の名前は、使う版（4.2.1）の部品に含まれる設定の一覧で確かめた。
 - Cloud Run がそのヘッダー（`X-Forwarded-Proto`）を付けることは、読んだ Cloud Run の資料には書かれていない。HSTS と Secure が実際に付いているかは、Cloud Run に載せたあと、公開の前に、応答のヘッダーで確かめる（[テスト計画書](../05-test-plan/test-plan.md)の「公開の前の確認」）。
 - Spring Security が既定で付ける守りのヘッダー（Cache-Control、Pragma、Expires、X-Content-Type-Options: nosniff、Strict-Transport-Security、X-Frame-Options: DENY、X-XSS-Protection: 0）は、外さない。
-- E-9 の応答と、本文の読み取りに失敗したときの 400 の応答は、Spring Security より前で返すので、守りのヘッダーは自動では付かない。本文の大きさのフィルターが、ほかの応答と同じ守りのヘッダーを、同じ値ですべて付ける（Cache-Control、Pragma、Expires、X-Content-Type-Options、X-Frame-Options、X-XSS-Protection、Content-Security-Policy。暗号化した通信のときは Strict-Transport-Security も）。例外は作らない。値がずれないように、Spring Security がヘッダーを書くのに使う部品をそのまま使い、暗号化した通信かどうかは要求の `isSecure()` で見分ける。
+- E-9 の応答と、本文の読み取りに失敗したときの 400 の応答は、Spring Security より前で返すので、守りのヘッダーは自動では付かない。本文の大きさのフィルターが、ほかの応答と同じ守りのヘッダーを、同じ値ですべて付ける（Cache-Control、Pragma、Expires、X-Content-Type-Options、X-Frame-Options、X-XSS-Protection、Content-Security-Policy。暗号化した通信のときは Strict-Transport-Security も）。例外は作らない。分割して送る本文の読み取りに失敗すると、サーバーの部品がその場で応答を送ることがあるので、`Transfer-Encoding` のある要求では、本文を読み始める前に付ける。値がずれないように、Spring Security がヘッダーを書くのに使う部品をそのまま使い、暗号化した通信かどうかは要求の `isSecure()` で見分ける。
 
 ### 読み込んでよいものの指定（Content-Security-Policy）
 
