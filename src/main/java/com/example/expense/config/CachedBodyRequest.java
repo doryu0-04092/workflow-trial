@@ -13,14 +13,14 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.UnsupportedEncodingException;
-import java.net.URLDecoder;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
+import org.apache.tomcat.util.http.Parameters;
+import org.apache.tomcat.util.http.parser.MediaType;
 
 /** 読んだ本文を持つ要求。 */
 // HttpServletRequestWrapper は、元の要求に取り次ぎながら、一部の動きだけを差し替えるための土台
@@ -29,11 +29,17 @@ final class CachedBodyRequest extends HttpServletRequestWrapper {
     /** 本文の項目が、要求の値(パラメーター)になる形式。 */
     private static final String FORM_TYPE = "application/x-www-form-urlencoded";
 
+    /** 値の数の上限。サーバーの部品の初めの値(server.tomcat.max-parameter-count)と同じにする。 */
+    private static final int MAX_PARAMETERS = 1000;
+
     private final byte[] body;
 
     private ServletInputStream stream;
 
     private BufferedReader reader;
+
+    /** フォームの本文から読んだ値(読む前は null)。 */
+    private Map<String, String[]> formParameters;
 
     /** 元の要求と、読み終えた本文を受け取る。 */
     CachedBodyRequest(HttpServletRequest request, byte[] body) {
@@ -65,17 +71,20 @@ final class CachedBodyRequest extends HttpServletRequestWrapper {
         return reader;
     }
 
+    /** 名前の値を1つ返す(なければ null)。下の getParameterMap と同じ中身を使う。 */
     @Override
     public String getParameter(String name) {
         String[] values = getParameterMap().get(name);
         return values == null ? null : values[0];
     }
 
+    /** 名前の値をすべて返す(なければ null)。 */
     @Override
     public String[] getParameterValues(String name) {
         return getParameterMap().get(name);
     }
 
+    /** 値の名前の一覧を返す。 */
     @Override
     public Enumeration<String> getParameterNames() {
         return Collections.enumeration(getParameterMap().keySet());
@@ -87,41 +96,49 @@ final class CachedBodyRequest extends HttpServletRequestWrapper {
      */
     @Override
     public Map<String, String[]> getParameterMap() {
-        Map<String, String[]> fromUrl = super.getParameterMap();
         if (!isFormPost()) {
-            return fromUrl;
+            return super.getParameterMap();
         }
-        Map<String, List<String>> merged = new LinkedHashMap<>();
-        fromUrl.forEach((name, values) -> merged.put(name, new ArrayList<>(List.of(values))));
-        for (String pair : new String(body, StandardCharsets.ISO_8859_1).split("&")) {
-            addPair(merged, pair);
+        if (formParameters == null) {
+            formParameters = readFormParameters();
         }
+        return formParameters;
+    }
+
+    /** 本文がフォームの形式の POST なら真。形式の見分けは、サーバーの部品と同じもの(大文字と小文字を区別しない)。 */
+    private boolean isFormPost() {
+        return "POST".equals(getMethod()) && FORM_TYPE.equals(MediaType.parseMediaTypeOnly(getContentType()));
+    }
+
+    /**
+     * 値の読み分けは、サーバーの部品(Tomcat)の Parameters にさせる。読めない組や、数の上限を超えたときは、
+     * 大きさの欄がある要求と同じく InvalidParameterException が出る。捕まえない。
+     */
+    private Map<String, String[]> readFormParameters() {
+        Parameters parameters = new Parameters();
+        parameters.setLimit(MAX_PARAMETERS);
+        parameters.setCharset(parameterCharset());
+        // URL の値を先に足す。数の上限は、本文の値と合わせて数える
+        super.getParameterMap().forEach((name, values) -> {
+            for (String value : values) {
+                parameters.addParameter(name, value);
+            }
+        });
+        // この部品は渡した並びを書き換えるので、写しを渡す
+        parameters.processParameters(body.clone(), 0, body.length);
         Map<String, String[]> result = new LinkedHashMap<>();
-        merged.forEach((name, values) -> result.put(name, values.toArray(String[]::new)));
+        for (String name : Collections.list(parameters.getParameterNames())) {
+            result.put(name, parameters.getParameterValues(name));
+        }
         return Collections.unmodifiableMap(result);
     }
 
-    /** 本文がフォームの形式の POST なら真。 */
-    private boolean isFormPost() {
-        String type = getContentType();
-        return "POST".equals(getMethod()) && type != null && FORM_TYPE.equals(type.split(";", 2)[0].trim());
-    }
-
-    /** 「名前=値」の1組を足す。名前がない組と、符号が正しくない組は、使わない。 */
-    private void addPair(Map<String, List<String>> parameters, String pair) {
-        int equals = pair.indexOf('=');
-        String name = equals < 0 ? pair : pair.substring(0, equals);
-        String value = equals < 0 ? "" : pair.substring(equals + 1);
-        if (name.isEmpty()) {
-            return;
-        }
+    /** 値を読むときの文字の扱い。知らない指定のときは、サーバーの部品と同じく ISO-8859-1 にする。 */
+    private Charset parameterCharset() {
         try {
-            // 名前と値の両方を読めてから足す(値だけ読めないときに、値のない名前を残さない)
-            String decodedName = URLDecoder.decode(name, encoding());
-            String decodedValue = URLDecoder.decode(value, encoding());
-            parameters.computeIfAbsent(decodedName, key -> new ArrayList<>()).add(decodedValue);
-        } catch (IllegalArgumentException | UnsupportedEncodingException e) {
-            // 読めない組は、サーバーの部品と同じく飛ばす
+            return Charset.forName(encoding());
+        } catch (IllegalArgumentException e) {
+            return StandardCharsets.ISO_8859_1;
         }
     }
 

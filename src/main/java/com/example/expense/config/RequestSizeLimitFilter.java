@@ -73,6 +73,12 @@ public class RequestSizeLimitFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
+        // 本文の読み取りに失敗すると、サーバーの部品はその場で応答を送ることがあり、あとから付けたヘッダーは届かない。
+        // そのため、読み始める前に付ける(上限の中の要求では、Spring Security が同じ値を付けるので、二重にはならない)。
+        // 本文がない要求(GET など)は読み取りに失敗しないので、何も付けずに、応答を今までと変えない
+        if (request.getHeader("Transfer-Encoding") != null) {
+            writeSecurityHeaders(request, response);
+        }
         byte[] body;
         try {
             body = request.getInputStream().readNBytes(MAX_BODY_BYTES + 1);

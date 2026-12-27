@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -263,36 +264,67 @@ class RequestSizeLimitFilterTest {
         stream.close();
     }
 
-    /** フォームの形式の POST では、URL の値と本文の値が、両方読めることを確かめる。 */
+    /** フォームの形式の POST では、URL の値と本文の値が、両方読めることを確かめる。形式の大文字は区別しない。 */
     @Test
     void formPostKeepsParameters() {
         MockHttpServletRequest original = new MockHttpServletRequest("POST", "/api/logout");
-        original.setContentType("application/x-www-form-urlencoded; charset=UTF-8");
+        original.setContentType("Application/X-WWW-Form-Urlencoded; charset=UTF-8");
         original.addParameter("a", "url");
 
-        CachedBodyRequest request = cached(original, "a=body&b=%E6%97%A5+x&c&=skip&&d=%zz");
+        CachedBodyRequest request = cached(original, "a=body&b=%E6%97%A5+x&c&&d=日");
 
         assertArrayEquals(new String[] {"url", "body"}, request.getParameterValues("a"));
         assertEquals("url", request.getParameter("a"));
         assertEquals("日 x", request.getParameter("b"));
         assertEquals("", request.getParameter("c"));
-        assertNull(request.getParameter("d"));
+        assertEquals("日", request.getParameter("d"));
         assertNull(request.getParameter("missing"));
-        assertEquals(List.of("a", "b", "c"), Collections.list(request.getParameterNames()));
+        assertEquals(List.of("a", "b", "c", "d"), Collections.list(request.getParameterNames()));
+        // 2回目も同じ中身(読み分けは本文を書き換えない)
+        assertEquals("日 x", request.getParameter("b"));
     }
 
-    /** 読めない文字の扱いが指定されたフォームは、本文の値を使わないことを確かめる。 */
+    /** 読めない組と、1,000 を超える数の値は、サーバーの部品と同じく例外になることを確かめる。 */
     @Test
-    void formPostWithUnknownEncodingHasNoBodyParameters() throws Exception {
-        MockHttpServletRequest original = new MockHttpServletRequest("POST", "/api/logout") {
-            @Override
-            public String getCharacterEncoding() {
-                return "no-such-charset";
-            }
-        };
+    void brokenOrTooManyFormParametersThrow() {
+        MockHttpServletRequest original = new MockHttpServletRequest("POST", "/api/logout");
         original.setContentType("application/x-www-form-urlencoded");
 
-        assertNull(cached(original, "a=1").getParameter("a"));
+        for (String body : new String[] {"a=%zz", "a=%FF", "=x", "a&".repeat(1001)}) {
+            assertThrows(InvalidParameterException.class, () -> cached(original, body).getParameter("a"), body);
+        }
+        assertEquals(1000, cached(original, "a&".repeat(1000)).getParameterValues("a").length);
+        original.addParameter("a", "url");
+        assertThrows(InvalidParameterException.class,
+                () -> cached(original, "a&".repeat(1000)).getParameter("a"));
+    }
+
+    /** 知らない文字の扱いが指定されたフォームも、値を読めることを確かめる。 */
+    @Test
+    void formPostWithUnknownEncodingIsStillRead() {
+        MockHttpServletRequest original = new MockHttpServletRequest("POST", "/api/logout");
+        original.setContentType("application/x-www-form-urlencoded");
+        for (String encoding : new String[] {"no-such-charset", "bad name"}) {
+            original.setCharacterEncoding(encoding);
+
+            assertEquals("1", cached(original, "a=1").getParameter("a"));
+        }
+    }
+
+    /** 大きさを知らせない分割の要求は、読み始める前に守りのヘッダーを付け、それ以外は付けないことを確かめる。 */
+    @Test
+    void securityHeadersAreSetBeforeReadingChunkedBody() throws Exception {
+        for (boolean chunked : new boolean[] {true, false}) {
+            MockHttpServletResponse sent = new MockHttpServletResponse();
+            Sent request = new Sent(-1, bytes(1));
+            if (chunked) {
+                request.addHeader("Transfer-Encoding", "chunked");
+            }
+
+            filter.doFilter(request, sent, chain);
+
+            assertEquals(chunked, sent.getHeader("Cache-Control") != null);
+        }
     }
 
     /** フォームの形式の POST でなければ、本文を値にしないことを確かめる。 */
