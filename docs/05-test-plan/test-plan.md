@@ -10,30 +10,46 @@
 | 段 | 中身 | 動かすところ |
 |---|---|---|
 | T-1 | 単体のテスト（部品を1つずつ確かめる） | 手元と CI（GitHub の上で自動でテストを動かす仕組み） |
-| T-1b | 結合のテスト（部品をつないで確かめる） | 手元と CI |
+| T-1b | 結合のテスト（部品をつないで確かめる） | 手元と CI。本物の PostgreSQL を使うものは、CI。手元は、動かしたいときだけ |
 | T-2 | 層の決まりのテスト | 手元と CI |
 | T-3 | E2E テスト（端から端まで通すテスト。画面は除く） | CI。手元は、動かしたいときだけ |
 | T-4 | 画面の自動テスト（ブラウザーを動かして画面を通す） | CI（E2E テストと同じ時）。手元は、動かしたいときだけ |
 | T-5 | 公開の前の確認 | Cloud Run（Google のアプリを動かすサービス）の上 |
 
+### 段と置き場所
+
+テストのコードは `src/test/` の下に置き、置き場所（ソースの根）を4つに分ける。下の表の `…` は、パッケージ `com/example/expense` である。
+
+| 置き場所 | 段 | 下の分け方 |
+|---|---|---|
+| `src/test/unit/java/…` | T-1 と T-2 | `controller`、`service`、`dto`、`config`、`mail`、`job`、`tool`（本番と同じパッケージ）、`architecture`（T-2）、`screen`。起動のクラスのテストは、本番と同じくパッケージの根 |
+| `src/test/integration/java/…` | T-1b | `auth`、`application`、`notification`、`startup`、`screen`、`repository`、`database` |
+| `src/test/e2e/java/…` | `api` は T-3、`screen` は T-4 | `api`（サーバーの入口から通す）、`screen`（ブラウザーの画面から通す） |
+| `src/test/support/java/…` | テストで共通に使う部品（テストは置かない） | `support` |
+
+- テストの設定のファイル（`src/test/resources/`）は、どの段でも同じ場所に置く。
+- 単体のテストのうち、本番の部品を確かめるものは、パッケージを本番と同じにする。ほかのパッケージから呼べない（`public` でない）ものを、本番のコードを変えずに呼べるようにするためである。
+- 単体と結合の線引き: 業務の処理を持つ本物のサービスやデータベースをつなぐもの、アプリ全体を起こすものは、結合のテストとする。設定1つだけを組み立てて確かめるものは、単体のテストとする。記録や応答を書くだけの部品を本物で使うものも、単体のテストとする。
+
 ### T-1: 単体のテスト
 
 - メソッド（処理のまとまり）を持つクラス（プログラムの部品）のすべてに入れる。コントローラー（要求の受け口）、サービス（業務ルールを受け持つ部品）、メール送信の部品、設定のうち処理を持つもの、起動のときの利用する人の登録、知らせ直しのジョブの入口などである。ジョブは、Cloud Run のジョブで、画面の要求を受けるサービスとは別に、決まった時刻に起こされ、処理をして終わるプログラムである。
 - データを入れるだけのクラス（データベースの表の形、API の入力と応答の形）には入れない（合格の基準の K-4）。
-- リポジトリ（データの読み書きの部品）は、約束（インターフェース）だけを書く部品で、データベースがなければ確かめられないので、それ自体には入れない。本物の動きは、T-3 で確かめる。
+- リポジトリ（データの読み書きの部品）は、約束（インターフェース）だけを書く部品で、データベースがなければ確かめられないので、それ自体には入れない。本物の動きは、本物の PostgreSQL を使う結合のテスト（T-1b）で確かめる。
 - 手元のメモリの上だけで動かし、外のデータベースも Docker（アプリやデータベースを手元で立てる道具）も使わない。
 - サービスのテストは、リポジトリの約束に、メモリの上の偽物をつなぐ。
-- データベースが要る単体のテスト（アプリ全体を起こすテストなど）は、メモリの上で動くデータベース H2 を、PostgreSQL に似せる設定で使う。
+- データベースが要る単体のテストは、メモリの上で動くデータベース H2 を、PostgreSQL に似せる設定で使う。アプリ全体を起こすテストは、単体のテストではなく、結合のテスト（T-1b）に置く。
 - メール送信は、メール送信の偽の部品（本物のメールを送らない、テスト用の部品）を使う。
 
 ### T-1b: 結合のテスト
 
 - 密接に関係する部品の間の、データの流れと、受け渡すデータの中身を確かめる。
-- 単体のテストと同じく、手元のメモリの上だけで動かし、外のデータベースも Docker も使わない。データベースの本物の動きは、E2E テスト（T-3）で確かめる。
-- データベースが要る結合のテストは、単体のテストの延長として、単体のテストと同じ H2（メモリの上で動くデータベース）を、PostgreSQL に似せる設定で使う。
+- 結合のテストには、H2（メモリの上で動くデータベース）を使うものと、本物の PostgreSQL を使うものがある。
+  - **H2 を使うもの:** 単体のテストと同じく、手元のメモリの上だけで動かし、外のデータベースも Docker も使わない。データベースが要る場合は、単体のテストの延長として、単体のテストと同じ H2 を、PostgreSQL に似せる設定で使う。
+  - **本物の PostgreSQL を使うもの:** リポジトリの読み書き、表の作り、データベースへの接続を確かめる。置き場所は `repository` と `database` である。データベースの本物の動きは、ここと E2E テスト（T-3）で確かめる。
 - つなぐ部品は本物を使い、つながない外の部品（リポジトリ、メール送信）は偽物に差し替える。例: 受け口（コントローラー）と業務の処理（サービス）をつないで、入力から応答までのデータを確かめる。
-- ファイルの名前は、終わりを `IntegrationTest` にする。単体のテストと同じ仕組み（surefire。組み立ての道具 Maven の、単体のテストを動かす部品）で動き、分岐を数える記録（合格の基準の K-3）にそのまま入る。E2E テストのファイルの名前は、終わりを `IT` にする。画面の自動テスト（T-4）は、`screen` の置き場所の下の、終わりが `ScreenIT` の名前にし、E2E テスト（T-3）と見分ける。
-- 実行の結果は、テストのクラスごとに、クラスの名前つきで記録に残る。名前の終わりの `IntegrationTest` で、結合のテストとして実行されたことが分かる。K-3 の記録は、通った分岐を合わせて数えるためのもので、どのテストを実行したかの記録ではない。
+- ファイルの名前は、H2 を使うものは終わりを `IntegrationTest` にする。単体のテストと同じ仕組み（surefire。組み立ての道具 Maven の、単体のテストを動かす部品）で動き、分岐を数える記録（合格の基準の K-3）にそのまま入る。本物の PostgreSQL を使うものは、終わりを `IT` にする。E2E テストと同じ仕組み（failsafe。Maven の、データベースなどを使うテストを動かす部品）で動き、分岐を数える記録には入らない。E2E テストのファイルの名前も、終わりを `IT` にする。画面の自動テスト（T-4）は、E2E の `screen` の置き場所の下の、終わりが `ScreenIT` の名前にし、E2E テスト（T-3）と見分ける。
+- 実行の結果は、テストのクラスごとに、クラスの名前つきで記録に残る。名前の終わりの `IntegrationTest` と、パッケージの `repository`、`database` で、結合のテストとして実行されたことが分かる。K-3 の記録は、通った分岐を合わせて数えるためのもので、どのテストを実行したかの記録ではない。
 
 ### T-2: 層の決まりのテスト
 
@@ -42,22 +58,23 @@
 
 ### T-3: E2E テスト
 
-- バックエンド（サーバー側のプログラム）からデータベースまでを、業務の流れの順に通して確かめる。
+- バックエンド（サーバー側のプログラム）の API からデータベースまでを、業務の流れの順に通して確かめる。
 - 目的は、画面だけを除いた、本物のサーバー側の動きを正確に確かめることである。データベースへの読み書きができることと流れに加えて、実際のデータを流し入れ、想定どおりの結果がデータベースに書き込まれていることを確かめる。
-- リポジトリは、約束（インターフェース）だけの部品で、単体のテストでも、結合のテスト（T-1b）でも確かめられないので、E2E テストで確かめる。
+- リポジトリと表の作りだけを確かめるテストは、全体を通さないので、E2E テストではなく、本物の PostgreSQL を使う結合のテスト（T-1b）とする。
 - すべての処理を E2E テストで確かめることはしない。トランザクションなどで守る重要な処理と、このシステムを作る主な部品に関わるところに絞る。下の対応表で段に T-3 がある項目のうち、どれに絞るかは、機能ごとに決める。ログインの機能の分は、下の「ログインの機能の E2E テストの絞り込み」のとおりである。ほかの機能の分は、対応表のとおりに確かめる。
-- テストが通った範囲の率（割合）は気にせず、主な処理が確かめられているかを見る。通らない分岐の基準（合格の基準の K-3）は、単体のテストと、結合のテスト（T-1b）で満たし、E2E テストの記録は数えない。
+- テストが通った範囲の率（割合）は気にせず、主な処理が確かめられているかを見る。通らない分岐の基準（合格の基準の K-3）は、単体のテストと、H2 を使う結合のテスト（T-1b）で満たし、E2E テストの記録は数えない。
 
 #### ログインの機能の E2E テストの絞り込み
 
-- E2E テストで確かめる: 利用する人の表とログインの状態の表の作り、利用する人のリポジトリ、ログインから自分の確認とログアウトまでの流れ、ログインの状態の作り直しと30分の指定、合言葉のない送信の拒否、続けて失敗してログインできなくなること（同時の送信を含む）、失敗の応答が同じであること、起動のときの登録（書き換えないこと、同時の登録）、挙げていない入口と `/error`、本物のサーバーでのエラーの返り方。
+- 本物の PostgreSQL を使う結合のテスト（T-1b）で確かめる: 利用する人の表とログインの状態の表の作り、利用する人のリポジトリ。
+- E2E テストで確かめる: ログインから自分の確認とログアウトまでの流れ、ログインの状態の作り直しと30分の指定、合言葉のない送信の拒否、続けて失敗してログインできなくなること（同時の送信を含む）、失敗の応答が同じであること、起動のときの登録（書き換えないこと、同時の登録）、挙げていない入口と `/error`、本物のサーバーでのエラーの返り方。
 - 単体と結合のテストで確かめ、E2E テストには入れない: E-7、G-3、G-6、G-8。
 - 上の2つに挙げていない項目で、この機能に当たる段が T-3 の行は、対応表のとおり E2E テストでも確かめる。
 - 時間の境目（14分59秒と15分、29分59秒と30分）は、W-1 のとおり、単体と結合のテストで確かめる。
 
-#### T-3 の中の分け方
+#### データベースを使うテストの分け方（T-1b と T-3）
 
-失敗したときに、原因が、データベースの表の作り、リポジトリ、バックエンドのほかの部品のどれにあるかを切り分けられるように、E2E テストを次の3つに分ける。データベースの中身の確かめは、リポジトリを通さず、直接読み出して行う。3つは、それぞれ自分で使うデータを用意し、ほかのテストが残したデータに頼らない。
+失敗したときに、原因が、データベースの表の作り、リポジトリ、バックエンドのほかの部品のどれにあるかを切り分けられるように、本物の PostgreSQL を使うテストを次の3つに分ける。表の作りとリポジトリは結合のテスト（T-1b）、通しは E2E テスト（T-3）である。データベースの中身の確かめは、リポジトリを通さず、直接読み出して行う。3つは、それぞれ自分で使うデータを用意し、ほかのテストが残したデータに頼らない。
 
 | 分け方 | 通すもの | 確かめること |
 |---|---|---|
@@ -87,7 +104,7 @@
 
 #### 使うデータベースと部品
 
-- データベースは、本物の PostgreSQL 18 を使う。CI では、GitHub のサービスのコンテナ（テストの間だけデータベースを立てる機能）で立てる。手元で動かしたいときだけ、Docker Desktop で PostgreSQL を立てる。
+- E2E テストと、本物の PostgreSQL を使う結合のテスト（T-1b）のデータベースは、本物の PostgreSQL 18 を使う。CI では、GitHub のサービスのコンテナ（テストの間だけデータベースを立てる機能）で立てる。手元で動かしたいときだけ、Docker Desktop で PostgreSQL を立てる。
 - CI のサービスのコンテナに渡す PostgreSQL のパスワードは、その場限りの試験の値とし、本物の秘密と同じ値にしない。
 - メール送信は、メール送信の偽の部品を使う。
 
@@ -95,7 +112,7 @@
 
 画面の自動テスト。Playwright for Java（Chromium）で、アプリを起こし、本物の PostgreSQL（`e2e` のプロファイル）を使い、E2E テストと同じ時に CI で流す。手元は、動かしたいときだけである。
 
-- ファイルは、テストの `screen` の置き場所に置き、名前の終わりを `ScreenIT` にする。
+- ファイルは、テストの E2E の `screen` の置き場所（`src/test/e2e/java/` の下）に置き、名前の終わりを `ScreenIT` にする。
 - メール送信は、メール送信の偽の部品を使う。テストは、自分で使うデータを用意する。
 - 画面の操作だけでは起こせないエラーの表示は、ブラウザーの側で要求や応答を差し替えて確かめる。
 - JavaScript だけの単体のテストは置かない。
@@ -153,7 +170,7 @@ CI の必須のチェックのジョブの最後で、コンテナのイメー�
 
 ### 実装のときに確かめること
 
-- 単体と結合のテストで使う H2 で、ログインの状態の表の列の型（バイトの並びを入れる bytea）や、空白だけの内容を拒む制約が、そのまま動くか。
+- 単体のテストと、H2 を使う結合のテストで使う H2 で、ログインの状態の表の列の型（バイトの並びを入れる bytea）や、空白だけの内容を拒む制約が、そのまま動くか。
 - 時計を進める作りが、Spring Session の30分の期限にも効くか（W-1）。
 
 ## 合格の基準
@@ -169,8 +186,8 @@ CI で、すべてのテストが通る。
 ### K-3: 一度も通らない分岐がない
 
 - テストで一度も通らなかった分岐（`if` と `switch` で分かれる道。例外の処理は数えない）を、JaCoCo（テストがコードのどこを通ったかを数える道具）で数える。
-- 単体のテストと、結合のテスト（T-1b）の記録を合わせて数える。E2E テストの記録は数えない。結合のテストは、単体のテストと同じ仕組み（surefire）で動くので、同じ記録に入る。
-- リポジトリは、約束（インターフェース）だけの部品で、こちらで書いた分岐を持たないので、数える対象にならない。本物の動きは、T-3 の E2E テストで確かめる。
+- 単体のテストと、H2 を使う結合のテスト（T-1b）の記録を合わせて数える。数えるのは、surefire が動かすテストの記録だけである。H2 を使う結合のテストは、単体のテストと同じ仕組み（surefire）で動くので、同じ記録に入る。本物の PostgreSQL を使う結合のテストと E2E テストは、failsafe が動かすので、数えない。
+- リポジトリは、約束（インターフェース）だけの部品で、こちらで書いた分岐を持たないので、数える対象にならない。本物の動きは、本物の PostgreSQL を使う結合のテスト（T-1b）で確かめる。
 - そうした分岐が1つでもあれば、CI を失敗にする。
 - 分岐を数えるのは Java だけである。画面のプログラム（JavaScript）の処理は、画面の自動テスト（T-4）で確かめる。
 - 残す理由がある分岐（Java が自動で作るコードなど）は、理由を書いて、数える対象から外す。
@@ -189,8 +206,8 @@ CI で、すべてのテストが通る。
 | テスト | 目的 | 要るかを判断するとき |
 |---|---|---|
 | 単体のテスト（T-1） | 業務の要件と仕様に合った処理になっていることを確かめる | 処理を持つメソッドができたとき。処理を持つメソッドには、必ず実装する |
-| 結合のテスト（T-1b） | 密接に関係する部品の間の、データの流れと、受け渡すデータの中身を確かめる | 部品の間でデータを受け渡す処理ができたとき |
-| E2E テスト（T-3） | バックエンドからデータベースまでの全体の流れと、流し入れたデータが想定どおりにデータベースに書き込まれることを、合うデータと合わないデータで確かめる | 重要な処理か、主な部品に関わる流れができたとき。リポジトリの読み書きと、表ができたときは、必ず |
+| 結合のテスト（T-1b） | 密接に関係する部品の間の、データの流れと、受け渡すデータの中身を確かめる。本物の PostgreSQL を使うものは、リポジトリの読み書きと、表の作りを確かめる | 部品の間でデータを受け渡す処理ができたとき。リポジトリの読み書きと、表ができたときは、必ず |
+| E2E テスト（T-3） | バックエンドからデータベースまでの全体の流れと、流し入れたデータが想定どおりにデータベースに書き込まれることを、合うデータと合わないデータで確かめる | 重要な処理か、主な部品に関わる流れができたとき |
 | 画面の自動テスト（T-4） | 画面の操作から API とデータベースまでがつながり、仕様で決めた画面の動きになることを確かめる。分岐は数えない（分岐を数えるのは Java だけ） | 画面か、画面のプログラムの処理ができたとき |
 
 - 単体のテストは、処理を持たないもの（まだない部品、データを入れるだけの部品、約束（インターフェース）だけの部品）には要らない。層の決まりのテスト（T-2）は、まだ実装がない層を調べない。
@@ -261,31 +278,33 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 仕様と設計の各項目を、どの段のテストで確かめるかを示す。テストの名前は、実装の段で埋める。
 
+T-1 には、H2 を使う結合のテストも含めて書いている。本物の PostgreSQL を使う結合のテストは、T-1b と書く。
+
 ### 機能の要件
 
 | 番号 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
 | F-1 | 申請者が、金額と内容を示して申請できる | T-1、T-3、T-5 | `ApplicationServiceTest.appliesAsLoggedInUser`、`ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationFlowIT.applyListAndDetail` |
-| F-2 | 承認者が、申請中の申請を確かめて、承認か却下ができる | T-1、T-3、T-5 | `ApplicationServiceTest.listsPendingExceptOwn`、`ApplicationFlowIntegrationTest.listsPendingApplicationsOfOthers`、`ApplicationFlowIT.pendingListHasOnlyOthersPending`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers`、`ApplicationServiceTest.approverSeesPendingApplicationOfOthers`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
-| F-3 | 申請者が、自分の申請の状態を確かめられる | T-1、T-3 | `ApplicationServiceTest.listsOwnApplications`、`ApplicationServiceTest.showsOwnDetail`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationRepositoryIT.readsOnlyOwnApplications` |
-| F-4 | 状態は申請中で始まり、承認済みか却下にだけ変わる | T-1、T-3 | `ApplicationServiceTest.appliesAsLoggedInUser`、`ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationRepositoryIT.insertsAndReturnsId`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationFlowIntegrationTest.refusalsChangeNothing` |
-| F-5 | 承認か却下が決まったら、申請者にメールで知らせる | T-1、T-3、T-5 | `NotificationServiceTest.buildsMailText`、`ResendMailSenderTest.passesValuesAsPlainText`、`NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach`、`NotificationFlowIT.approveAndRejectSendNotification`、`NotificationRepositoryIT.readsMailSource` |
+| F-2 | 承認者が、申請中の申請を確かめて、承認か却下ができる | T-1、T-1b、T-3、T-5 | `ApplicationServiceTest.listsPendingExceptOwn`、`ApplicationFlowIntegrationTest.listsPendingApplicationsOfOthers`、`ApplicationFlowIT.pendingListHasOnlyOthersPending`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers`、`ApplicationServiceTest.approverSeesPendingApplicationOfOthers`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
+| F-3 | 申請者が、自分の申請の状態を確かめられる | T-1、T-1b、T-3 | `ApplicationServiceTest.listsOwnApplications`、`ApplicationServiceTest.showsOwnDetail`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationRepositoryIT.readsOnlyOwnApplications` |
+| F-4 | 状態は申請中で始まり、承認済みか却下にだけ変わる | T-1、T-1b、T-3 | `ApplicationServiceTest.appliesAsLoggedInUser`、`ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationRepositoryIT.insertsAndReturnsId`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationFlowIntegrationTest.refusalsChangeNothing` |
+| F-5 | 承認か却下が決まったら、申請者にメールで知らせる | T-1、T-1b、T-3、T-5 | `NotificationServiceTest.buildsMailText`、`ResendMailSenderTest.passesValuesAsPlainText`、`NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach`、`NotificationFlowIT.approveAndRejectSendNotification`、`NotificationRepositoryIT.readsMailSource` |
 | F-6 | 知らせが届かなくても、承認と却下は成立する | T-1、T-3、T-5 | `NotificationServiceTest.repositoryFailuresDoNotPropagateAfterDecision`、`NotificationServiceTest.senderExceptionIsTreatedAsNotSent`、`NotificationFlowIntegrationTest.sendFailureStillSucceeds`、`NotificationFlowIntegrationTest.recordingFailureStillSucceeds`、`NotificationFlowIT.failsOnceThenSentByJob` |
-| F-7 | 届かなかった知らせを、あとで知らせ直す | T-1、T-3、T-5 | `NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationFlowIntegrationTest.jobSendsAllDueOnce`、`NotificationFlowIT.failsOnceThenSentByJob`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`NotificationRepositoryIT.writesResults` |
-| F-8 | 自分の申請は、自分で承認も却下もできない | T-1、T-3 | `ApplicationServiceTest.refusesInDecidedOrder`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
-| F-9 | 扱った承認者と日時を残し、申請者も見られる | T-1、T-3 | `ApplicationServiceTest.listsOwnApplications`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationRepositoryIT.readsOnlyOwnApplications`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
+| F-7 | 届かなかった知らせを、あとで知らせ直す | T-1、T-1b、T-3、T-5 | `NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationFlowIntegrationTest.jobSendsAllDueOnce`、`NotificationFlowIT.failsOnceThenSentByJob`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`NotificationRepositoryIT.writesResults` |
+| F-8 | 自分の申請は、自分で承認も却下もできない | T-1、T-1b、T-3 | `ApplicationServiceTest.refusesInDecidedOrder`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
+| F-9 | 扱った承認者と日時を残し、申請者も見られる | T-1、T-1b、T-3 | `ApplicationServiceTest.listsOwnApplications`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationRepositoryIT.readsOnlyOwnApplications`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
 
 ### 業務ルール
 
 | 番号 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| BR-1 | 申請の状態の移り方 | T-1、T-3 | `ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.concurrentDecisionsDecideOnlyOnce` |
-| BR-2 | 承認と却下は、承認者の役割を持つ人だけ | T-1、T-3 | `ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`SecurityErrorHandlersRoleTest.roleRestrictedEntriesReturnE3` |
-| BR-3 | 自分の申請は、承認も却下もできない | T-1、T-3 | `ApplicationServiceTest.refusesInDecidedOrder`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationServiceTest.listsPendingExceptOwn`、`ApplicationFlowIntegrationTest.listsPendingApplicationsOfOthers`、`ApplicationFlowIT.pendingListHasOnlyOthersPending`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers` |
+| BR-1 | 申請の状態の移り方 | T-1、T-1b、T-3 | `ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.concurrentDecisionsDecideOnlyOnce` |
+| BR-2 | 承認と却下は、承認者の役割を持つ人だけ | T-1、T-3 | `ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`SecurityErrorHandlersTest.roleRestrictedEntriesReturnE3` |
+| BR-3 | 自分の申請は、承認も却下もできない | T-1、T-1b、T-3 | `ApplicationServiceTest.refusesInDecidedOrder`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationServiceTest.listsPendingExceptOwn`、`ApplicationFlowIntegrationTest.listsPendingApplicationsOfOthers`、`ApplicationFlowIT.pendingListHasOnlyOthersPending`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers` |
 | BR-4 | 両方の役割を持てる | T-1、T-3 | `LoginServiceTest.successReturnsUserAfterMatchingThenRecording`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`ApplicationFlowIntegrationTest.roleDecidesWhichEntriesCanBeUsed`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.pendingListHasOnlyOthersPending` |
-| BR-5 | 知らせが届かないときの扱い（成立、知らせ直し、回数の上限） | T-1、T-3、T-5 | `NotificationFlowIntegrationTest.sendFailureStillSucceeds`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationRepositoryIT.writesResults`、`NotificationFlowIT.failsOnceThenSentByJob` |
+| BR-5 | 知らせが届かないときの扱い（成立、知らせ直し、回数の上限） | T-1、T-1b、T-3、T-5 | `NotificationFlowIntegrationTest.sendFailureStillSucceeds`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationRepositoryIT.writesResults`、`NotificationFlowIT.failsOnceThenSentByJob` |
 | BR-6 | 取り消しと直しはできない（その API と操作がない） | T-1、T-5 | `ApplicationFlowIntegrationTest.changeMethodsAreDenied`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIntegrationTest.refusalsChangeNothing` |
-| BR-7 | 他人の申請は、見ることも変えることもできない（承認者の例外を除く） | T-1、T-3 | `ApplicationServiceTest.hiddenDetailIsEmptyAndRecorded`、`ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationRepositoryIT.readsOnlyOwnApplications`、`ApplicationServiceTest.approverSeesPendingApplicationOfOthers`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers`、`ApplicationServiceTest.listsPendingExceptOwn`、`ApplicationFlowIntegrationTest.listsPendingApplicationsOfOthers`、`ApplicationFlowIT.pendingListHasOnlyOthersPending` |
+| BR-7 | 他人の申請は、見ることも変えることもできない（承認者の例外を除く） | T-1、T-1b、T-3 | `ApplicationServiceTest.hiddenDetailIsEmptyAndRecorded`、`ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationRepositoryIT.readsOnlyOwnApplications`、`ApplicationServiceTest.approverSeesPendingApplicationOfOthers`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers`、`ApplicationServiceTest.listsPendingExceptOwn`、`ApplicationFlowIntegrationTest.listsPendingApplicationsOfOthers`、`ApplicationFlowIT.pendingListHasOnlyOthersPending` |
 
 ### 非機能の要件
 
@@ -300,16 +319,16 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 | 番号 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| API-1 | ログイン | T-1、T-3 | `ControllerTest.successCreatesNewSessionWithToken`、`ControllerTest.failureDoesNotTouchSession`、`AuthFlowIntegrationTest.loginMeLogout`、`AuthFlowIntegrationTest.loginWhileLoggedInSucceedsAndReplacesState`、`AuthFlowIntegrationTest.failedLoginWhileLoggedInKeepsState`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`LoginFlowIT.loggedInPersonCanLoginAgain`、`AuthFlowIntegrationTest.wrongContentTypeHasNoBody` |
-| API-2 | ログアウト | T-1、T-3 | `ControllerTest.logoutInvalidatesSession`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
-| API-3 | 自分の表示の名前と役割 | T-1、T-3 | `ControllerTest.meAndCsrfToken`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
-| API-4 | 経費の申請 | T-1、T-3 | `ApplicationControllerTest.contentOf200CodePointsIsPassed`、`ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationFlowIntegrationTest.writeFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.writeFailureReturnsOnlyInquiryNumber` |
+| API-1 | ログイン | T-1、T-3 | `AuthControllerTest.successCreatesNewSessionWithToken`、`AuthControllerTest.failureDoesNotTouchSession`、`AuthFlowIntegrationTest.loginMeLogout`、`AuthFlowIntegrationTest.loginWhileLoggedInSucceedsAndReplacesState`、`AuthFlowIntegrationTest.failedLoginWhileLoggedInKeepsState`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`LoginFlowIT.loggedInPersonCanLoginAgain`、`AuthFlowIntegrationTest.wrongContentTypeHasNoBody` |
+| API-2 | ログアウト | T-1、T-3 | `AuthControllerTest.logoutInvalidatesSession`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
+| API-3 | 自分の表示の名前と役割 | T-1、T-3 | `AuthControllerTest.meAndCsrfToken`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
+| API-4 | 経費の申請 | T-1、T-3 | `ApplicationControllerIntegrationTest.contentOf200CodePointsIsPassed`、`ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationFlowIntegrationTest.writeFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.writeFailureReturnsOnlyInquiryNumber` |
 | API-5 | 自分の申請の一覧 | T-1、T-3 | `ApplicationServiceTest.listsOwnApplications`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIT.applyListAndDetail` |
-| API-6 | 申請中の申請の一覧 | T-1、T-3 | `ApplicationServiceTest.listsPendingExceptOwn`、`ApplicationFlowIntegrationTest.listsPendingApplicationsOfOthers`、`ApplicationFlowIT.pendingListHasOnlyOthersPending`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers` |
-| API-7 | 申請の詳細 | T-1、T-3 | `ApplicationControllerTest.hiddenDetailIsNotFound`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationServiceTest.approverSeesPendingApplicationOfOthers`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers` |
-| API-8 | 承認 | T-1、T-3 | `ApplicationControllerTest.refusalReasonsBecomeDecidedResponses`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationFlowIntegrationTest.handleFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.concurrentDecisionsDecideOnlyOnce`、`ApplicationFlowIT.handleFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.decisionIgnoresAnyBody`、`ApplicationFlowIT.decisionBodyLimit` |
-| API-9 | 却下 | T-1、T-3 | `ApplicationControllerTest.refusalReasonsBecomeDecidedResponses`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationFlowIntegrationTest.handleFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.concurrentDecisionsDecideOnlyOnce`、`ApplicationFlowIT.handleFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.decisionIgnoresAnyBody`、`ApplicationFlowIT.decisionBodyLimit` |
-| API-10 | 合言葉の受け取り | T-1、T-3 | `ControllerTest.meAndCsrfToken`、`AuthFlowIntegrationTest.csrfTokenResponseHasTokenAndHeaderName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
+| API-6 | 申請中の申請の一覧 | T-1、T-1b、T-3 | `ApplicationServiceTest.listsPendingExceptOwn`、`ApplicationFlowIntegrationTest.listsPendingApplicationsOfOthers`、`ApplicationFlowIT.pendingListHasOnlyOthersPending`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers` |
+| API-7 | 申請の詳細 | T-1、T-1b、T-3 | `ApplicationControllerIntegrationTest.hiddenDetailIsNotFound`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationServiceTest.approverSeesPendingApplicationOfOthers`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers` |
+| API-8 | 承認 | T-1、T-1b、T-3 | `ApplicationControllerTest.refusalReasonsBecomeDecidedResponses`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationFlowIntegrationTest.handleFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.concurrentDecisionsDecideOnlyOnce`、`ApplicationFlowIT.handleFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.decisionIgnoresAnyBody`、`ApplicationFlowIT.decisionBodyLimit` |
+| API-9 | 却下 | T-1、T-1b、T-3 | `ApplicationControllerTest.refusalReasonsBecomeDecidedResponses`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationFlowIntegrationTest.handleFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.concurrentDecisionsDecideOnlyOnce`、`ApplicationFlowIT.handleFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.decisionIgnoresAnyBody`、`ApplicationFlowIT.decisionBodyLimit` |
+| API-10 | 合言葉の受け取り | T-1、T-3 | `AuthControllerTest.meAndCsrfToken`、`AuthFlowIntegrationTest.csrfTokenResponseHasTokenAndHeaderName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 
 ### エラー
 
@@ -317,13 +336,13 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 | 番号 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| E-1 | 偽の送信とみなしたら 403。何も変えない | T-1、T-3 | `ConfigPartsTest.csrfFailureReturnsE1`、`AuthFlowIntegrationTest.missingOrWrongTokenIsRejectedWithoutChange`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.requestWithoutTokenChangesNothing`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.forgedAndAnonymousDecisionsChangeNothing` |
-| E-2 | ログインしていないと 401 | T-1、T-3 | `ConfigPartsTest.entryPointReturnsE2`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.forgedAndAnonymousDecisionsChangeNothing` |
-| E-3 | 役割が足りないと 403 | T-1、T-3 | `SecurityErrorHandlersRoleTest.roleRestrictedEntriesReturnE3`、`ApplicationFlowIntegrationTest.roleDecidesWhichEntriesCanBeUsed`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole` |
+| E-1 | 偽の送信とみなしたら 403。何も変えない | T-1、T-3 | `SecurityErrorHandlersTest.csrfFailureReturnsE1`、`AuthFlowIntegrationTest.missingOrWrongTokenIsRejectedWithoutChange`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.requestWithoutTokenChangesNothing`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.forgedAndAnonymousDecisionsChangeNothing` |
+| E-2 | ログインしていないと 401 | T-1、T-3 | `SecurityErrorHandlersTest.entryPointReturnsE2`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.forgedAndAnonymousDecisionsChangeNothing` |
+| E-3 | 役割が足りないと 403 | T-1、T-3 | `SecurityErrorHandlersTest.roleRestrictedEntriesReturnE3`、`ApplicationFlowIntegrationTest.roleDecidesWhichEntriesCanBeUsed`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole` |
 | E-4 | 申請がないか、見る権限がないと 404 | T-1、T-3 | `ApplicationServiceTest.hiddenDetailIsEmptyAndRecorded`、`ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationServiceTest.refusesInDecidedOrder`、`ApplicationServiceTest.zeroUpdatedRowsIsNotFound`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationFlowIT.concurrentDecisionsDecideOnlyOnce` |
 | E-5 | 申請中でない申請の承認か却下は 409 | T-1、T-3 | `ApplicationServiceTest.refusesInDecidedOrder`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.refusedDecisionsChangeNothing` |
 | E-6 | 自分の申請の承認か却下は 403 | T-1、T-3 | `ApplicationServiceTest.refusesInDecidedOrder`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.refusedDecisionsChangeNothing` |
-| E-7 | 入力が正しくないと 400 | T-1、T-3 | `InputRulesTest.loginRequestReportsInvalidFields`、`InputRulesTest.loginRequestAcceptsBoundaries`、`AuthFlowIntegrationTest.invalidInputReturnsFieldNamesOnlyAndIsNotCounted`、`AuthFlowIntegrationTest.lengthLimitsAreCountedInCodePoints`、`AuthFlowIntegrationTest.spacesAreNotTrimmed`、`InputRulesTest.spaceRangeIncludesNoBreakSpaces`、`InputRulesTest.unpairedSurrogateIsDetected`、`InputRulesTest.loginRequestRejectsNonTextAndUnpairedSurrogate`、`ControllerTest.unreadableLoginBodyIsInvalidInput`、`AuthFlowIntegrationTest.unreadableOrNullBodyIsInvalidInput`、`AuthFlowIntegrationTest.nonTextValuesAreInvalidInputAndNotCounted`、`AuthFlowIntegrationTest.unpairedSurrogateIsInvalidInputAndNotCounted`、`LoginBreakerIntegrationTest.unpairedSurrogatePasswordIsNotAnUnexpectedError`、`LoginBreakerIntegrationTest.loginNameOfOtherSpacesOnlyIsBlank`、`ApplicationServiceTest.rejectsInvalidValues`、`ApplicationControllerTest.contentOf201CodePointsIsRejected`、`ApplicationControllerTest.unreadableBodyIsInvalidInput`、`ApplicationFlowIntegrationTest.rejectsInvalidInput`、`ApplicationFlowIT.invalidInputIsNotWritten` |
+| E-7 | 入力が正しくないと 400 | T-1、T-3 | `LoginRequestTest.loginRequestReportsInvalidFields`、`LoginRequestTest.loginRequestAcceptsBoundaries`、`AuthFlowIntegrationTest.invalidInputReturnsFieldNamesOnlyAndIsNotCounted`、`AuthFlowIntegrationTest.lengthLimitsAreCountedInCodePoints`、`AuthFlowIntegrationTest.spacesAreNotTrimmed`、`InputRulesTest.spaceRangeIncludesNoBreakSpaces`、`InputRulesTest.unpairedSurrogateIsDetected`、`LoginRequestTest.loginRequestRejectsNonTextAndUnpairedSurrogate`、`AuthControllerTest.unreadableLoginBodyIsInvalidInput`、`AuthFlowIntegrationTest.unreadableOrNullBodyIsInvalidInput`、`AuthFlowIntegrationTest.nonTextValuesAreInvalidInputAndNotCounted`、`AuthFlowIntegrationTest.unpairedSurrogateIsInvalidInputAndNotCounted`、`AuthFlowIntegrationTest.unpairedSurrogatePasswordIsNotAnUnexpectedError`、`AuthFlowIntegrationTest.loginNameOfOtherSpacesOnlyIsBlank`、`ApplicationServiceTest.rejectsInvalidValues`、`ApplicationControllerIntegrationTest.contentOf201CodePointsIsRejected`、`ApplicationControllerTest.unreadableBodyIsInvalidInput`、`ApplicationFlowIntegrationTest.rejectsInvalidInput`、`ApplicationFlowIT.invalidInputIsNotWritten` |
 | E-8 | ログインの失敗は、理由にかかわらず同じ 401 | T-1、T-3 | `AuthFlowIntegrationTest.failureResponsesAreTheSame`、`LoginFlowIT.repeatedFailuresLockWithSameResponse` |
 | E-9 | 本文が上限を超えると、ログインと合言葉の確かめより前に 413。大きさを知らせる送り方でも知らせない送り方でも同じで、本文を全部は読まず、何も変えない。ほかの応答と同じ守りのヘッダーが付く。断ったあとも正しい要求を扱える | T-1、T-3 | `RequestSizeLimitFilterTest.declaredOverLimitIsRefusedWithoutReading`、`RequestSizeLimitFilterTest.secureRequestGetsHsts`、`RequestSizeLimitFilterTest.unknownLengthReadsAtMostOneByteOverLimit`、`LoginFlowIT.oversizedIsRefusedBeforeLoginAndForgeryChecks`、`LoginFlowIT.oversizedIsRefusedBeforeWholeBodyArrives`、`LoginFlowIT.oversizedResponseHasSameSecurityHeaders`、`LoginFlowIT.brokenChunkResponseHasSameSecurityHeaders`、`RequestSizeLimitFilterTest.securityHeadersAreSetBeforeReadingChunkedBody`、`ApplicationFlowIT.stillWorksAfterHugeRequests` |
 
@@ -334,13 +353,13 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | 番号 | 中身 | 段 | テストの名前 |
 |---|---|---|---|
 | G-1 | ログインの照合の時間と応答を同じにする（W-2） | T-1、T-3 | `LoginServiceTest.unknownNameStillMatchesOnceWithDummyHash`、`LoginServiceTest.wrongPasswordAndLockedMatchOnce`、`AuthFlowIntegrationTest.failureResponsesAreTheSame`、`LoginFlowIT.repeatedFailuresLockWithSameResponse` |
-| G-2 | Cookie の指定と、暗号化した通信の指定 | T-1、T-5 | `ConfigPartsTest.securityParts`、`AuthFlowIntegrationTest.sessionCookieAttributes`、`AuthFlowIntegrationTest.securityHeadersAndNoCors` |
+| G-2 | Cookie の指定と、暗号化した通信の指定 | T-1、T-5 | `SecurityConfigTest.securityParts`、`AuthFlowIntegrationTest.sessionCookieAttributes`、`AuthFlowIntegrationTest.securityHeadersAndNoCors` |
 | G-3 | ほかのサイトに応答を読ませない | T-1、T-3 | `AuthFlowIntegrationTest.securityHeadersAndNoCors` |
 | G-4 | 予期しないエラーで内部の情報を出さない | T-1、T-3 | `ErrorRecorderTest.writesTypeAndPlaceButNotMessage`、`LoginTimeIntegrationTest.failureToUpdateCountIsUnexpectedErrorAndMakesNoSession`、`LoginFlowIT.unexpectedErrorReturnsOnlyInquiryNumber`、`ApplicationServiceTest.handlingFailurePropagatesWithoutLog`、`ApplicationFlowIntegrationTest.handleFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.handleFailureReturnsOnlyInquiryNumber` |
-| G-5 | 扱った承認者と日時を残す | T-1、T-3 | `ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
+| G-5 | 扱った承認者と日時を残す | T-1、T-1b、T-3 | `ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
 | G-6 | ログインの前の状態を大量に作られることは受け入れる（受け入れる理由である、中身が合言葉だけで、操作しなければ消えることを確かめる） | T-1、T-3 | `SessionExpiryIntegrationTest.stateBeforeLoginAlsoExpiresAndHoldsOnlyToken` |
 | G-7 | わざと失敗を重ねてログインできなくする嫌がらせは受け入れる（ログインできない間の失敗で期限が延びず、期限のあとはログインできることを確かめる） | T-1、T-3 | `LoginAttemptServiceTest.lockedDoesNotChangeAnything`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`LoginFlowIT.repeatedFailuresLockWithSameResponse` |
-| G-8 | 操作の記録を残す。記録に書かないもの（パスワード、合言葉、ログインの状態の番号、API の鍵、メールアドレス、申請の内容、打ち込まれたログインの名前、起動を止めるときの利用する人の一覧の中身）が記録に出ないことは、記録を捕まえて確かめる | T-1、T-3、T-5 | `OperationLogTest.writesUserNumberAndOperation`、`AuthFlowIntegrationTest.operationsAreRecordedWithoutSecrets`、`StartupIntegrationTest.brokenItemStopsStartupWithoutLoggingContent`、`StartupIntegrationTest.unreadableListStopsStartupWithoutLoggingContent`、`OperationLogTest.writesApplicationOperations`、`SecurityErrorHandlersRoleTest.unreadableNumberIsNotWritten`、`ApplicationFlowIntegrationTest.operationsAreRecordedWithoutContentOrTypedText`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`OperationLogTest.writesDecisionOperations`、`ApplicationFlowIntegrationTest.decisionOperationsAreRecorded`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationFlowIT.forgedAndAnonymousDecisionsChangeNothing`、`OperationLogTest.writesNotificationOperations`、`NotificationFlowIntegrationTest.logsResultsWithoutAddressOrContent`、`NotificationFlowIT.approveAndRejectSendNotification`、`MailSwitchIntegrationTest.keyValueIsNotLogged`、`OperationLogTest.writesOversizedOperations`、`RequestSizeLimitFilterTest.declaredOverLimitIsRefusedWithoutReading`、`ApplicationFlowIT.applicationBodyLimit` |
+| G-8 | 操作の記録を残す。記録に書かないもの（パスワード、合言葉、ログインの状態の番号、API の鍵、メールアドレス、申請の内容、打ち込まれたログインの名前、起動を止めるときの利用する人の一覧の中身）が記録に出ないことは、記録を捕まえて確かめる | T-1、T-3、T-5 | `OperationLogTest.writesUserNumberAndOperation`、`AuthFlowIntegrationTest.operationsAreRecordedWithoutSecrets`、`StartupIntegrationTest.brokenItemStopsStartupWithoutLoggingContent`、`StartupIntegrationTest.unreadableListStopsStartupWithoutLoggingContent`、`OperationLogTest.writesApplicationOperations`、`SecurityErrorHandlersTest.unreadableNumberIsNotWritten`、`ApplicationFlowIntegrationTest.operationsAreRecordedWithoutContentOrTypedText`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`OperationLogTest.writesDecisionOperations`、`ApplicationFlowIntegrationTest.decisionOperationsAreRecorded`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationFlowIT.forgedAndAnonymousDecisionsChangeNothing`、`OperationLogTest.writesNotificationOperations`、`NotificationFlowIntegrationTest.logsResultsWithoutAddressOrContent`、`NotificationFlowIT.approveAndRejectSendNotification`、`MailSwitchIntegrationTest.keyValueIsNotLogged`、`OperationLogTest.writesOversizedOperations`、`RequestSizeLimitFilterTest.declaredOverLimitIsRefusedWithoutReading`、`ApplicationFlowIT.applicationBodyLimit` |
 
 ### 設計の値
 
@@ -348,13 +367,13 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 |---|---|---|---|
 | ログインの失敗 | 続けて5回で15分ログインできない。成功で回数が0に戻る。ログインできない間の失敗は数えない | T-1、T-3 | `LoginAttemptServiceTest.fourthFailureCounts`、`LoginAttemptServiceTest.fifthFailureLocksAndResetsCount`、`LoginAttemptServiceTest.lockedDoesNotChangeAnything`、`LoginAttemptServiceTest.deadlineItselfIsNotLocked`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`LoginTimeIntegrationTest.successResetsFailureCount`、`LoginFlowIT.repeatedFailuresLockWithSameResponse`、`LoginFlowIT.concurrentFailuresAreCountedOneByOne` |
 | しばらく操作しないとき | 30分でログインの状態が消える | T-1、T-3 | `SessionExpiryIntegrationTest.remainsAt29Minutes59Seconds`、`SessionExpiryIntegrationTest.expiresAt30Minutes`、`LoginFlowIT.sessionUnusedFor30MinutesIsNotAccepted` |
-| 知らせ直し | 10分ごと、6回まで（合計7回） | T-1、T-3、T-5 | `NotificationServiceTest.failureWritesNextTimeAndRecordsGivingUp`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationRepositoryIT.writesResults`、`MailDisabledIntegrationTest.disabledSenderCountsAsNotSent` |
-| パスワードの照合を同時に行う数 | 4件まで。超えた分は待つ | T-1 | `PasswordHashingTest.atMostFourRunAtOnce`、`PasswordHashingTest.permitIsReturnedWhenMatchingThrows` |
+| 知らせ直し | 10分ごと、6回まで（合計7回） | T-1、T-1b、T-5 | `NotificationServiceTest.failureWritesNextTimeAndRecordsGivingUp`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationRepositoryIT.writesResults`、`MailDisabledIntegrationTest.disabledSenderCountsAsNotSent` |
+| パスワードの照合を同時に行う数 | 4件まで。超えた分は待つ | T-1 | `LimitedPasswordEncoderTest.atMostFourRunAtOnce`、`LimitedPasswordEncoderTest.permitIsReturnedWhenMatchingThrows` |
 | Cloud Run のサービスの台の数の上限 | 1台（設定を読み戻す） | T-5 | |
 | ログインしてからの最長の時間 | 置かない。操作を続けている間は、ログインの状態が続く | T-1 | `SessionExpiryIntegrationTest.noMaximumLifetimeWhileUsed` |
-| 金額の上限 | 1,000,000円は受け付け、超えると E-7 | T-1、T-3 | `ApplicationServiceTest.acceptsBoundaries`、`ApplicationFlowIntegrationTest.acceptsBoundaries`、`ApplicationFlowIntegrationTest.rejectsInvalidInput`、`ApplicationSchemaIT.acceptsValidValues`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationFlowIT.invalidInputIsNotWritten` |
-| 内容の長さの上限 | 200文字は受け付け、超えると E-7 | T-1、T-3 | `ApplicationServiceTest.acceptsBoundaries`、`ApplicationControllerTest.contentOf200CodePointsIsPassed`、`ApplicationControllerTest.contentOf201CodePointsIsRejected`、`ApplicationSchemaIT.acceptsValidValues`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.invalidInputIsNotWritten` |
-| アプリが一緒に送る数の上限 | 5件まで。残りは捨てない。ジョブはすべて送る | T-1、T-3 | `NotificationServiceTest.sendsNewOneFirstThenOthers`、`NotificationServiceTest.jobSendsEveryDueOnceAndContinuesAfterFailure`、`NotificationFlowIntegrationTest.sendsUpToFiveOldestDueWithNewOne`、`NotificationFlowIntegrationTest.jobSendsAllDueOnce`、`NotificationRepositoryIT.readsDueInOrder` |
+| 金額の上限 | 1,000,000円は受け付け、超えると E-7 | T-1、T-1b、T-3 | `ApplicationServiceTest.acceptsBoundaries`、`ApplicationFlowIntegrationTest.acceptsBoundaries`、`ApplicationFlowIntegrationTest.rejectsInvalidInput`、`ApplicationSchemaIT.acceptsValidValues`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationFlowIT.invalidInputIsNotWritten` |
+| 内容の長さの上限 | 200文字は受け付け、超えると E-7 | T-1、T-1b、T-3 | `ApplicationServiceTest.acceptsBoundaries`、`ApplicationControllerIntegrationTest.contentOf200CodePointsIsPassed`、`ApplicationControllerIntegrationTest.contentOf201CodePointsIsRejected`、`ApplicationSchemaIT.acceptsValidValues`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.invalidInputIsNotWritten` |
+| アプリが一緒に送る数の上限 | 5件まで。残りは捨てない。ジョブはすべて送る | T-1、T-1b | `NotificationServiceTest.sendsNewOneFirstThenOthers`、`NotificationServiceTest.jobSendsEveryDueOnceAndContinuesAfterFailure`、`NotificationFlowIntegrationTest.sendsUpToFiveOldestDueWithNewOne`、`NotificationFlowIntegrationTest.jobSendsAllDueOnce`、`NotificationRepositoryIT.readsDueInOrder` |
 | 要求の本文の上限 | 5,120 バイトは通し、5,121 バイトから E-9。バイトの数で数える。大きさを知らせない送り方も同じ境目。上限の中の最も大きい正しい入力は断られない。承認と却下は、上限の中の本文を無視する | T-1、T-3 | `RequestSizeLimitFilterTest.declaredWithinLimitPassesAsIs`、`RequestSizeLimitFilterTest.unknownLengthWithinLimitIsPassedOn`、`LoginFlowIT.onlyDeclaredLengthReachesTheApplication`、`ApplicationFlowIntegrationTest.bodyWithoutLengthIsSavedAsSent`、`LoginFlowIT.loginBodyLimitIsCountedInBytes`、`LoginFlowIT.largestValidLoginBodyIsNotRefused`、`ApplicationFlowIT.applicationBodyLimit`、`ApplicationFlowIT.largestValidApplicationBodyIsAccepted`、`ApplicationFlowIT.decisionBodyLimit` |
 | Cloud SQL の許可するネットワーク | 1つも登録しない（設定を読み戻す） | T-5 | |
 | サービスとジョブのイメージ | 同じイメージを使う（設定を読み戻す） | T-5 | |
@@ -370,8 +389,8 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | いまの状態と操作 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
 | （なし）で申請する | 申請者が行い、申請中になる | T-1、T-3 | `ApplicationServiceTest.appliesAsLoggedInUser`、`ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationFlowIntegrationTest.roleDecidesWhichEntriesCanBeUsed`、`ApplicationFlowIT.applyListAndDetail` |
-| 申請中で承認する | 承認者（自分の申請を除く）が行い、承認済みになる | T-1、T-3 | `ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationFlowIT.concurrentDecisionsDecideOnlyOnce` |
-| 申請中で却下する | 承認者（自分の申請を除く）が行い、却下になる | T-1、T-3 | `ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationFlowIT.concurrentDecisionsDecideOnlyOnce` |
+| 申請中で承認する | 承認者（自分の申請を除く）が行い、承認済みになる | T-1、T-1b、T-3 | `ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationFlowIT.concurrentDecisionsDecideOnlyOnce` |
+| 申請中で却下する | 承認者（自分の申請を除く）が行い、却下になる | T-1、T-1b、T-3 | `ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationFlowIT.concurrentDecisionsDecideOnlyOnce` |
 
 表にない移り方（承認済みや却下からの変化など）が起きないことも、この3行のテストとあわせて確かめる。
 
@@ -387,9 +406,9 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | 自分の表示の名前と役割を確かめる | ログインした人だけができる | T-1、T-3 | `AuthFlowIntegrationTest.loginMeLogout`、`AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
 | 経費の申請をする | 申請者だけができる | T-1、T-3 | `ApplicationFlowIntegrationTest.roleDecidesWhichEntriesCanBeUsed`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing` |
 | 自分の申請の一覧を見る | 申請者だけができる | T-1、T-3 | `ApplicationFlowIntegrationTest.roleDecidesWhichEntriesCanBeUsed`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing` |
-| 申請中の申請の一覧を見る | 承認者だけができる。自分の申請は出ない | T-1、T-3 | `ApplicationServiceTest.listsPendingExceptOwn`、`ApplicationFlowIntegrationTest.listsPendingApplicationsOfOthers`、`ApplicationFlowIT.pendingListHasOnlyOthersPending`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers`、`ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`SecurityErrorHandlersRoleTest.roleRestrictedEntriesReturnE3` |
-| 申請の詳細を見る | 申請者は自分の申請、承認者は申請中の他人の申請 | T-1、T-3 | `ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationServiceTest.approverSeesPendingApplicationOfOthers`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers` |
-| 承認と却下をする | 承認者だけができる。自分の申請は除く | T-1、T-3 | `ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`SecurityErrorHandlersRoleTest.roleRestrictedEntriesReturnE3`、`ApplicationServiceTest.refusesInDecidedOrder`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult` |
+| 申請中の申請の一覧を見る | 承認者だけができる。自分の申請は出ない | T-1、T-1b、T-3 | `ApplicationServiceTest.listsPendingExceptOwn`、`ApplicationFlowIntegrationTest.listsPendingApplicationsOfOthers`、`ApplicationFlowIT.pendingListHasOnlyOthersPending`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers`、`ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`SecurityErrorHandlersTest.roleRestrictedEntriesReturnE3` |
+| 申請の詳細を見る | 申請者は自分の申請、承認者は申請中の他人の申請 | T-1、T-1b、T-3 | `ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationServiceTest.approverSeesPendingApplicationOfOthers`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers` |
+| 承認と却下をする | 承認者だけができる。自分の申請は除く | T-1、T-1b、T-3 | `ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`SecurityErrorHandlersTest.roleRestrictedEntriesReturnE3`、`ApplicationServiceTest.refusesInDecidedOrder`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult` |
 
 ### Spring Security の設定で確かめること
 
@@ -400,20 +419,20 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 | `GET /api/csrf-token` | ログインなしで使える | T-1、T-3 | `AuthFlowIntegrationTest.csrfTokenResponseHasTokenAndHeaderName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | `POST /api/logout`、`GET /api/me` | ログインした人だけ | T-1、T-3 | `AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
 | `POST /api/applications`、`GET /api/applications/mine` | 申請者だけ | T-1、T-3 | `ApplicationFlowIntegrationTest.roleDecidesWhichEntriesCanBeUsed`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing` |
-| `GET /api/applications/pending` | 承認者だけ | T-1、T-3 | `ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`SecurityErrorHandlersRoleTest.roleRestrictedEntriesReturnE3`、`ApplicationFlowIT.pendingListHasOnlyOthersPending` |
-| `GET /api/applications/{番号}` | 申請者と承認者 | T-1、T-3 | `ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationServiceTest.approverSeesPendingApplicationOfOthers`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers` |
-| `POST /api/applications/{番号}/approve`、`POST /api/applications/{番号}/reject` | 承認者だけ | T-1、T-3 | `ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`SecurityErrorHandlersRoleTest.roleRestrictedEntriesReturnE3`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
-| 上のどれでもない URL | すべて拒む | T-1、T-3 | `AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIntegrationTest.changeMethodsAreDenied`、`SecurityErrorHandlersRoleTest.unlistedEntriesHaveNoBody`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ScreenFileIntegrationTest.unlistedFilesAreDenied`、`ScreenFileIntegrationTest.otherMethodsOnScreenFilesAreDenied`、`ScreenFileIT.unlistedUrlsAndOtherMethodsAreDenied` |
+| `GET /api/applications/pending` | 承認者だけ | T-1、T-3 | `ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`SecurityErrorHandlersTest.roleRestrictedEntriesReturnE3`、`ApplicationFlowIT.pendingListHasOnlyOthersPending` |
+| `GET /api/applications/{番号}` | 申請者と承認者 | T-1、T-1b、T-3 | `ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationServiceTest.approverSeesPendingApplicationOfOthers`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers` |
+| `POST /api/applications/{番号}/approve`、`POST /api/applications/{番号}/reject` | 承認者だけ | T-1、T-1b、T-3 | `ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`SecurityErrorHandlersTest.roleRestrictedEntriesReturnE3`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
+| 上のどれでもない URL | すべて拒む | T-1、T-3 | `AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIntegrationTest.changeMethodsAreDenied`、`SecurityErrorHandlersTest.unlistedEntriesHaveNoBody`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ScreenFileIntegrationTest.unlistedFilesAreDenied`、`ScreenFileIntegrationTest.otherMethodsOnScreenFilesAreDenied`、`ScreenFileIT.unlistedUrlsAndOtherMethodsAreDenied` |
 | 部品が初めから用意するログインの画面と、ログアウトの URL | 使われないこと | T-1、T-3 | `AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
 
 ### 設計で「テストする」とした項目
 
 | 項目 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| 内部でのエラーの処理の回し先（`/error`） | E-1〜E-9 と予期しないエラーが、仕様のとおりに返る。外から `/error` を呼んだら拒む | T-1、T-3 | `ControllerTest.errorPageKeepsClientStatusWithoutBody`、`ControllerTest.errorPageReturnsInquiryNumberForServerError`、`AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIT.writeFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.invalidInputIsNotWritten`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationFlowIT.handleFailureReturnsOnlyInquiryNumber` |
+| 内部でのエラーの処理の回し先（`/error`） | E-1〜E-9 と予期しないエラーが、仕様のとおりに返る。外から `/error` を呼んだら拒む | T-1、T-3 | `ErrorPageControllerTest.errorPageKeepsClientStatusWithoutBody`、`ErrorPageControllerTest.errorPageReturnsInquiryNumberForServerError`、`AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIT.writeFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.invalidInputIsNotWritten`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationFlowIT.handleFailureReturnsOnlyInquiryNumber` |
 | ログインの状態の作り直し | ログインしたときに作り直し、前の状態と合言葉を引き継がない | T-1、T-3 | `AuthFlowIntegrationTest.loginRecreatesSessionAndToken`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
-| 空白だけの内容 | データベースの制約でも拒む（全角の空白を含む）。アプリの確かめと同じ結果になる | T-3 | `ApplicationSchemaIT.blankRangeMatchesApplication`、`ApplicationFlowIT.invalidInputIsNotWritten` |
-| 本文の大きさを確かめたあとの扱い | 大きさを知らせない本文の読み取りに失敗したら 400、本文なし、記録なし。後ろの処理の例外はそのまま届く。読んだ本文は、後ろの処理が今までどおり読める | T-1、T-3 | `RequestSizeLimitFilterTest.readFailureIsBadRequestWithoutBodyOrLog`、`RequestSizeLimitFilterTest.exceptionsFromLaterProcessingAreNotCaught`、`RequestSizeLimitFilterTest.cachedBodyCanBeReadAsBytesOrText`、`RequestSizeLimitFilterTest.formPostKeepsParameters`、`RequestSizeLimitFilterTest.formPostWithUnknownEncodingIsStillRead`、`RequestSizeLimitFilterTest.brokenOrTooManyFormParametersThrow`、`LoginFlowIT.responsesAreTheSameWithAndWithoutLength`、`RequestSizeLimitFilterTest.otherRequestsDoNotReadParametersFromBody`、`LoginFlowIT.tokenInFormBodyWithoutLengthStillWorks` |
+| 空白だけの内容 | データベースの制約でも拒む（全角の空白を含む）。アプリの確かめと同じ結果になる | T-1b、T-3 | `ApplicationSchemaIT.blankRangeMatchesApplication`、`ApplicationFlowIT.invalidInputIsNotWritten` |
+| 本文の大きさを確かめたあとの扱い | 大きさを知らせない本文の読み取りに失敗したら 400、本文なし、記録なし。後ろの処理の例外はそのまま届く。読んだ本文は、後ろの処理が今までどおり読める | T-1、T-3 | `RequestSizeLimitFilterTest.readFailureIsBadRequestWithoutBodyOrLog`、`RequestSizeLimitFilterTest.exceptionsFromLaterProcessingAreNotCaught`、`CachedBodyRequestTest.cachedBodyCanBeReadAsBytesOrText`、`CachedBodyRequestTest.formPostKeepsParameters`、`CachedBodyRequestTest.formPostWithUnknownEncodingIsStillRead`、`CachedBodyRequestTest.brokenOrTooManyFormParametersThrow`、`LoginFlowIT.responsesAreTheSameWithAndWithoutLength`、`CachedBodyRequestTest.otherRequestsDoNotReadParametersFromBody`、`LoginFlowIT.tokenInFormBodyWithoutLengthStillWorks` |
 | ファイルの受け取り（multipart） | ファイルとして受け取らない。ログインと申請は 415、合言葉がなければ E-1、承認と却下は本文を無視する。形が崩れていても 500 にならない | T-3 | `LoginFlowIT.multipartIsNotAccepted`、`ApplicationFlowIT.multipartApplicationIsNotAccepted`、`ApplicationFlowIT.decisionIgnoresAnyBody` |
 
 ### 画面ごとの表示の決まり
@@ -446,15 +465,15 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 |---|---|---|---|
 | 照合の部品 | Argon2id の部品だけで照合する。方式を見分けて照合する仕組み（`DelegatingPasswordEncoder`）は使わない | T-1 | `PasswordHashingTest.applicationEncoderIsLimitedArgon2Only`、`PasswordHashingTest.hashUsesDecidedSettings` |
 | 一覧が読めない | 起動を止める | T-1 | `UserRegistrationServiceTest.unreadableListStops`、`StartupIntegrationTest.unreadableListStopsStartupWithoutLoggingContent` |
-| 項目の欠け | 起動を止める | T-1 | `UserRegistrationServiceTest.missingBlankOrNonTextItemsStop`、`UserRegistrationServiceTest.loginNameLengthAndSurroundingSpaces`、`UserRegistrationServiceTest.emailLengthBoundary`、`UserRegistrationServiceTest.brokenEmailStops`、`UserRegistrationServiceTest.emailWithLineOrParagraphSeparatorStops`、`UserRegistrationServiceTest.surroundingSpacesOfAnyKindStop`、`UserRegistrationServiceTest.noBreakSpaceOnlyItemsStop`、`UserListBreakerTest.emailWithLineSeparatorStops`、`UserListBreakerTest.emailWithSurroundingFullWidthSpaceStops`、`UserListBreakerTest.loginNameWithSurroundingNoBreakSpaceStops`、`UserRegistrationServiceTest.displayNameWithSurroundingSpacesStops` |
-| 使ってよい文字の外の文字がある | 起動を止める | T-1 | `UserRegistrationServiceTest.loginNameAllowsOnlyDecidedCharacters`、`UserRegistrationServiceTest.emailAllowsOnlyVisibleAsciiCharacters`、`UserRegistrationServiceTest.displayNameAllowsDecidedCharacters`、`UserRegistrationServiceTest.displayNameRejectsOtherCharacters`、`UserListBreaker3Test.loginNameWithUnpairedSurrogateStops` |
-| ハッシュにする道具に、対になっていないサロゲートを含むパスワードを入れる | ハッシュを出さず、理由を出して終了の番号 1 で断る | T-1 | `PasswordHashToolTest.refusesUnpairedSurrogateFromConsole`、`PasswordHashToolTest.refusesSurrogateBytesFromStandardInput`、`PasswordHashToolBreaker3Test.consolePasswordWithUnpairedSurrogateIsRefusedWithoutException` |
+| 項目の欠け | 起動を止める | T-1 | `UserRegistrationServiceTest.missingBlankOrNonTextItemsStop`、`UserRegistrationServiceTest.loginNameLengthAndSurroundingSpaces`、`UserRegistrationServiceTest.emailLengthBoundary`、`UserRegistrationServiceTest.brokenEmailStops`、`UserRegistrationServiceTest.emailWithLineOrParagraphSeparatorStops`、`UserRegistrationServiceTest.surroundingSpacesOfAnyKindStop`、`UserRegistrationServiceTest.noBreakSpaceOnlyItemsStop`、`UserRegistrationServiceTest.emailWithLineSeparatorStops`、`UserRegistrationServiceTest.emailWithSurroundingFullWidthSpaceStops`、`UserRegistrationServiceTest.loginNameWithSurroundingNoBreakSpaceStops`、`UserRegistrationServiceTest.displayNameWithSurroundingSpacesStops` |
+| 使ってよい文字の外の文字がある | 起動を止める | T-1 | `UserRegistrationServiceTest.loginNameAllowsOnlyDecidedCharacters`、`UserRegistrationServiceTest.emailAllowsOnlyVisibleAsciiCharacters`、`UserRegistrationServiceTest.displayNameAllowsDecidedCharacters`、`UserRegistrationServiceTest.displayNameRejectsOtherCharacters`、`UserRegistrationServiceTest.loginNameWithUnpairedSurrogateStops` |
+| ハッシュにする道具に、対になっていないサロゲートを含むパスワードを入れる | ハッシュを出さず、理由を出して終了の番号 1 で断る | T-1 | `PasswordHashToolTest.refusesUnpairedSurrogateFromConsole`、`PasswordHashToolTest.refusesSurrogateBytesFromStandardInput`、`PasswordHashToolTest.consolePasswordWithUnpairedSurrogateIsRefusedWithoutException` |
 | ログインの名前の重なり | 起動を止める | T-1 | `UserRegistrationServiceTest.duplicateLoginNameStops` |
 | 役割がない | 起動を止める | T-1 | `UserRegistrationServiceTest.badRolesStop` |
 | `{noop}` の印の付いた値 | 起動を止める | T-1 | `UserRegistrationServiceTest.wrongHashStops`、`StartupIntegrationTest.brokenItemStopsStartupWithoutLoggingContent` |
 | 別の方式のハッシュ | 起動を止める | T-1 | `UserRegistrationServiceTest.wrongHashStops` |
 | 設定の値が m=19456、t=2、p=1 と違う | 起動を止める | T-1 | `UserRegistrationServiceTest.wrongHashStops` |
-| 正しい一覧の登録 | データベースに入る。同じログインの名前がすでにあれば、入れず、書き換えない。2つの台が同時に起動しても重ならない。ジョブは登録しない | T-1、T-3 | `UserRegistrationServiceTest.registersValidList`、`StartupIntegrationTest.registersAndDoesNotOverwrite`、`UserRepositoryIT.doesNotOverwriteExistingName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`LoginFlowIT.registrationByTwoInstancesAtOnceDoesNotDuplicate`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`JobWithoutUserListIntegrationTest.startsAndFinishes` |
+| 正しい一覧の登録 | データベースに入る。同じログインの名前がすでにあれば、入れず、書き換えない。2つの台が同時に起動しても重ならない。ジョブは登録しない | T-1、T-1b、T-3 | `UserRegistrationServiceTest.registersValidList`、`StartupIntegrationTest.registersAndDoesNotOverwrite`、`UserRepositoryIT.doesNotOverwriteExistingName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`LoginFlowIT.registrationByTwoInstancesAtOnceDoesNotDuplicate`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`JobWithoutUserListIntegrationTest.startsAndFinishes` |
 
 ### 知らせと知らせ直し
 
@@ -462,15 +481,15 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 |---|---|---|---|
 | 承認・却下のときの流れ 1（まとめて確定する） | 申請の更新と知らせの記録は、片方が失敗したら両方を戻す | T-3 | `NotificationFlowIT.recordFailureRollsBackDecision`、`NotificationFlowIT.updateFailureMakesNoNotification`、`NotificationFlowIT.concurrentDecisionsMakeOneNotification`、`ApplicationServiceTest.notificationRecordFailureStopsBeforeSending`、`ApplicationServiceTest.zeroUpdatedRowsMakesNoNotification` |
 | 承認・却下のときの流れ 2（その場で1回送る） | 確定したあと、トランザクションの外で送る | T-1、T-3 | `ApplicationServiceTest.recordsNotificationThenSendsAfterDecision`、`NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach`、`NotificationFlowIT.approveAndRejectSendNotification` |
-| 承認・却下のときの流れ 3（ほかの未送信の知らせも送る） | 次に送る時刻が今以前の（ちょうどの時刻も含む）ほかの未送信の知らせを、古いものから5件まで送る | T-1、T-3 | `NotificationServiceTest.sendsNewOneFirstThenOthers`、`NotificationFlowIntegrationTest.sendsUpToFiveOldestDueWithNewOne`、`NotificationRepositoryIT.readsDueInOrder` |
+| 承認・却下のときの流れ 3（ほかの未送信の知らせも送る） | 次に送る時刻が今以前の（ちょうどの時刻も含む）ほかの未送信の知らせを、古いものから5件まで送る | T-1、T-1b | `NotificationServiceTest.sendsNewOneFirstThenOthers`、`NotificationFlowIntegrationTest.sendsUpToFiveOldestDueWithNewOne`、`NotificationRepositoryIT.readsDueInOrder` |
 | 承認・却下のときの流れ 4（応答を返す） | 送ることや、送った結果の記録が失敗しても、応答は 200 のまま | T-1、T-3 | `NotificationFlowIntegrationTest.sendFailureStillSucceeds`、`NotificationFlowIntegrationTest.recordingFailureStillSucceeds`、`NotificationFlowIT.failsOnceThenSentByJob` |
 | ジョブの流れ 1（起こされる） | Cloud Scheduler が、ジョブを起こせる | T-5 | |
-| ジョブの流れ 2（送る） | 次に送る時刻が今以前の（ちょうどの時刻も含む）未送信の知らせを、古いものからすべて、1回の実行で1回だけ送る | T-1、T-3 | `NotificationServiceTest.jobSendsEveryDueOnceAndContinuesAfterFailure`、`NotificationFlowIntegrationTest.jobSendsAllDueOnce`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`NotificationRepositoryIT.readsDueInOrder`、`NotificationFlowIT.failsOnceThenSentByJob` |
+| ジョブの流れ 2（送る） | 次に送る時刻が今以前の（ちょうどの時刻も含む）未送信の知らせを、古いものからすべて、1回の実行で1回だけ送る | T-1、T-1b、T-3 | `NotificationServiceTest.jobSendsEveryDueOnceAndContinuesAfterFailure`、`NotificationFlowIntegrationTest.jobSendsAllDueOnce`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`NotificationRepositoryIT.readsDueInOrder`、`NotificationFlowIT.failsOnceThenSentByJob` |
 | ジョブの流れ 3（次に進む） | 1件送れなくても、次の知らせに進む | T-1、T-3 | `NotificationServiceTest.jobSendsEveryDueOnceAndContinuesAfterFailure`、`NotificationFlowIntegrationTest.jobSendsAllDueOnce` |
-| ジョブの流れ 4（片付ける） | 期限が切れたログインの状態を消して、終わる | T-1、T-3 | `JobServiceTest.sendsThenDeletesExpiredSessions`、`JobServiceTest.failureIsRecordedAndSanitized`、`NotificationJobRunnerTest.callsJobAndPropagatesFailure`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`NotificationRepositoryIT.deletesExpiredSessionsWithAttributes` |
+| ジョブの流れ 4（片付ける） | 期限が切れたログインの状態を消して、終わる | T-1、T-1b | `JobServiceTest.sendsThenDeletesExpiredSessions`、`JobServiceTest.failureIsRecordedAndSanitized`、`NotificationJobRunnerTest.callsJobAndPropagatesFailure`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`NotificationRepositoryIT.deletesExpiredSessionsWithAttributes` |
 | 送った結果の記録（送る前） | 送る前に印を付けない | T-1 | `NotificationServiceTest.writesNothingBeforeSending` |
-| 送った結果の記録（送れた） | 未送信の知らせにだけ書く。回数を1増やし、送信済みにし、次に送る時刻を空にする | T-1、T-3 | `NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach`、`NotificationFlowIntegrationTest.settledNotificationsAreNotOverwritten`、`NotificationRepositoryIT.writesResults` |
-| 送った結果の記録（送れなかった） | 回数を1増やし、7回で「送れない」にする。7回より少なければ、次に送る時刻を決め直す。数の上限で拒まれた場合も同じ | T-1、T-3 | `NotificationServiceTest.failureWritesNextTimeAndRecordsGivingUp`、`ResendMailSenderTest.refusalKeepsOnlyStatusAndName`、`ResendMailSenderTest.transportFailureBecomesResult`、`ResendMailSenderTest.callOverTenSecondsIsNotSent`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationRepositoryIT.writesResults` |
-| 送った結果の記録（上書きしない） | 回数は書き換えの中で1増やす。送信済みの知らせを、送れなかった結果で上書きしない。送れたという結果は未送信の知らせにだけ書き、「送れない」か送信済みの知らせを書き換えない | T-1、T-3 | `NotificationServiceTest.failureOnSettledNotificationDoesNotRecordGivingUp`、`NotificationFlowIntegrationTest.settledNotificationsAreNotOverwritten`、`NotificationRepositoryIT.writesResults` |
+| 送った結果の記録（送れた） | 未送信の知らせにだけ書く。回数を1増やし、送信済みにし、次に送る時刻を空にする | T-1、T-1b | `NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach`、`NotificationFlowIntegrationTest.settledNotificationsAreNotOverwritten`、`NotificationRepositoryIT.writesResults` |
+| 送った結果の記録（送れなかった） | 回数を1増やし、7回で「送れない」にする。7回より少なければ、次に送る時刻を決め直す。数の上限で拒まれた場合も同じ | T-1、T-1b | `NotificationServiceTest.failureWritesNextTimeAndRecordsGivingUp`、`ResendMailSenderTest.refusalKeepsOnlyStatusAndName`、`ResendMailSenderTest.transportFailureBecomesResult`、`ResendMailSenderTest.callOverTenSecondsIsNotSent`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationRepositoryIT.writesResults` |
+| 送った結果の記録（上書きしない） | 回数は書き換えの中で1増やす。送信済みの知らせを、送れなかった結果で上書きしない。送れたという結果は未送信の知らせにだけ書き、「送れない」か送信済みの知らせを書き換えない | T-1、T-1b | `NotificationServiceTest.failureOnSettledNotificationDoesNotRecordGivingUp`、`NotificationFlowIntegrationTest.settledNotificationsAreNotOverwritten`、`NotificationRepositoryIT.writesResults` |
 | 次に送る時刻 | 送ろうとした時刻より後の、最初の10分の区切りにする | T-1 | `NotificationServiceTest.nextSendAtIsFirstBoundaryStrictlyAfter`、`NotificationServiceTest.recordsWithNextBoundary` |
 | 知らせの中身 | 金額、内容、結果、扱った承認者の表示の名前、扱った日時を書く。送り先は申請者のメールアドレス。文字だけの形式 | T-1、T-5 | `NotificationServiceTest.buildsMailText`、`ResendMailSenderTest.passesValuesAsPlainText`、`NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach` |
