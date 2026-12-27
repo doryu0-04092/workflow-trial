@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!--
+  画面: S-1 ログイン
+  役割: ログインの名前とパスワードを受け取る。
+  存在理由: ログインの画面を、アプリから配るため。
+  注意: 入力の欄は、画面のプログラムが動き出すまで出さない。method="post" は、入力の値が URL に載らないようにするため。
+-->
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ログイン: 経費の申請と承認</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/common.js" defer></script>
+  <script src="/js/login.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <p class="app-name">経費の申請と承認</p>
+  </header>
+
+  <main>
+    <noscript><p class="message">この画面を使うには、JavaScript を有効にしてください。</p></noscript>
+    <p id="load-error" class="message" role="alert" hidden></p>
+    <p id="message" class="message" role="alert" hidden></p>
+    <form id="login-form" method="post" novalidate hidden>
+      <h1>ログイン</h1>
+      <p>
+        <label for="loginName">ログインの名前</label><br>
+        <input type="text" id="loginName" name="loginName" autocomplete="username" aria-describedby="loginName-error">
+        <span id="loginName-error" class="field-error" role="alert" hidden></span>
+      </p>
+      <p>
+        <label for="password">パスワード</label><br>
+        <input type="password" id="password" name="password" autocomplete="current-password" aria-describedby="password-error">
+        <span id="password-error" class="field-error" role="alert" hidden></span>
+      </p>
+      <p class="actions"><button type="submit">ログイン</button></p>
+    </form>
+  </main>
+</body>
+</html>

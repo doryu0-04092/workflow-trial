@@ -33,6 +33,27 @@ public class SecurityConfig {
     static final String CONTENT_SECURITY_POLICY =
             "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
+    /**
+     * ログインなしで読める画面のファイル(GET だけ)。置き場所ごとの指定はせず、1つずつ挙げる。
+     * ファイルを足すときは、ここにも足す。挙げていないものは、下の denyAll で拒む。
+     */
+    static final String[] SCREEN_FILES = {
+        "/",
+        "/index.html",
+        "/s2-my-applications.html",
+        "/s3-new-application.html",
+        "/s4-pending.html",
+        "/s5-detail.html",
+        "/css/style.css",
+        "/js/common.js",
+        "/js/login.js",
+        "/js/my-applications.js",
+        "/js/new-application.js",
+        "/js/pending.js",
+        "/js/detail.js",
+        "/favicon.svg"
+    };
+
     /** 照合の部品。Argon2id だけを使い、同時の数を限る。 */
     @Bean
     public PasswordEncoder passwordEncoder() {
@@ -73,6 +94,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(requests -> requests
                         // 内部で回したエラーの処理だけを通す。外からの /error は、下の denyAll で拒む
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers(HttpMethod.GET, SCREEN_FILES).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/csrf-token").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/logout").authenticated()

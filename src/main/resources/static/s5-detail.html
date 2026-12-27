@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<!--
+  画面: S-5 申請の詳細(申請者、承認者)
+  役割: 申請の中身を表示し、承認者には承認と却下の操作を出す。
+  存在理由: 1件の申請を確かめて扱うため。値は、画面のプログラムが入れる。
+  注意: 承認と却下の前に、確かめの表示(dialog)を挟む。
+-->
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>申請の詳細: 経費の申請と承認</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+  <script src="/js/common.js" defer></script>
+  <script src="/js/detail.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <p class="app-name">経費の申請と承認</p>
+    <!-- ログインしている人(API-3)。読み込めるまで出さない -->
+    <p id="user-info" class="user-info" hidden>ログイン中: <span id="displayName"></span>（<span id="roles"></span>）</p>
+    <!-- ログアウト(API-2)。画面のプログラムが動き出すまで出さない -->
+    <form id="logout-form" class="logout-form" method="post" hidden>
+      <button type="submit">ログアウト</button>
+    </form>
+  </header>
+
+  <main>
+    <noscript><p class="message">この画面を使うには、JavaScript を有効にしてください。</p></noscript>
+    <p id="load-error" class="message" role="alert" hidden></p>
+    <!-- この画面を使える役割がないとき -->
+    <section id="not-allowed" hidden>
+      <p>この画面は使えません。</p>
+      <ul>
+        <li data-role="APPLICANT"><a href="/s2-my-applications.html">自分の申請の一覧へ</a></li>
+        <li data-role="APPROVER"><a href="/s4-pending.html">申請中の申請の一覧へ</a></li>
+      </ul>
+    </section>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <p id="message" class="message" role="alert" hidden></p>
+    <div id="content" hidden>
+      <h1>申請の詳細</h1>
+
+      <!-- 申請がない、見る権限がないとき。あるかどうかは明かさない -->
+      <section id="not-found" hidden>
+        <p>指定された申請はありません。</p>
+        <ul>
+          <li data-role="APPLICANT"><a href="/s2-my-applications.html">自分の申請の一覧に戻る</a></li>
+          <li data-role="APPROVER"><a href="/s4-pending.html">申請中の申請の一覧に戻る</a></li>
+        </ul>
+      </section>
+
+      <div id="detail" hidden>
+        <table>
+          <tbody>
+            <tr><th scope="row">申請の番号</th><td data-field="id"></td></tr>
+            <tr><th scope="row">申請者</th><td data-field="applicantName"></td></tr>
+            <tr><th scope="row">金額</th><td data-field="amount"></td></tr>
+            <tr><th scope="row">内容</th><td data-field="content"></td></tr>
+            <tr><th scope="row">申請の状態</th><td data-field="status"></td></tr>
+            <tr class="handled"><th scope="row">扱った承認者</th><td data-field="handledByName"></td></tr>
+            <tr class="handled"><th scope="row">扱った日時</th><td data-field="handledAt"></td></tr>
+          </tbody>
+        </table>
+        <div id="actions" class="actions" hidden>
+          <form id="approve-form" method="post">
+            <button type="submit">承認する</button>
+          </form>
+          <form id="reject-form" method="post">
+            <button type="submit" class="danger">却下する</button>
+          </form>
+        </div>
+        <p><a id="back-mine" href="/s2-my-applications.html" hidden>自分の申請の一覧に戻る</a>
+          <a id="back-pending" href="/s4-pending.html" hidden>申請中の申請の一覧に戻る</a></p>
+      </div>
+    </div>
+
+    <dialog id="confirm" aria-labelledby="confirm-title">
+      <h2 id="confirm-title"></h2>
+      <dl>
+        <dt>申請の番号</dt><dd id="confirm-id"></dd>
+        <dt>申請者</dt><dd id="confirm-applicant"></dd>
+        <dt>金額</dt><dd id="confirm-amount"></dd>
+        <dt>内容</dt><dd id="confirm-content"></dd>
+      </dl>
+      <div class="actions">
+        <button type="button" id="confirm-cancel" class="secondary">やめる</button>
+        <button type="button" id="confirm-ok"></button>
+      </div>
+    </dialog>
+  </main>
+</body>
+</html>

@@ -25,7 +25,7 @@
 | API-2 | `POST /api/logout` | ログアウトする | 申請者、承認者 | S-2〜S-5 |
 | API-3 | `GET /api/me` | 自分の表示の名前と役割を確かめる | 申請者、承認者 | S-2〜S-5 |
 | API-4 | `POST /api/applications` | 経費の申請をする | 申請者 | S-3 |
-| API-5 | `GET /api/applications/mine` | 自分の申請の一覧を見る | 申請者 | S-2 |
+| API-5 | `GET /api/applications/mine` | 自分の申請の一覧を見る | 申請者 | S-2、S-5 |
 | API-6 | `GET /api/applications/pending` | 申請中の申請の一覧を見る | 承認者 | S-4 |
 | API-7 | `GET /api/applications/{番号}` | 申請の詳細を見る | 申請者、承認者 | S-5 |
 | API-8 | `POST /api/applications/{番号}/approve` | 承認する | 承認者 | S-5 |

@@ -1,0 +1,235 @@
+/*
+  役割: 5つの画面で共通の見た目を決める。
+  存在理由: 見た目を1か所にまとめ、画面ごとのずれをなくすため。
+            外の部品や Web のフォントは使わず、素の CSS と端末にある文字だけで書く。
+*/
+
+/* 色は、ここの変数だけで決める(var(--名前) で使う) */
+:root {
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --text: #1f2933;
+  --text-sub: #4b5563;
+  --primary: #14508c;
+  --primary-dark: #0e3c6b;
+  --danger: #a4161a;
+  --danger-dark: #7f1114;
+  --danger-bg: #fdecec;
+  --border: #c4ccd6;
+  --input-border: #6b7280;
+  --table-head: #e8eef5;
+  --focus: #b45309;
+  --focus-on-header: #ffd54a;
+  --ok-text: #0f5132;
+  --ok-bg: #e3f3e9;
+  --wait-text: #7a4a00;
+  --wait-bg: #fff4d6;
+}
+
+* { box-sizing: border-box; }
+
+/* display を指定した要素でも、hidden を付けたら必ず隠す */
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, "Yu Gothic UI", "Meiryo", "Hiragino Kaku Gothic ProN", sans-serif;
+  font-size: 1rem;
+  line-height: 1.7;
+  overflow-wrap: anywhere; /* 切れ目のない長い内容でも、横にはみ出さない */
+}
+
+h1 { font-size: 1.5rem; margin: 0 0 1rem; }
+h2 { font-size: 1.15rem; margin: 0 0 0.75rem; }
+
+a { color: var(--primary); }
+a:hover { color: var(--primary-dark); }
+
+/* キーボードで選んでいる場所に枠を出す */
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- 画面の上部 ---- */
+.app-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  padding: 0.75rem 1rem;
+  background: var(--primary);
+  color: #ffffff;
+}
+.app-header p { margin: 0; }
+.app-name { font-size: 1.15rem; font-weight: 700; margin-right: auto !important; }
+.app-header a { color: #ffffff; }
+.app-header :focus-visible { outline-color: var(--focus-on-header); }
+.app-header nav { order: 1; width: 100%; } /* 画面の行き来は、上部の2段目に置く */
+.app-header nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.app-header .logout-form button {
+  background: transparent;
+  border-color: #ffffff;
+  color: #ffffff;
+}
+.app-header .logout-form button:hover { background: var(--primary-dark); }
+
+/* ---- 本文 ---- */
+main {
+  width: calc(100% - 2rem);
+  max-width: 60rem;
+  margin: 1.5rem auto;
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+/* ---- 入力とボタン ---- */
+label { font-weight: 700; }
+small { color: var(--text-sub); font-size: 0.875rem; }
+
+input,
+textarea {
+  width: 100%;
+  max-width: 32rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--input-border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+textarea { resize: vertical; }
+[aria-invalid="true"] { border: 2px solid var(--danger); }
+
+button {
+  min-height: 2.75rem;
+  padding: 0.4rem 1.5rem;
+  border: 2px solid var(--primary);
+  border-radius: 4px;
+  background: var(--primary);
+  color: #ffffff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+button:hover { background: var(--primary-dark); }
+button:disabled { opacity: 0.6; cursor: default; }
+button.secondary { background: var(--surface); color: var(--primary); }
+button.secondary:hover { background: var(--table-head); }
+button.danger { border-color: var(--danger); background: var(--danger); }
+button.danger:hover { background: var(--danger-dark); }
+
+.actions { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 1.25rem; }
+.actions form { margin: 0; }
+
+/* ---- エラーと結果の表示 ---- */
+.field-error {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--danger);
+  font-weight: 700;
+}
+.message {
+  padding: 0.75rem 1rem;
+  border-left: 6px solid var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger-dark);
+}
+.notice {
+  padding: 0.75rem 1rem;
+  border-left: 6px solid var(--ok-text);
+  background: var(--ok-bg);
+  color: var(--ok-text);
+  font-weight: 700;
+}
+
+/* ---- 表 ---- */
+table { width: 100%; border-collapse: collapse; }
+th,
+td {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+th { background: var(--table-head); }
+tbody th[scope="row"] { width: 12rem; }
+td[data-field="amount"] { font-variant-numeric: tabular-nums; }
+thead ~ tbody td[data-field="amount"] { text-align: right; white-space: nowrap; }
+td[data-field="content"] { white-space: pre-wrap; } /* 打ち込まれた改行と空白を、そのまま見せる */
+td[data-field="id"] a { display: inline-block; min-width: 2.5rem; }
+
+/* 申請の状態の印。文字に加えて、枠の線の形でも区別する */
+.status-badge {
+  display: inline-block;
+  padding: 0 0.75rem;
+  border: 2px solid currentColor;
+  border-radius: 999px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+[data-value="PENDING"] .status-badge { border-style: dashed; color: var(--wait-text); background: var(--wait-bg); }
+[data-value="APPROVED"] .status-badge { border-style: solid; color: var(--ok-text); background: var(--ok-bg); }
+[data-value="REJECTED"] .status-badge {
+  border-style: double;
+  border-width: 4px;
+  color: var(--danger-dark);
+  background: var(--danger-bg);
+}
+
+/* ---- 承認と却下の確かめの表示 ---- */
+dialog {
+  width: calc(100% - 2rem);
+  max-width: 28rem;
+  padding: 1.25rem;
+  border: 2px solid var(--primary);
+  border-radius: 8px;
+  color: var(--text);
+}
+dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; }
+dialog dt { font-weight: 700; }
+dialog dd { margin: 0; white-space: pre-wrap; }
+dialog .actions { justify-content: flex-end; }
+
+/* ---- 幅の狭い画面(スマートフォン) ---- */
+@media (max-width: 40rem) {
+  h1 { font-size: 1.3rem; }
+  main { width: calc(100% - 1rem); margin: 0.75rem auto; padding: 0.9rem; }
+
+  table, tbody, tr, th, td { display: block; }
+
+  /* 列の見出しは、目には見せないが、読み上げには残す */
+  thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  /* 1件を1つのまとまりにし、各欄の前に項目の名前(data-label)を出す */
+  thead ~ tbody tr { margin-bottom: 0.75rem; border: 1px solid var(--input-border); border-radius: 6px; }
+  thead ~ tbody td {
+    display: grid;
+    grid-template-columns: 7.5rem 1fr;
+    gap: 0.5rem;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  thead ~ tbody td:last-child { border-bottom: 0; }
+  thead ~ tbody td::before { content: attr(data-label); font-weight: 700; white-space: normal; }
+  thead ~ tbody td[data-field="amount"] { text-align: left; white-space: normal; }
+  thead ~ tbody td > * { justify-self: start; }
+
+  /* 詳細の表は、項目の名前の下に値を置く */
+  tbody th[scope="row"] { width: auto; }
+
+  .actions button { width: 100%; }
+  .actions form { flex: 1 1 100%; }
+}
