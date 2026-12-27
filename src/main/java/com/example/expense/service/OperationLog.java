@@ -98,6 +98,15 @@ public class OperationLog {
         LOG.info("操作=知らせを送れないにした 利用する人={}{}", sender(userId), application(applicationId));
     }
 
+    /**
+     * 本文が上限を超える要求を拒んだ(E-9)。利用する人を確かめる前に断るので、番号は書かない。
+     * 本文の中身と大きさは受け取らない。
+     */
+    public void oversizedRejected(String method, String path) {
+        LOG.info("操作=大きすぎる要求を拒んだ(E-9) 入口={} 利用する人=番号なし(確かめる前){}",
+                endpoint(method, path), application(numberInPath(method, path)));
+    }
+
     /** 偽の送信とみなして拒んだ(E-1)。 */
     public void forgedRequestRejected(Long userId, String method, String path) {
         LOG.info("操作=偽の送信とみなして拒んだ(E-1) 入口={} 利用する人={}{}",

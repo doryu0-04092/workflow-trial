@@ -35,6 +35,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -640,5 +641,35 @@ class ApplicationFlowIntegrationTest {
         for (String secret : List.of("secret-content", "typed", "4321 ")) {
             assertFalse(output.getAll().contains(secret), secret);
         }
+    }
+
+    /** 大きさの欄のない上限の中の要求の、日本語を含む内容が、そのまま保存されることを確かめる。 */
+    @Test
+    void bodyWithoutLengthIsSavedAsSent() throws Exception {
+        Person me = person(true, false);
+
+        // 大きさの欄がない(-1)要求は、テスト用の部品の初めの形では作れないので、欄の値だけを差し替える
+        MvcResult result = mockMvc.perform(context -> {
+            MockHttpServletRequest request = new MockHttpServletRequest(context, "POST", "/api/applications") {
+                @Override
+                public int getContentLength() {
+                    return -1;
+                }
+
+                @Override
+                public long getContentLengthLong() {
+                    return -1;
+                }
+            };
+            request.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            request.setContent("{\"amount\":5,\"content\":\"交通費の精算\"}".getBytes(StandardCharsets.UTF_8));
+            request.addHeader("X-CSRF-TOKEN", me.client().token);
+            request.setCookies(me.client().session);
+            return request;
+        }).andReturn();
+
+        assertEquals(201, status(result), body(result));
+        assertEquals("交通費の精算", jdbc.queryForObject(
+                "SELECT content FROM applications WHERE applicant_id = ?", String.class, me.id()));
     }
 }

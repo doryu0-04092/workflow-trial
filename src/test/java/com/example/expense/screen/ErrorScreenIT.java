@@ -327,4 +327,29 @@ class ErrorScreenIT extends ScreenTestSupport {
         page.unroute(glob);
         held.get(0).resume();
     }
+
+    /** 上限を超える入力を送ると(本物のサーバーの応答)、E-9 の文が出て、打ち込んだ値が残ることを確かめる。 */
+    @Test
+    void oversizedInputShowsSentenceAndKeepsValues() {
+        String tooLong = "a".repeat(6000);
+        String sentence = "入力が長すぎます。短くして、もう一度送ってください。";
+        Person applicant = person(true, false);
+        page.navigate(LOGIN);
+
+        fillLogin(applicant.name(), tooLong);
+        assertThat(page.locator("#message")).hasText(sentence);
+        assertThat(page.locator("#loginName")).hasValue(applicant.name());
+        assertThat(page.locator("#password")).hasValue(tooLong);
+        assertThat(page.locator("#login-form button")).isEnabled();
+
+        login(applicant);
+        open(NEW);
+        submitApplication("5", tooLong);
+        assertThat(page.locator("#message")).hasText(sentence);
+        assertHeader(APPLICANT_LINKS);
+        assertThat(page.locator("#amount")).hasValue("5");
+        assertThat(page.locator("#content-field")).hasValue(tooLong);
+        assertThat(page.locator("#application-form button")).isEnabled();
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM applications", Integer.class));
+    }
 }

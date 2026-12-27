@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.expense.repository.UserRepository;
 import com.jayway.jsonpath.JsonPath;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -475,5 +476,142 @@ class ApplicationFlowIT {
                 assertEquals(approver.userId, row(id).get("handled_by"));
             }
         }
+    }
+
+    /** 本文を指定のバイト数にするための空白を足す。 */
+    private static String padded(String json, int bytes) {
+        return json + " ".repeat(bytes - json.getBytes(StandardCharsets.UTF_8).length);
+    }
+
+    /** 覚えている Cookie と合言葉を付けて POST を送る。chunked が真なら、大きさを知らせずに分割して送る。 */
+    private HttpResponse<String> post(Browser browser, String path, String body, boolean chunked)
+            throws IOException, InterruptedException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .POST(chunked
+                        ? HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(bytes))
+                        : HttpRequest.BodyPublishers.ofByteArray(bytes))
+                .header("Content-Type", "application/json")
+                .header("Cookie", browser.cookie)
+                .header("X-CSRF-TOKEN", browser.token)
+                .build();
+        return browser.client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
+    /** ログインの状態の表の中身を、すべて読む。 */
+    private List<Map<String, Object>> allSessions() {
+        return jdbc.queryForList(
+                "SELECT session_id, last_access_time FROM spring_session ORDER BY session_id");
+    }
+
+    /** 知らせの表の中身を、すべて読む。 */
+    private List<Map<String, Object>> allNotifications() {
+        return jdbc.queryForList("SELECT * FROM notifications ORDER BY application_id");
+    }
+
+    /** 申請の本文が、5,120 バイトまでは扱われ、5,121 バイトからは行もログインの状態も変えないことを確かめる。 */
+    @Test
+    void applicationBodyLimit(CapturedOutput output) throws Exception {
+        Browser me = person(true, false);
+        String json = "{\"amount\":1,\"content\":\"a\",\"note\":\"secret-marker\"}";
+
+        for (boolean chunked : new boolean[] {false, true}) {
+            assertEquals(201, post(me, "/api/applications", padded(json, 5120), chunked).statusCode());
+            int rows = count(me.userId);
+            List<Map<String, Object>> sessions = allSessions();
+
+            HttpResponse<String> over = post(me, "/api/applications", padded(json, 5121), chunked);
+
+            assertEquals(413, over.statusCode());
+            assertEquals("E-9", JsonPath.read(over.body(), "$.code"));
+            assertEquals(List.of(), over.headers().allValues("Set-Cookie"));
+            assertEquals(rows, count(me.userId));
+            assertEquals(sessions, allSessions());
+        }
+        assertTrue(output.getOut().contains(
+                "操作=大きすぎる要求を拒んだ(E-9) 入口=POST /api/applications 利用する人=番号なし(確かめる前)"));
+        assertFalse(output.getAll().contains("secret-marker"));
+        assertFalse(output.getAll().contains("予期しないエラー"));
+    }
+
+    /** 値の文字を符号の形で書いた200文字の内容の申請が、受け付けられることを確かめる。 */
+    @Test
+    void largestValidApplicationBodyIsAccepted() throws Exception {
+        Browser me = person(true, false);
+
+        HttpResponse<String> response = me.apply(
+                "{\"amount\":1000000,\"content\":\"" + "\\uD842\\uDFB7".repeat(200) + "\"}");
+
+        assertEquals(201, response.statusCode(), response.body());
+    }
+
+    /** 承認と却下は、上限の中の本文なら無視して扱い、超えたら E-9 で申請も知らせも変えないことを確かめる。 */
+    @Test
+    void decisionBodyLimit() throws Exception {
+        Browser me = person(true, false);
+        Browser approver = person(false, true);
+
+        for (String action : new String[] {"approve", "reject"}) {
+            for (boolean chunked : new boolean[] {false, true}) {
+                long id = id(me.apply("{\"amount\":1,\"content\":\"a\"}"));
+                String path = "/api/applications/" + id + "/" + action;
+                Map<String, Object> before = row(id);
+                List<Map<String, Object>> notifications = allNotifications();
+
+                HttpResponse<String> over = post(approver, path, "a".repeat(5121), chunked);
+
+                assertEquals(413, over.statusCode());
+                assertEquals("E-9", JsonPath.read(over.body(), "$.code"));
+                assertEquals(before, row(id));
+                assertEquals(notifications, allNotifications());
+                assertEquals(200, post(approver, path, "a".repeat(5120), chunked).statusCode());
+            }
+        }
+    }
+
+    /** ファイルを送る形式の申請が、受け付けられないことを確かめる。 */
+    @Test
+    void multipartApplicationIsNotAccepted() throws Exception {
+        Browser me = person(true, false);
+
+        for (String type : new String[] {"multipart/form-data", "multipart/form-data; boundary=x"}) {
+            for (String body : new String[] {
+                "{broken", "--x\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n--x--\r\n"}) {
+                HttpRequest request = HttpRequest.newBuilder(
+                                URI.create("http://localhost:" + port + "/api/applications"))
+                        .POST(HttpRequest.BodyPublishers.ofString(body))
+                        .header("Content-Type", type)
+                        .header("Cookie", me.cookie)
+                        .header("X-CSRF-TOKEN", me.token)
+                        .build();
+
+                HttpResponse<String> response =
+                        me.client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+                assertEquals(415, response.statusCode(), type);
+                assertEquals("", response.body());
+            }
+        }
+        assertEquals(0, count(me.userId));
+    }
+
+    /** 1 MB の要求を続けて送っても、そのあとにログインと申請が成功することを確かめる。 */
+    @Test
+    void stillWorksAfterHugeRequests() throws Exception {
+        Browser me = person(true, false);
+        String huge = "a".repeat(1024 * 1024);
+
+        for (boolean chunked : new boolean[] {false, true}) {
+            for (int i = 0; i < 3; i++) {
+                try {
+                    assertEquals(413, post(me, "/api/applications", huge, chunked).statusCode());
+                } catch (IOException disconnected) {
+                    // 送る途中で接続が切れることがある。受け入れる(処理の設計書の「受け入れること」)
+                }
+            }
+        }
+
+        Browser after = person(true, false);
+        assertEquals(201, after.apply("{\"amount\":1,\"content\":\"a\"}").statusCode());
     }
 }

@@ -42,6 +42,10 @@ public record ErrorResponse(String code, String message, List<String> fields) {
     /** E-8: ログインに失敗した(理由にかかわらず同じ)。 */
     public static final ErrorResponse LOGIN_FAILED = new ErrorResponse("E-8", "ログインできません。", null);
 
+    /** E-9: 要求の本文が上限を超えた。打ち込まれた値と、大きさは返さない。 */
+    public static final ErrorResponse TOO_LARGE =
+            new ErrorResponse("E-9", "入力が長すぎます。短くして、もう一度送ってください。", null);
+
     /** E-7: 入力が正しくない。 */
     public static ErrorResponse invalidInput(List<String> fields) {
         return new ErrorResponse("E-7", "入力が正しくありません。", fields);

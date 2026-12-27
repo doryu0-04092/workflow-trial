@@ -17,7 +17,10 @@ import com.example.expense.entity.UserAccount;
 import com.example.expense.repository.UserRepository;
 import com.example.expense.service.UserRegistrationService;
 import com.jayway.jsonpath.JsonPath;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -27,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -114,6 +118,29 @@ class LoginFlowIT {
                     .filter(value -> value.startsWith("SESSION="))
                     .forEach(value -> cookie = value.substring(0, value.indexOf(';')));
             return response;
+        }
+
+        /** 本文の送り方と形式を指定して、覚えている Cookie と合言葉(あるとき)を付けて送る。headers は、ほかに足すヘッダー。 */
+        private HttpResponse<String> exchange(String method, String path, HttpRequest.BodyPublisher body,
+                String contentType, Map<String, String> headers) throws IOException, InterruptedException {
+            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                    .method(method, body)
+                    .header("Content-Type", contentType);
+            headers.forEach(request::header);
+            if (cookie != null) {
+                request.header("Cookie", cookie);
+            }
+            if (token != null) {
+                request.header("X-CSRF-TOKEN", token);
+            }
+            return client.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        }
+
+        /** JSON の本文を送る。chunked が真なら、大きさを知らせずに分割して送る。 */
+        private HttpResponse<String> post(String path, String body, boolean chunked)
+                throws IOException, InterruptedException {
+            return exchange("POST", path, chunked ? unknownLength(body) : HttpRequest.BodyPublishers.ofString(body),
+                    "application/json", Map.of());
         }
 
         /** GET で送る。 */
@@ -361,5 +388,292 @@ class LoginFlowIT {
 
         assertEquals(1, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM users WHERE login_name = ?", Integer.class, user.loginName()));
+    }
+
+    /** 大きさを知らせない(分割して送る)本文。 */
+    private static HttpRequest.BodyPublisher unknownLength(String body) {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        return HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(bytes));
+    }
+
+    /** JSON の後ろに空白を足して、指定のバイト数にする。 */
+    private static String padded(String json, int bytes) {
+        return json + " ".repeat(bytes - json.getBytes(StandardCharsets.UTF_8).length);
+    }
+
+    /** ログインの本文。 */
+    private static String loginJson(String name, String password) {
+        return JsonMapper.shared().writeValueAsString(Map.of("loginName", name, "password", password));
+    }
+
+    /** ログインの状態の表の中身を、すべて読む。 */
+    private List<Map<String, Object>> allSessions() {
+        return jdbc.queryForList(
+                "SELECT session_id, last_access_time FROM spring_session ORDER BY session_id");
+    }
+
+    /** ログインの本文が、5,120 バイトまでは扱われ、5,121 バイトからは何も変えずに E-9 になることを確かめる。 */
+    @Test
+    void loginBodyLimitIsCountedInBytes() throws Exception {
+        String password = TestUsers.newPassword();
+        String name = register(password);
+        for (boolean chunked : new boolean[] {false, true}) {
+            Browser browser = new Browser();
+            browser.fetchToken();
+            assertEquals(401, browser.post("/api/login", padded(loginJson(name, "wrong"), 5120), chunked)
+                    .statusCode());
+            List<Map<String, Object>> sessions = allSessions();
+            Map<String, Object> user = row(name);
+
+            // 1つ目は 5,121 バイト。2つ目は、文字の数は 5,120 より少なく、バイトの数だけが超える
+            for (String body : new String[] {padded(loginJson(name, "wrong"), 5121),
+                loginJson(name, "あ".repeat(2000))}) {
+                HttpResponse<String> over = browser.post("/api/login", body, chunked);
+
+                assertEquals(413, over.statusCode());
+                assertEquals("E-9", JsonPath.read(over.body(), "$.code"));
+                assertEquals(List.of(), over.headers().allValues("Set-Cookie"));
+            }
+            assertEquals(sessions, allSessions());
+            assertEquals(user, row(name));
+            assertEquals(200, browser.post("/api/login", padded(loginJson(name, password), 5120), chunked)
+                    .statusCode());
+        }
+    }
+
+    /** ログインしていない人、合言葉のない要求、ない URL、GET の本文でも、超えたら E-9 になることを確かめる。 */
+    @Test
+    void oversizedIsRefusedBeforeLoginAndForgeryChecks() throws Exception {
+        Browser anonymous = new Browser();
+        String body = "a".repeat(5121);
+        List<Map<String, Object>> sessions = allSessions();
+
+        for (String[] target : new String[][] {{"POST", "/api/login"}, {"POST", "/api/logout"},
+            {"POST", "/api/applications"}, {"PUT", "/no/such/url"}, {"GET", "/api/me"}, {"GET", "/index.html"}}) {
+            HttpResponse<String> response = anonymous.exchange(target[0], target[1],
+                    HttpRequest.BodyPublishers.ofString(body), "text/plain", Map.of());
+
+            assertEquals(413, response.statusCode(), target[1]);
+            assertEquals("E-9", JsonPath.read(response.body(), "$.code"));
+        }
+        assertEquals(sessions, allSessions());
+    }
+
+    /** E-9 の応答の守りのヘッダーが、ほかのエラーの応答と同じで、暗号化した通信なら HSTS も付くことを確かめる。 */
+    @Test
+    void oversizedResponseHasSameSecurityHeaders() throws Exception {
+        for (Map<String, String> forwarded : List.of(Map.<String, String>of(),
+                Map.of("X-Forwarded-Proto", "https"))) {
+            Browser anonymous = new Browser();
+            HttpResponse<String> forged = anonymous.exchange("POST", "/api/login",
+                    HttpRequest.BodyPublishers.ofString("{}"), "application/json", forwarded);
+            HttpResponse<String> over = anonymous.exchange("POST", "/api/login",
+                    HttpRequest.BodyPublishers.ofString("a".repeat(5121)), "application/json", forwarded);
+
+            assertEquals(403, forged.statusCode());
+            assertEquals(413, over.statusCode());
+            for (String header : new String[] {"Cache-Control", "Pragma", "Expires", "X-Content-Type-Options",
+                "X-Frame-Options", "X-XSS-Protection", "Content-Security-Policy", "Strict-Transport-Security"}) {
+                assertEquals(forged.headers().allValues(header), over.headers().allValues(header), header);
+            }
+            assertEquals(forwarded.isEmpty(), over.headers().allValues("Strict-Transport-Security").isEmpty());
+            assertEquals(List.of(), over.headers().allValues("Set-Cookie"));
+        }
+    }
+
+    /** 途中まで送って、応答の最初の行を読む。 */
+    private String statusLineAfterSending(String headers, String partialBody) throws IOException {
+        try (Socket socket = new Socket("localhost", port)) {
+            socket.setSoTimeout(10_000);
+            socket.getOutputStream().write(("POST /api/login HTTP/1.1\r\nHost: localhost\r\n"
+                    + "Content-Type: application/json\r\n" + headers + "\r\n\r\n" + partialBody)
+                    .getBytes(StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            InputStream in = socket.getInputStream();
+            StringBuilder line = new StringBuilder();
+            for (int c = in.read(); c >= 0 && c != '\r'; c = in.read()) {
+                line.append((char) c);
+            }
+            return line.toString();
+        }
+    }
+
+    /** 本文を送り終える前に 413 が返ることを確かめる。 */
+    @Test
+    void oversizedIsRefusedBeforeWholeBodyArrives() throws Exception {
+        // 大きさだけを知らせて、本文を送らない
+        assertTrue(statusLineAfterSending("Content-Length: 1000000", "").startsWith("HTTP/1.1 413"));
+        // 分割して送り、終わりの印(大きさ0の区切り)を送らない。1401 は 16 進の 5,121
+        assertTrue(statusLineAfterSending("Transfer-Encoding: chunked", "1401\r\n" + "a".repeat(5121) + "\r\n")
+                .startsWith("HTTP/1.1 413"));
+    }
+
+    /**
+     * 大きさの欄が上限以下なら、フィルターは読まずに通す。これは、知らせた大きさより多くは後ろの処理に届かない
+     * (サーバーの部品が守る)ことが前提なので、本物のサーバーで確かめる。
+     */
+    @Test
+    void onlyDeclaredLengthReachesTheApplication() throws Exception {
+        String password = TestUsers.newPassword();
+        String json = loginJson(register(password), password);
+        Browser browser = new Browser();
+        browser.fetchToken();
+
+        // 後ろの余分な文字が届くと、JSON として読めずに 200 にならない
+        String status = statusLineAfterSending("Content-Length: " + json.getBytes(StandardCharsets.UTF_8).length
+                + "\r\nCookie: " + browser.cookie + "\r\nX-CSRF-TOKEN: " + browser.token, json + "x".repeat(6000));
+
+        assertTrue(status.startsWith("HTTP/1.1 200"), status);
+    }
+
+    /** 生の要求を送り、応答の全体を読む。 */
+    private String rawExchange(String request) throws IOException {
+        try (Socket socket = new Socket("localhost", port)) {
+            socket.setSoTimeout(10_000);
+            socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** 区切りの崩れた本文の 400 にも、ほかの応答と同じ守りのヘッダーがすべて付くことを確かめる。 */
+    @Test
+    void brokenChunkResponseHasSameSecurityHeaders() throws Exception {
+        for (Map<String, String> forwarded : List.of(Map.<String, String>of(),
+                Map.of("X-Forwarded-Proto", "https"))) {
+            HttpResponse<String> other = new Browser().exchange("POST", "/api/login",
+                    HttpRequest.BodyPublishers.ofString("{}"), "application/json", forwarded);
+            String extra = forwarded.isEmpty() ? "" : "X-Forwarded-Proto: https\r\n";
+
+            String response = rawExchange("POST /api/login HTTP/1.1\r\nHost: localhost\r\n"
+                    + "Content-Type: application/json\r\n" + extra + "Transfer-Encoding: chunked\r\n\r\nzz\r\n");
+
+            assertTrue(response.startsWith("HTTP/1.1 400"), response);
+            assertTrue(response.endsWith("\r\n\r\n"), response);
+            for (String header : new String[] {"Cache-Control", "Pragma", "Expires", "X-Content-Type-Options",
+                "X-Frame-Options", "X-XSS-Protection", "Content-Security-Policy", "Strict-Transport-Security"}) {
+                for (String value : other.headers().allValues(header)) {
+                    assertTrue(response.contains("\r\n" + header + ": " + value + "\r\n"), header + " " + response);
+                }
+                assertEquals(!other.headers().allValues(header).isEmpty(),
+                        response.contains("\r\n" + header + ": "), header);
+            }
+        }
+    }
+
+    /** 毎回変わる日時を除いた、応答のヘッダー。 */
+    private static Map<String, List<String>> stableHeaders(HttpResponse<String> response) {
+        Map<String, List<String>> headers = new TreeMap<>(response.headers().map());
+        headers.remove("date");
+        return headers;
+    }
+
+    /**
+     * 上限の中の同じ本文は、大きさの欄があるときとないときで、状態コード、本文、ヘッダーが同じことを確かめる。
+     * フォームの値の読み分けと、値の数の上限(サーバーの部品の初めの値)も、この比べで確かめる。
+     */
+    @Test
+    void responsesAreTheSameWithAndWithoutLength() throws Exception {
+        String password = TestUsers.newPassword();
+        String name = register(password);
+        Browser browser = new Browser();
+        browser.login(name, password);
+        browser.fetchToken();
+        String token = browser.token;
+        String csrf = "_csrf=" + token;
+        String form = "application/x-www-form-urlencoded";
+        String missing = "/api/applications/999999999/approve";
+        // { URL, 形式, 本文, 合言葉をヘッダーに付けるか, 期待する状態コード }
+        Object[][] cases = {
+            {missing, form, csrf, false, 403},
+            {missing, "Application/X-WWW-Form-Urlencoded", csrf, false, 403},
+            {missing + "?_csrf=bad", form, csrf, false, 403},
+            {missing + "?" + csrf, form, "_csrf=bad", false, 403},
+            {missing, form, "a=%zz&" + csrf, false, 500},
+            {missing, form, "a=%FF&" + csrf, false, 500},
+            {missing, form, "a&".repeat(999) + csrf, false, 403},
+            {missing, form, "a&".repeat(1000) + csrf, false, 500},
+            {missing + "?a=1", form, "a&".repeat(999) + csrf, false, 500},
+            {"/api/applications", form, "{\"amount\":5,\"content\":\"交通費\"}", true, 415},
+            {"/api/login", form, "交通費=交通費", true, 415},
+            {"/api/login", "application/json", loginJson(name, "wrong"), true, 401},
+        };
+
+        for (Object[] target : cases) {
+            String path = (String) target[0];
+            String body = (String) target[2];
+            browser.token = (boolean) target[3] ? token : null;
+            HttpResponse<String> declared = browser.exchange(
+                    "POST", path, HttpRequest.BodyPublishers.ofString(body), (String) target[1], Map.of());
+            HttpResponse<String> chunked =
+                    browser.exchange("POST", path, unknownLength(body), (String) target[1], Map.of());
+            String label = path + " " + target[1] + " " + body.substring(0, Math.min(20, body.length()));
+
+            assertEquals(target[4], declared.statusCode(), label);
+            assertEquals(declared.statusCode(), chunked.statusCode(), label);
+            assertEquals(withoutInquiryId(declared.body()), withoutInquiryId(chunked.body()), label);
+            assertEquals(stableHeaders(declared), stableHeaders(chunked), label);
+        }
+    }
+
+    /** 毎回変わる問い合わせ番号を除いた本文。 */
+    private static String withoutInquiryId(String body) {
+        return body.replaceAll("\"inquiryId\":\"[^\"]*\"", "\"inquiryId\":X");
+    }
+
+    /** 値の文字を符号の形で書いた、最も大きい正しいログインの本文(2,766 バイト)が、断られないことを確かめる。 */
+    @Test
+    void largestValidLoginBodyIsNotRefused() throws Exception {
+        String pair = "\\uD842\\uDFB7";
+        String body = "{\"loginName\":\"" + pair.repeat(100) + "\",\"password\":\"" + pair.repeat(128) + "\"}";
+        assertEquals(2766, body.getBytes(StandardCharsets.UTF_8).length);
+        Browser browser = new Browser();
+        browser.fetchToken();
+
+        HttpResponse<String> response = browser.post("/api/login", body, false);
+
+        assertEquals(401, response.statusCode());
+        assertEquals("E-8", JsonPath.read(response.body(), "$.code"));
+    }
+
+    /** ファイルを送る形式の要求が、ファイルとして受け取られず、形が崩れていても 500 にならないことを確かめる。 */
+    @Test
+    void multipartIsNotAccepted() throws Exception {
+        Browser browser = new Browser();
+        browser.fetchToken();
+        String token = browser.token;
+
+        for (String type : new String[] {"multipart/form-data", "multipart/form-data; boundary=x"}) {
+            for (String body : new String[] {
+                "{broken", "--x\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n--x--\r\n"}) {
+                browser.token = token;
+                HttpResponse<String> login = browser.exchange(
+                        "POST", "/api/login", HttpRequest.BodyPublishers.ofString(body), type, Map.of());
+                browser.token = null;
+                HttpResponse<String> noToken = browser.exchange(
+                        "POST", "/api/login", HttpRequest.BodyPublishers.ofString(body), type, Map.of());
+
+                assertEquals(415, login.statusCode(), type);
+                assertEquals("", login.body());
+                assertEquals(403, noToken.statusCode(), type);
+                assertEquals("E-1", JsonPath.read(noToken.body(), "$.code"));
+            }
+        }
+    }
+
+    /** 大きさを知らせないフォームの本文の合言葉が、大きさを知らせる場合と同じに読まれることを確かめる。 */
+    @Test
+    void tokenInFormBodyWithoutLengthStillWorks() throws Exception {
+        String password = TestUsers.newPassword();
+        Browser browser = new Browser();
+        browser.login(register(password), password);
+        browser.fetchToken();
+        String body = "_csrf=" + browser.token;
+        browser.token = null;
+
+        HttpResponse<String> response = browser.exchange(
+                "POST", "/api/logout", unknownLength(body), "application/x-www-form-urlencoded", Map.of());
+
+        assertEquals(204, response.statusCode(), response.body());
     }
 }
