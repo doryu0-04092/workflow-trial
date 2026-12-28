@@ -1,0 +1,12 @@
+{
+  "name": "screen-program-unit-test",
+  "description": "画面のプログラム(src/main/resources/static/js)の単体のテストを流すための部品の一覧。アプリには入らない",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "test": "node run-tests.js"
+  },
+  "dependencies": {
+    "jsdom": "31.3.0"
+  }
+}
