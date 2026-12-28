@@ -37,11 +37,13 @@ public class ScreenFileSessionIdResolver implements HttpSessionIdResolver {
         return cookie.resolveSessionIds(request);
     }
 
+    /** ログインの状態の番号を Cookie に書く。画面のファイルかどうかは見ず、初めの取り出し方の部品に任せる。 */
     @Override
     public void setSessionId(HttpServletRequest request, HttpServletResponse response, String sessionId) {
         cookie.setSessionId(request, response, sessionId);
     }
 
+    /** ログインの状態の Cookie を消す。画面のファイルかどうかは見ず、初めの取り出し方の部品に任せる。 */
     @Override
     public void expireSession(HttpServletRequest request, HttpServletResponse response) {
         cookie.expireSession(request, response);
