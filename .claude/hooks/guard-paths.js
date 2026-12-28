@@ -53,7 +53,9 @@ function hasWindowsSpecialForm(p) {
 //   シンボリックリンクやジャンクションを通って、決めた場所の外を指す形を見抜くため。
 //   fs.realpathSync.native は、つなぎをたどった先の本当のパスを、ディスクの上の大文字と小文字のまま返す
 //   （ないパスには使えないので、上へたどる）。大文字と小文字を変えて今あるファイルを指す形も、ここで本当の名前に戻る。
+//   \\ で始まる形（ネットワークの場所）は、確かめるだけで外の機械につなぎにいくので、ディスクを見ずにそのまま返す。
 function resolveRealPath(absolutePath) {
+  if (/^[\\/]{2}/.test(absolutePath)) return absolutePath;
   let existing = absolutePath;
   const rest = [];
   while (!fs.existsSync(existing)) {
@@ -168,14 +170,18 @@ function isGenuine(folder) {
   return genuine.get(folder);
 }
 
-// 絶対パスが入っている、いちばん内側の作業フォルダを返す。どの作業フォルダにも入っていなければ null。
+// 書かれた場所が入っている、いちばん内側の作業フォルダを返す（つなぎはたどらない）。どの作業フォルダにも入っていなければ null。
 //   分けた作業フォルダは、本来の作業フォルダの中（.claude/worktrees/ の下）にもできるので、長い順に見る。
-function findWorkFolder(absolutePath) {
-  const real = resolveRealPath(absolutePath);
+function innermostWorkFolder(place) {
   const candidates = listWorkFolders()
-    .filter((folder) => isInside(folder, real))
+    .filter((folder) => isInside(folder, place))
     .sort((a, b) => b.length - a.length);
   return candidates.find(isGenuine) || null;
+}
+
+// 絶対パスの、つなぎをたどった本当の場所が入っている、いちばん内側の作業フォルダを返す。なければ null。
+function findWorkFolder(absolutePath) {
+  return innermostWorkFolder(resolveRealPath(absolutePath));
 }
 
 // 本来の作業フォルダの一番上を返す。
@@ -183,19 +189,29 @@ function mainWorkFolder() {
   return listWorkFolders()[0];
 }
 
-// 絶対パスのファイルを、Git が無視するか。
+// 1つの場所を、Git が無視するか（つなぎはたどらない）。
 //   git check-ignore -q は、無視されるなら 0、無視されないなら 1、失敗なら 128 などを返す。
 //   名前の頭に ./ を付けるのは、: で始まる名前が、Git の特別な書き方として読まれないようにするため。
-//   戻り値: 'ignored'（無視される）、'tracked'（無視されない、またはどの作業フォルダにも入っていない）、'error'（調べられない）。
-function ignoreStatus(absolutePath) {
-  const real = resolveRealPath(absolutePath);
-  const folder = findWorkFolder(real);
+function ignoreStatusAt(place) {
+  const folder = innermostWorkFolder(place);
   if (folder === null) return 'tracked';
-  const rel = path.relative(folder, real).replace(/\\/g, '/');
+  const rel = path.relative(folder, place).replace(/\\/g, '/');
   if (rel === '') return 'tracked'; // 作業フォルダの一番上そのもの
   const status = runGit(folder, ['check-ignore', '-q', '--', './' + rel]).status;
   if (status === 0) return 'ignored';
   return status === 1 ? 'tracked' : 'error';
+}
+
+// 絶対パスのファイルを、Git が無視するか。
+//   書かれたままの場所と、つなぎをたどった本当の場所の、両方を見る。
+//   片方だけだと、無視される名前のつなぎが外を指す形か、無視されない名前のつなぎが無視される場所を指す形を見落とす。
+//   戻り値: 'ignored'（どちらかが無視される）、'error'（どちらかを調べられない）、
+//   'tracked'（どちらも無視されない、またはどの作業フォルダにも入っていない）。
+function ignoreStatus(absolutePath) {
+  const real = resolveRealPath(absolutePath);
+  const written = ignoreStatusAt(absolutePath);
+  if (written !== 'tracked' || normalizeForCompare(real) === normalizeForCompare(absolutePath)) return written;
+  return ignoreStatusAt(real);
 }
 
 // 絶対パスのファイルが、Git の記録に入っているか（今あるファイルか）。folder は、そのファイルが入っている作業フォルダ。
