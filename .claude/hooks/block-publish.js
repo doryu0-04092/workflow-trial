@@ -6,8 +6,9 @@
 //      （外に出す前の検査や権限の設定、役自身を止める仕組みを、作業の途中で弱めないため）
 //   4. Google Cloud の道具（gcloud、bq、gsutil）の呼び出しと、そのログインの情報のフォルダの参照
 // どの役かは、役の定義で hook を登録するときに、引数で渡す（executor か guard-editor）。渡されないときと、知らない値は止める。
-//   守りの実装役は、守りの仕組みのファイルを直す役なので、3 の扱いが実行役と違う:
-//   書けるのは、自分が動いている、分けた作業フォルダ（git worktree で作ったもの）の、守りの仕組みのファイルだけで、
+//   守りの実装役は、エージェントの仕組みを直すときだけに使う役なので、3 の扱いが実行役と違う:
+//   書けるのは、自分が動いている、分けた作業フォルダ（git worktree で作ったもの）の、守りの仕組みのファイルと、
+//   エージェントの動き方を決めるほかのファイル（CLAUDE.md と、Issue とプルリクエストの雛形）だけで、
 //   Bash は、通すと決めた形だけを通す。本来の作業フォルダの守りは、確かめる前の直しが全部の役に効くので、直させない。
 // この hook は、工程として必ず通す最低限の守りと、うっかりの事故を防ぐためのものである。
 // わざと書き方を変えてすり抜ける形（変数でパスを組む、リンクや短い名前を使うなど）までは防がない。
@@ -288,26 +289,43 @@ function checkProtectedInCommand(command) {
 // ---------------------------------------------------------------
 // 守りの実装役だけの決まり
 // ---------------------------------------------------------------
-// 書ける場所。作業フォルダの一番上から見た位置で決める（^ は先頭。途中に同じ名前を含むだけのパスは当たらない）。
-const GUARD_EDITOR_SCOPE = /^\.claude\/(?:(?:hooks|agents|workflows)\/.+|settings\.json)$/;
-const SCOPE_TEXT = '分けた作業フォルダの .claude/hooks、.claude/agents、.claude/workflows の下と、.claude/settings.json';
+// 書ける場所。作業フォルダの一番上から見た位置で決める（途中に同じ名前を含むだけのパスは当たらない）。
+//   記録に入れないものの一覧（.gitignore）と、CI の設定（.github/workflows）は、書かせない。
+//   比べやすい形にそろえておくのは、Windows では、比べる相手のパスも小文字にそろうため。
+const WRITABLE_FOLDERS = ['.claude/hooks/', '.claude/agents/', '.claude/workflows/', '.github/ISSUE_TEMPLATE/']
+  .map(guardPaths.normalizeForCompare);
+const WRITABLE_FILES = ['.claude/settings.json', 'CLAUDE.md', '.github/pull_request_template.md']
+  .map(guardPaths.normalizeForCompare);
+const SCOPE_TEXT = '分けた作業フォルダの .claude/hooks、.claude/agents、.claude/workflows、.github/ISSUE_TEMPLATE の下と、'
+  + '.claude/settings.json、CLAUDE.md、.github/pull_request_template.md ';
 
-// 守りの実装役が、そのファイルを書いてよいか。だめなら block する。
+// 絶対パスの場所が、書ける場所か。
+function isInGuardEditorScope(place) {
+  const rel = guardPaths.normalizeForCompare(path.relative(roleFolder, place));
+  // 名前に .git を含む場所には書かせない（書ける場所の中に、Git の記録の形をしたフォルダを作らせないため）。
+  if (rel.split('/').includes('.git')) return false;
+  return WRITABLE_FILES.includes(rel)
+    || WRITABLE_FOLDERS.some((folder) => rel.startsWith(folder) && rel.length > folder.length);
+}
+
+// 守りの実装役が、そのファイルを書いてよいか。だめなら block する。よければ、本当の場所を返す。
 function checkGuardEditorTarget(filePath) {
   if (filePath === '' || filePath.includes('\0') || guardPaths.hasWindowsSpecialForm(filePath)) {
     block('この書き方のパスには書けません（' + filePath + '）');
   }
-  // つなぎをたどった本当の場所に直してから、どの作業フォルダに入っているかを見る。
-  const target = guardPaths.resolveRealPath(guardPaths.toAbsolute(roleCwd, filePath));
+  // 書かれたままの場所と、つなぎをたどった本当の場所の、両方を見る。
+  //   本当の場所だけだと、範囲の外にあるつなぎそのものを、git の操作で記録に足したり消したりできるため。
+  const written = guardPaths.toAbsolute(roleCwd, filePath);
+  const target = guardPaths.resolveRealPath(written);
   if (guardPaths.findWorkFolder(target) !== roleFolder) {
     block('守りの実装役が書けるのは、自分が動いている作業フォルダの中だけです（' + filePath + '）');
   }
-  const rel = guardPaths.normalizeForCompare(path.relative(roleFolder, target));
-  if (!GUARD_EDITOR_SCOPE.test(rel)) block('守りの実装役が書けるのは、' + SCOPE_TEXT + 'だけです（' + filePath + '）');
-  // 名前に .git を含む場所には書かせない（書ける場所の中に、Git の記録の形をしたフォルダを作らせないため）。
-  if (rel.split('/').includes('.git')) block('Git の記録の名前（.git）の場所には書けません（' + filePath + '）');
-  if (guardPaths.ignoreStatus(target) !== 'tracked') block(IGNORED_REASON);
+  if (!isInGuardEditorScope(written) || !isInGuardEditorScope(target)) {
+    block('守りの実装役が書けるのは、' + SCOPE_TEXT + 'だけです（' + filePath + '）');
+  }
+  if (guardPaths.ignoreStatus(written) !== 'tracked') block(IGNORED_REASON);
   if (fs.existsSync(target) && !fs.statSync(target).isFile()) block('ファイルを1つずつ、名前で指定してください（' + filePath + '）');
+  return target;
 }
 
 // 守りの実装役の Bash で、読むだけのコマンドのほかに通す形。文面の全体がこの形に当たるものだけを通す（^ と $ は先頭と末尾）。
@@ -316,8 +334,13 @@ function checkGuardEditorTarget(filePath) {
 const PLAIN_PATH = '(?:[A-Za-z]:/)?[A-Za-z0-9._/-]+';
 //   ブランチを切る: git switch -c 種別/内容。今のブランチか origin/main から始める。
 const SWITCH_FORM = /^git switch(?: --no-track)? -c (?:docs|feat|fix|refactor|chore)\/[a-z0-9-]+(?: origin\/main)?$/;
-//   範囲のファイルを、名前で指定してコミットの候補に入れる: git add 名前 名前 …
-const ADD_FORM = new RegExp('^git add(?: --)?((?: ' + PLAIN_PATH + ')+)$');
+//   範囲のファイルを、名前で指定して、コミットの候補に入れる（git add）、候補から外す（git restore --staged）、消す（git rm）
+const NAMES_FORM = new RegExp('^git (?:add|rm|restore --staged)(?: --)?((?: ' + PLAIN_PATH + ')+)$');
+//   範囲のファイルの名前を変える: git mv 元 先
+const MOVE_FORM = new RegExp('^git mv(?: --)?((?: ' + PLAIN_PATH + '){2})$');
+//   読むだけの Git の操作のうち、読むだけの守りの一覧にないもの: 今のブランチの名前、作業フォルダの一覧、2つの枝の分かれた元
+//   (?!-) は「次の文字が - でない」の意味で、名前のところに指定（-- で始まる語など）を入れさせない。
+const GIT_READ_FORM = /^git (?:branch --show-current|worktree list(?: --porcelain)?|merge-base(?: (?!-)[A-Za-z0-9._\/-]+){2})$/;
 //   コミット: git commit -m '…' を1つ以上。文は引用符で囲む。二重引用符の中では、シェルが展開する $ と ` と \ を使わせない。
 const COMMIT_FORM = /^git commit(?: -m (?:'[^']*'|"[^"$`\\]*"))+$/;
 //   スクリプトの構文の確かめ: node --check 名前（プログラムは実行されない）
@@ -328,16 +351,19 @@ const SYNTAX_FORM = new RegExp('^node --check (' + PLAIN_PATH + '\\.js)$');
 //   中身の確かめは、読むだけの守り（read-only-bash.js）で行う。
 const READ_ONLY_FORM = /^(?:git|grep|ls|cat|head|tail|wc|cut|diff)(?: (?:[^;&|]|\|(?!\|))*)?$/;
 const GUARD_EDITOR_BASH_TEXT = '守りの実装役の Bash で使えるのは、読むだけのもの（1回に1つ。cd は使えません）、ブランチを切る、'
-  + '範囲のファイルの git add、git commit -m、node --check だけです。';
+  + '範囲のファイルの git add・git mv・git rm・git restore --staged、git commit -m、node --check だけです。';
 
 // 守りの実装役の Bash を確かめる。通すときは、終了コード 0 で終わる。
 function checkGuardEditorCommand(rawInput, command) {
-  if (SWITCH_FORM.test(command) || COMMIT_FORM.test(command)) process.exit(0);
-  const added = ADD_FORM.exec(command);
-  if (added) {
-    const names = added[1].trim().split(' ');
-    if (names.some((name) => name.startsWith('-'))) block('git add には、ファイルの名前だけを渡してください');
-    names.forEach(checkGuardEditorTarget);
+  if (SWITCH_FORM.test(command) || COMMIT_FORM.test(command) || GIT_READ_FORM.test(command)) process.exit(0);
+  const moved = MOVE_FORM.exec(command);
+  const named = moved || NAMES_FORM.exec(command);
+  if (named) {
+    const names = named[1].trim().split(' ');
+    if (names.some((name) => name.startsWith('-'))) block('この git の操作には、ファイルの名前だけを渡してください');
+    const targets = names.map(checkGuardEditorTarget);
+    // 名前を変えるときは、先に同じ名前のものがあれば止める（上書きさせないため）。
+    if (moved && fs.existsSync(targets[1])) block('git mv の先に、同じ名前のファイルがあります（' + names[1] + '）');
     process.exit(0);
   }
   const syntax = SYNTAX_FORM.exec(command);
