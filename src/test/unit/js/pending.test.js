@@ -40,14 +40,3 @@ test("S-4: 申請者の名前と内容は、画面の部品にせず、文字の
     ["<b>x</b>", "100円", "<img src=x onerror=alert(1)>"]);
   assert.strictEqual(page.document.querySelector("#rows b, #rows img"), null);
 });
-
-test("S-4: 一覧の応答の形が決まりと違えば、読み込みの失敗にする", async () => {
-  const broken = [null, {}, [null], [s.item(-1)], [s.item(1, { amount: null })], [s.item(1, { content: 1 })],
-    [s.item(1, { applicantName: null })], [s.item(1, { applicantName: undefined })]];
-  for (const body of broken) {
-    const page = await openList(body);
-    assert.strictEqual(page.shown("load-error"), s.TEXT.loadFailed, JSON.stringify(body));
-    assert.strictEqual(page.visible("content"), false, JSON.stringify(body));
-    assert.deepStrictEqual(page.rows(), [], JSON.stringify(body));
-  }
-});

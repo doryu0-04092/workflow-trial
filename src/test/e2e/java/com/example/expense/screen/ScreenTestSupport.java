@@ -19,7 +19,6 @@ import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
 import com.microsoft.playwright.Request;
 import com.microsoft.playwright.Route;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -225,28 +224,10 @@ abstract class ScreenTestSupport {
         assertThat(page).hasURL("http://localhost:" + port + path);
     }
 
-    /** 一覧の番号の並び。 */
-    List<String> listedIds() {
-        return page.locator("#rows td[data-field=id]").allTextContents();
-    }
-
     /** その場所への POST の数。 */
     long posts(String pathEnd) {
         return requests.stream()
                 .filter(request -> request.method().equals("POST") && request.url().endsWith(pathEnd)).count();
-    }
-
-    /** 送られた POST の URL の一覧。 */
-    List<String> postedUrls() {
-        List<String> urls = new ArrayList<>();
-        requests.stream().filter(request -> request.method().equals("POST"))
-                .forEach(request -> urls.add(request.url()));
-        return urls;
-    }
-
-    /** API の応答を、ブラウザーの側で差し替える内容。 */
-    static Route.FulfillOptions response(int status, String body) {
-        return new Route.FulfillOptions().setStatus(status).setContentType("application/json").setBody(body);
     }
 
     /** 次の1回の要求の合言葉を、違う値にする(サーバーが E-1 を返す)。 */

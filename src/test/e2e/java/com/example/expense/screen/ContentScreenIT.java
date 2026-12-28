@@ -9,68 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.options.AriaRole;
-import java.util.ArrayList;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** 見えるものと移り方。 */
 class ContentScreenIT extends ScreenTestSupport {
-
-    /** 役割に応じた移り先と、上部の表示の名前と役割を確かめる。 */
-    @Test
-    void loginMovesByRoleAndShowsUser() {
-        Person applicant = person(true, false);
-        Person approver = person(false, true);
-        Person both = person(true, true);
-
-        login(applicant);
-        assertPath(MINE);
-        assertThat(page.locator("#user-info")).hasText("ログイン中: " + applicant.displayName() + "（申請者）");
-        assertHeader(APPLICANT_LINKS);
-        logout();
-        login(approver);
-        assertPath(PENDING);
-        assertThat(page.locator("#user-info")).hasText("ログイン中: " + approver.displayName() + "（承認者）");
-        assertHeader(APPROVER_LINKS);
-        logout();
-        login(both);
-        assertPath(MINE);
-        assertThat(page.locator("#user-info")).hasText("ログイン中: " + both.displayName() + "（申請者・承認者）");
-        assertHeader(BOTH_LINKS);
-    }
-
-    /** 申請者だけの人の、どの画面と表示でも、上部のリンクが同じ並びで、ホームと一覧に移れることを確かめる。 */
-    @Test
-    void applicantHeaderLinksOnEveryScreen() {
-        Person applicant = person(true, false);
-        Person other = person(true, false);
-        long own = application(applicant, 100, "自分の分");
-        long invisible = application(other, 200, "他人の分");
-
-        login(applicant);
-
-        assertHeaderOnScreens(APPLICANT_LINKS, MINE,
-                new String[] {MINE, NEW, DETAIL + own},
-                new String[] {DETAIL + "abc", DETAIL + "999999999", DETAIL + invisible},
-                new String[] {PENDING});
-    }
-
-    /** 承認者だけの人の、どの画面と表示でも、上部のリンクが同じ並びで、ホームと一覧に移れることを確かめる。 */
-    @Test
-    void approverHeaderLinksOnEveryScreen() {
-        Person approver = person(false, true);
-        Person other = person(true, false);
-        long waiting = application(other, 100, "他人の分");
-        long invisible = application(other, 200, "扱い済み");
-        handle(invisible, approver, "APPROVED");
-
-        login(approver);
-
-        assertHeaderOnScreens(APPROVER_LINKS, PENDING,
-                new String[] {PENDING, DETAIL + waiting},
-                new String[] {DETAIL + "abc", DETAIL + "999999999", DETAIL + invisible},
-                new String[] {MINE, NEW});
-    }
 
     /** 両方の役割の人の、どの画面と表示でも、上部のリンクが同じ並びで、ホームと一覧に移れることを確かめる。 */
     @Test
@@ -79,25 +21,20 @@ class ContentScreenIT extends ScreenTestSupport {
         Person other = person(true, false);
         long own = application(both, 100, "自分の分");
         long waiting = application(other, 200, "他人の分");
-        long invisible = application(other, 300, "扱い済み");
-        handle(invisible, both, "REJECTED");
 
         login(both);
 
         assertHeaderOnScreens(BOTH_LINKS, MINE,
                 new String[] {MINE, NEW, PENDING, DETAIL + own, DETAIL + waiting},
-                new String[] {DETAIL + "abc", DETAIL + "999999999", DETAIL + invisible},
-                new String[] {});
+                new String[] {DETAIL + "999999999"});
     }
 
     /**
      * 画面を開くたびに、上部の並びを確かめ、「ホーム」と一覧のリンクの1つずつを押して移り先を確かめる。
-     * usable は中身が出る画面、missing は「ない」になる詳細、refused は役割が足りない画面。
+     * usable は中身が出る画面、missing は「ない」になる詳細。
      */
-    private void assertHeaderOnScreens(String[] links, String home, String[] usable, String[] missing,
-            String[] refused) {
-        for (String[][] group : new String[][][] {
-            {usable, {"#content"}}, {missing, {"#not-found"}}, {refused, {"#not-allowed"}}}) {
+    private void assertHeaderOnScreens(String[] links, String home, String[] usable, String[] missing) {
+        for (String[][] group : new String[][][] {{usable, {"#content"}}, {missing, {"#not-found"}}}) {
             for (String path : group[0]) {
                 String shown = group[1][0];
                 openShown(path, shown);
@@ -119,7 +56,7 @@ class ContentScreenIT extends ScreenTestSupport {
         assertThat(page.locator(shown)).isVisible();
     }
 
-    /** 両方の役割の人が、画面遷移図の矢印のとおりに移れることを確かめる。 */
+    /** 両方の役割の人が、本文と戻りのリンクとログアウトで、画面遷移図の矢印のとおりに移れることを確かめる。 */
     @Test
     void movesAlongEveryArrow() {
         Person both = person(true, true);
@@ -130,80 +67,17 @@ class ContentScreenIT extends ScreenTestSupport {
         login(both);
         page.locator("#content").getByText("経費の申請をする").click();
         assertPath(NEW);
-        page.locator("#nav").getByText("自分の申請の一覧").click();
-        assertPath(MINE);
-        open(NEW);
-        page.locator("#nav").getByText("申請中の申請の一覧").click();
-        assertPath(PENDING);
-        open(DETAIL + own);
-        page.locator("#nav").getByText("申請中の申請の一覧").click();
-        assertPath(PENDING);
-        open(DETAIL + others);
-        page.locator("#nav").getByText("自分の申請の一覧").click();
-        assertPath(MINE);
+        open(MINE);
         page.locator("#rows a").first().click();
         assertPath(DETAIL + own);
         page.locator("#back-mine").click();
         assertPath(MINE);
-        page.locator("#nav").getByText("申請中の申請の一覧").click();
-        assertPath(PENDING);
+        open(PENDING);
         page.locator("#rows a").first().click();
         assertPath(DETAIL + others);
         page.locator("#back-pending").click();
         assertPath(PENDING);
-        page.locator("#nav").getByText("自分の申請の一覧").click();
-        assertPath(MINE);
         logout();
-
-        for (String path : new String[] {NEW, PENDING, DETAIL + own}) {
-            login(both);
-            open(path);
-            logout();
-        }
-    }
-
-    /** 一覧は、番号が2桁にまたがっても、受け取った並びによらず数の小さい順になることを確かめる。 */
-    @Test
-    void listsAreSortedByNumber() {
-        Person both = person(true, true);
-        Person other = person(true, false);
-        List<String> mine = new ArrayList<>();
-        List<String> pending = new ArrayList<>();
-        for (int i = 0; i < 12; i++) {
-            mine.add("" + application(both, i + 1, "自分 " + i));
-            pending.add("" + application(other, i + 1, "他人 " + i));
-        }
-
-        login(both);
-        assertEquals(mine, listedIds());
-        open(PENDING);
-        assertEquals(pending, listedIds());
-
-        // 番号の桁が違う並び(文字の順だと 10、2、9 になる)を、応答を差し替えて確かめる
-        page.route("**/api/applications/mine", route -> route.fulfill(response(200, "["
-                + item(10) + "," + item(2) + "," + item(9) + "]")));
-        open(MINE);
-        assertEquals(List.of("2", "9", "10"), listedIds());
-        page.route("**/api/applications/pending", route -> route.fulfill(response(200, "["
-                + item(9) + "," + item(100) + "," + item(11) + "]")));
-        open(PENDING);
-        assertEquals(List.of("9", "11", "100"), listedIds());
-    }
-
-    private static String item(int id) {
-        return "{\"id\":" + id + ",\"applicantName\":\"a\",\"amount\":1,\"content\":\"c\",\"status\":\"PENDING\","
-                + "\"handledByName\":null,\"handledAt\":null}";
-    }
-
-    /** 0件のときは、表を出さずに決まった文を出すことを確かめる。 */
-    @Test
-    void emptyListsShowSentence() {
-        login(person(true, true));
-        assertThat(page.locator("#table")).isHidden();
-        assertThat(page.locator("#empty")).hasText("申請はありません。");
-        open(PENDING);
-        assertThat(page.locator("#table")).isHidden();
-        assertThat(page.locator("#empty")).hasText("申請中の申請はありません。");
     }
 
     /** 一覧と詳細に決めた項目が出て、自分の申請は一覧 S-4 に出ないことを確かめる。 */

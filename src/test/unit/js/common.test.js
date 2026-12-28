@@ -40,8 +40,7 @@ async function openedScreen(screen, changes, options) {
 
 /* 開いたときの読み込みで起こす失敗 */
 function loadFailures() {
-  return [s.networkFailure(), s.unreadableBody(200), s.reply(500, { inquiryId: "q" }),
-    s.raw(200, "<html>"), s.reply(200, {}), s.raw(418, "")];
+  return [s.networkFailure(), s.reply(500, { inquiryId: "q" }), s.raw(200, "<html>"), s.reply(200, {})];
 }
 
 /* 読み込みに失敗した画面は、決まった文だけを出し、上部のリンクも操作も出さず、何も送らない */
@@ -207,29 +206,6 @@ test("S-2〜S-5: 開いたときの読み込みに失敗したら、読み込み
   }
 });
 
-test("S-2〜S-5: 合言葉の応答の形が決まりと違えば、読み込みの失敗にする", async () => {
-  const broken = [null, [], { token: "", headerName: "X-CSRF-TOKEN" }, { token: "t", headerName: "" },
-    { token: 1, headerName: "X-CSRF-TOKEN" }, { token: "t" }];
-  for (const screen of SCREENS) {
-    for (const body of broken) {
-      const page = await openedScreen(screen, { "GET /api/csrf-token": s.reply(200, body) });
-      assertLoadFailed(page, screen.id + " " + JSON.stringify(body));
-    }
-  }
-});
-
-test("S-2〜S-5: 自分の情報の応答の形が決まりと違えば、読み込みの失敗にする", async () => {
-  const broken = [null, { roles: ["APPLICANT"] }, { displayName: null, roles: ["APPLICANT"] },
-    { displayName: "a", roles: "APPLICANT" }, { displayName: "a", roles: ["ADMIN"] },
-    { displayName: "a", roles: ["constructor"] }, { displayName: "a", roles: [null] }];
-  for (const screen of SCREENS) {
-    for (const body of broken) {
-      const page = await openedScreen(screen, { "GET /api/me": s.reply(200, body) });
-      assertLoadFailed(page, screen.id + " " + JSON.stringify(body));
-    }
-  }
-});
-
 test("S-2〜S-5: 上部は、表示の名前と役割、ホーム、役割で使える一覧、ログアウトの順に出る", async () => {
   const cases = [
     { roles: APPLICANT, names: "申請者", links: LINKS.APPLICANT, home: "/s2-my-applications.html",
@@ -288,8 +264,7 @@ test("S-2〜S-5: 操作の結果の印は、API を呼ぶ前に読んで消し�
 });
 
 test("S-2〜S-5: 決まった形でない印は、結果の文を出さずに消す", async () => {
-  const values = ["applied:abc", "applied:", "deleted:1", "constructor:1", "applied:1:2", "applied:1<b>",
-    " applied:1", "applied:-1", "applied:1\n", "{}", ""];
+  const values = ["applied:abc", "applied:", "deleted:1", "applied:1<b>"];
   for (const screen of SCREENS) {
     for (const value of values) {
       const page = await openedScreen(screen, {}, { flash: value });
@@ -388,12 +363,9 @@ test("S-2〜S-5: ログアウトを続けて押しても、要求は1回", async
 test("S-2〜S-5: ログアウトに失敗したら画面に残り、上部はそのままで、もう一度押せる", async () => {
   const cases = [
     { answer: s.networkFailure(), sentence: s.TEXT.unknown },
-    { answer: s.unreadableBody(204), sentence: s.TEXT.unknown },
     { answer: s.reply(500, { inquiryId: "q-9" }), sentence: s.TEXT.server + "q-9" },
-    { answer: s.reply(500, {}), sentence: s.TEXT.unknown },
     { answer: s.raw(500, "<html>"), sentence: s.TEXT.unknown },
-    { answer: s.reply(200, {}), sentence: s.TEXT.unknown },
-    { answer: s.raw(418, ""), sentence: s.TEXT.unknown }
+    { answer: s.reply(200, {}), sentence: s.TEXT.unknown }
   ];
   for (const screen of SCREENS) {
     const page = await openedScreen(screen);

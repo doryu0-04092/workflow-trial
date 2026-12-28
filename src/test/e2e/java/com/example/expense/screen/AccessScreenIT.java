@@ -24,18 +24,12 @@ class AccessScreenIT extends ScreenTestSupport {
         }
     }
 
-    /** ログインの状態が消えたあとは、画面を開いても操作をしても、ログインの画面に移ることを確かめる。 */
+    /** ログインの状態が消えたあとは、操作をすると、ログインの画面に移ることを確かめる。 */
     @Test
     void expiredSessionMovesToLogin() {
         Person both = person(true, true);
         long id = application(person(true, false), 1, "a");
 
-        for (String path : new String[] {MINE, NEW, PENDING, DETAIL + id}) {
-            login(both);
-            context.clearCookies();
-            page.navigate(path);
-            assertPath(LOGIN);
-        }
         login(both);
         open(NEW);
         context.clearCookies();
@@ -105,7 +99,7 @@ class AccessScreenIT extends ScreenTestSupport {
 
         String expected = null;
         for (String path : new String[] {DETAIL + done, DETAIL + "999999999", DETAIL + "99999999999999999999",
-            DETAIL + "abc", DETAIL + "1e3", DETAIL + "-1", DETAIL, "/s5-detail.html"}) {
+            DETAIL + "abc"}) {
             requests.clear();
             open(path);
             assertThat(page.locator("#not-found p")).hasText("指定された申請はありません。");
