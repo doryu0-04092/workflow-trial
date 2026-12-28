@@ -7,6 +7,7 @@ package com.example.expense.architecture;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 import com.example.expense.ExpenseApplication;
 import com.tngtech.archunit.base.DescribedPredicate;
@@ -57,6 +58,15 @@ class LayerDependencyTest {
             .whereLayer("Log").mayOnlyAccessLayers("Domain")
             .whereLayer("Startup").mayOnlyAccessLayers("Service")
             .whereLayer("Mail").mayNotAccessAnyLayer();
+
+    /**
+     * フォルダ(com.example.expense の直下)どうしの呼び出しが、輪にならないことを確かめる。
+     * 上の表を書き換えたときに、互いに呼び合う向きが許されてしまっても気づけるようにする。
+     */
+    // (*) はフォルダの名前に当たる部分で、同じ名前のクラスをひとまとまりとして扱う
+    @ArchTest
+    static final ArchRule FOLDERS_HAVE_NO_CYCLE =
+            slices().matching("com.example.expense.(*)..").should().beFreeOfCycles();
 
     /**
      * 本番のクラスは、決めた置き場所にだけ置く(例外は起動のクラス)。
