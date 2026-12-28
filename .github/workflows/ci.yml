@@ -1,6 +1,9 @@
 # 役割: CI(GitHub の上で、自動で組み立てとテストを動かす仕組み)。
-# 存在理由: 単体と結合のテスト、層の決まり、E2E テスト、通らない分岐の確かめを、
+# 存在理由: 単体と結合のテスト(H2)、層の決まり、通らない分岐の確かめ、コンテナのイメージの組み立てを、
 # main に入れる前(プルリクエスト)と、入れたあと(main への取り込み)に必ず通すため。
+# 名前が IT で終わるテスト(E2E、画面の自動テスト、本物の PostgreSQL を使う結合のテスト)は時間がかかるので、
+# プルリクエストを上げたとき、コードを変えるプルリクエストを更新したとき、main 以外に向けたプルリクエストにだけ流す
+# (決まりはテスト計画書の「CI で流す時」)。
 name: ci
 
 on:
@@ -41,8 +44,10 @@ jobs:
       - name: ソースを取り出す
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # このあと git の操作はしないので、認証の情報を作業フォルダに残さない
+          # このあとの git の操作は、手元の読み取りだけなので、認証の情報を作業フォルダに残さない
           persist-credentials: false
+          # プルリクエストで取り出すのは、main と合わせた形のコミット。2 にすると、その1つ前(main の側)も取れて、差分を出せる
+          fetch-depth: 2
 
       - name: Java を用意する
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -51,15 +56,59 @@ jobs:
           # ビルドの番号(+9)まで書いて、取れる Java を1つに決める
           java-version: '21.0.13+9'
 
+      # 名前が IT で終わるテストを流すかを決めて、e2e=true か e2e=false を、後の手順に渡す。
+      # 最後のプッシュだけでなく、プルリクエストの全体の差分(HEAD^1 が main の側)で見分ける。
+      # 前のプッシュでコードを変え、あとで文書だけを直したときに、流さずに通らないようにするため
+      - name: 名前が IT で終わるテストを流すかを決める
+        id: scope
+        env:
+          # プルリクエストの動きの種類。値はコマンドに埋め込まず、環境変数で受ける
+          PR_ACTION: ${{ github.event.action }}
+        run: |
+          # 見分けられないときは流す側に倒すので、初めの値は true
+          e2e=true
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            # main に入ったあと。入る前に最新の main に合わせるのが必須なので、中身はプルリクエストで確かめたものと同じ
+            e2e=false
+          # 絞るのは、向き先(GitHub が GITHUB_BASE_REF に入れるブランチ名)が main の更新(synchronize)のときだけ。
+          # ほかのブランチに向いていると HEAD^1 はそのブランチになり、流さずに付いた成功が、
+          # 向き先を main に変えたあとも残って、コードの変更が E2E なしで通りうる。
+          # HEAD^2 がある(2つを合わせたコミットである)ことも確かめる。
+          # そうでないと HEAD^1 が main の側にならず、最後のコミットしか見ないことになる
+          elif [ "$PR_ACTION" = synchronize ] && [ "$GITHUB_BASE_REF" = main ] &&
+            git rev-parse -q --verify 'HEAD^2' >/dev/null; then
+            # 名前を変えたものは、前の名前と後の名前の両方を出す(--no-renames)。日本語の名前は、そのまま出す。
+            # git diff が失敗すると、この代入が失敗して、ジョブが失敗する
+            files=$(git -c core.quotepath=false diff --name-only --no-renames HEAD^1 HEAD)
+            # 差分が空のときは、true のまま
+            if [ -n "$files" ]; then
+              e2e=false
+              # <<< は、変数の中身を読み込み元にする書き方
+              while IFS= read -r file; do
+                # 上から順に、初めに当たった行だけが効く。case の * は / にも当たる
+                case "$file" in
+                  docs/* | .claude/* | .github/*.md) ;; # 文書の場所
+                  */*) e2e=true ;;                      # ほかのフォルダの下
+                  *.md) ;;                              # いちばん上のフォルダの文書
+                  *) e2e=true ;;
+                esac
+              done <<< "$files"
+            fi
+          fi
+          echo "e2e=$e2e" >> "$GITHUB_OUTPUT"
+          echo "名前が IT で終わるテストを流す: $e2e"
+
       # 画面の自動テスト(名前が ScreenIT で終わる)が使うブラウザーを、pom.xml で固定した Playwright の版の手順で取る。
       # 取るのは Chromium の画面を出さない版だけ(一緒に ffmpeg も取る)。取得元と版は、テスト計画書の T-4 に書く
       - name: テスト用のブラウザーを用意する
+        if: steps.scope.outputs.e2e != 'false'
         run: |
           ./mvnw -B -ntp -q dependency:build-classpath -Dmdep.outputFile=target/test-classpath.txt
           java -cp "$(cat target/test-classpath.txt)" com.microsoft.playwright.CLI install --only-shell chromium
 
       # verify は、組み立て、単体と結合のテスト(H2)、名前が IT で終わるテスト(本物の PostgreSQL)、通らない分岐の確かめの順にすべて動かす
       - name: 組み立てとテスト
+        if: steps.scope.outputs.e2e != 'false'
         run: ./mvnw -B -ntp verify
         env:
           # 名前が IT で終わるテストがつなぐ先(上のサービスのコンテナ)。application-e2e.properties が読む。
@@ -67,6 +116,11 @@ jobs:
           E2E_DB_URL: jdbc:postgresql://localhost:5432/expense
           E2E_DB_USERNAME: expense
           E2E_DB_PASSWORD: ci-throwaway
+
+      # 上の手順の代わりに動く。-DskipITs は、名前が IT で終わるテストだけを飛ばす指定で、ほかは同じ
+      - name: 組み立てとテスト(名前が IT で終わるテストを除く)
+        if: steps.scope.outputs.e2e == 'false'
+        run: ./mvnw -B -ntp verify -DskipITs
 
       # JaCoCo の確かめは、記録がないと飛ばされて成功になる。
       # そのまま通さないように、分岐を数えるのに使う記録(単体と結合のテストのもの)があることを確かめる(中身が空でも失敗)
