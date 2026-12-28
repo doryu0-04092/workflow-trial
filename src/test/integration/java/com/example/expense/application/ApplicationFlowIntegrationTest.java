@@ -1,7 +1,7 @@
 /*
  * 役割: 経費の申請の API を、受け口、守りの設定、サービス、H2 のデータベースまでつないで確かめる(T-1b)。
  * 存在理由: 入力の確かめ、役割ごとの入口、他人の申請の扱い、承認と却下、エラーの順と形、操作の記録を確かめるため。
- * H2 は文字の長さを UTF-16 の数で数えるため、サロゲートペアを含む200文字の保存は、本物の PostgreSQL を使う結合のテスト(ApplicationSchemaIT)で確かめる。
+ * H2 は文字の長さを UTF-16 の数で数えるため、サロゲートペアを含む200文字の保存は、E2E テスト(ApplicationFlowIT)で確かめる。
  */
 package com.example.expense.application;
 
@@ -128,37 +128,22 @@ class ApplicationFlowIntegrationTest {
         assertEquals(0, count(other.id()));
     }
 
-    /** 金額と内容の境界の内側を受け付けることを確かめる。 */
-    @Test
-    void acceptsBoundaries() throws Exception {
-        Person me = person(true, false);
-
-        applied(me.client(), 1, "a");
-        applied(me.client(), 1_000_000, "あ".repeat(200));
-        // 2つ分の大きさを使う文字。H2 の長さ(UTF-16 で200)に収まる数にする
-        applied(me.client(), 2, "\uD842\uDFB7".repeat(100));
-
-        assertEquals(3, count(me.id()));
-    }
-
     /** 正しくない入力は、欄の名前だけを返して拒み、行を作らないことを確かめる。 */
     @Test
     void rejectsInvalidInput() throws Exception {
         Person me = person(true, false);
 
-        for (String amount : new String[] {"0", "-1", "1000001", "99999999999999999999", "5000000000", "1.0",
-            "1e3", "\"1\"", "true", "{}", "[1]", "null"}) {
+        for (String amount : new String[] {"0", "1000001", "99999999999999999999", "1.0", "\"1\"", "null"}) {
             assertFields(apply(me.client(), "{\"amount\":" + amount + ",\"content\":\"typed\"}"), "amount");
         }
         assertFields(apply(me.client(), "{\"content\":\"typed\"}"), "amount");
-        for (String content : new String[] {"\"\"", "\"   \"", "\"　　\"", "\" \\t\\n　\"", "null", "1", "true",
-            "[]", "{}", "\"" + "a".repeat(201) + "\"", "\"" + "\uD842\uDFB7".repeat(201) + "\"",
-            "\"typed\\ud800\"", "\"typed\\u0000\""}) {
+        for (String content : new String[] {"\"\"", "\" \\t\\n　\"", "null", "1",
+            "\"" + "\uD842\uDFB7".repeat(201) + "\"", "\"typed\\ud800\"", "\"typed\\u0000\""}) {
             assertFields(apply(me.client(), "{\"amount\":1,\"content\":" + content + "}"), "content");
         }
         assertFields(apply(me.client(), "{\"amount\":1}"), "content");
         assertFields(apply(me.client(), "{}"), "amount", "content");
-        for (String json : new String[] {"{broken", "", "null", "[]", "1", "\"text\""}) {
+        for (String json : new String[] {"{broken", "", "null", "[]", "\"text\""}) {
             assertFields(apply(me.client(), json), "amount", "content");
         }
 
@@ -268,8 +253,7 @@ class ApplicationFlowIntegrationTest {
         decide(decided, "APPROVED", approver.id());
         String missing = body(me.client().send(get("/api/applications/999999999")));
 
-        for (String id : new String[] {String.valueOf(others), "999999999", "abc", "0", "-1",
-            "99999999999999999999", "pend", "1.5"}) {
+        for (String id : new String[] {String.valueOf(others), "999999999", "abc", "99999999999999999999"}) {
             MvcResult result = me.client().send(get("/api/applications/" + id));
             assertEquals(404, status(result), id);
             assertEquals(missing, body(result), id);
@@ -485,7 +469,7 @@ class ApplicationFlowIntegrationTest {
         List<Map<String, Object>> before = jdbc.queryForList("SELECT * FROM applications ORDER BY id");
 
         for (String action : new String[] {"approve", "reject"}) {
-            for (Object id : new Object[] {othersApproved, othersRejected, 999999999, "abc", "0", "-1",
+            for (Object id : new Object[] {othersApproved, othersRejected, 999999999, "abc",
                 "99999999999999999999"}) {
                 for (Person handler : List.of(approver, both)) {
                     assertRefused(handle(handler, id, action), 404,

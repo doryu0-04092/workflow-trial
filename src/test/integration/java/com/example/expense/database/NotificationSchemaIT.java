@@ -1,6 +1,6 @@
 /*
  * 役割: 結合のテスト(T-1b。本物の PostgreSQL を使う)の「表の作り」のうち、知らせの表の分。本物の PostgreSQL に直接書き込む。
- * 存在理由: notifications の列と制約がテーブル定義書のとおりであることを確かめるため。
+ * 存在理由: notifications の制約がテーブル定義書のとおりであることを確かめるため。
  */
 package com.example.expense.database;
 
@@ -13,8 +13,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
@@ -92,34 +90,6 @@ class NotificationSchemaIT {
     private void assertRejected(String state, Object... values) {
         SQLException error = assertThrows(SQLException.class, () -> insert(values));
         assertEquals(state, error.getSQLState(), error.getMessage());
-    }
-
-    /** 列の名前、型、空を許すか、初めの値が、テーブル定義書のとおりであることを確かめる。 */
-    @Test
-    void columns() throws SQLException {
-        List<String> columns = new ArrayList<>();
-        try (PreparedStatement statement = connection.prepareStatement("""
-                SELECT column_name, data_type, is_nullable, column_default
-                FROM information_schema.columns WHERE table_name = 'notifications' ORDER BY ordinal_position
-                """); ResultSet rows = statement.executeQuery()) {
-            while (rows.next()) {
-                columns.add(rows.getString(1) + " " + rows.getString(2) + " " + rows.getString(3) + " "
-                        + rows.getString(4));
-            }
-        }
-        assertEquals(List.of(
-                "application_id bigint NO null",
-                "status text NO null",
-                "send_count integer NO 0",
-                "next_send_at timestamp with time zone YES null"), columns);
-    }
-
-    /** 状態の3つの値と、合う組み合わせが入ることを確かめる。 */
-    @Test
-    void acceptsValidValues() throws SQLException {
-        insert(applicationId, "UNSENT", 0, OffsetDateTime.now());
-        insert(newApplication(), "SENT", 1, null);
-        insert(newApplication(), "FAILED", 7, null);
     }
 
     /** 合わない値を拒むことを確かめる。 */

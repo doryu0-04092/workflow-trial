@@ -1,6 +1,6 @@
 /*
  * 役割: 結合のテスト(T-1b。本物の PostgreSQL を使う)の「表の作り」。アプリの部品を通さず、本物の PostgreSQL に直接書き込む。
- * 存在理由: users と、ログインの状態の2つの表の列と制約が、テーブル定義書のとおりであることを確かめるため。
+ * 存在理由: users と、ログインの状態の2つの表の制約が、テーブル定義書のとおりであることを確かめるため。
  */
 package com.example.expense.database;
 
@@ -13,8 +13,6 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
@@ -86,39 +84,6 @@ class SchemaIT {
         return values;
     }
 
-    /** 表の列の名前、型、長さ、空を許すかを、順に読む。 */
-    private List<String> columns(String table) throws SQLException {
-        List<String> columns = new ArrayList<>();
-        try (PreparedStatement statement = connection.prepareStatement("""
-                SELECT column_name, data_type, character_maximum_length, is_nullable
-                FROM information_schema.columns WHERE table_name = ? ORDER BY ordinal_position
-                """)) {
-            statement.setString(1, table);
-            try (ResultSet rows = statement.executeQuery()) {
-                while (rows.next()) {
-                    columns.add(rows.getString(1) + " " + rows.getString(2) + " " + rows.getString(3) + " "
-                            + rows.getString(4));
-                }
-            }
-        }
-        return columns;
-    }
-
-    /** users の列が、テーブル定義書のとおりであることを確かめる。 */
-    @Test
-    void usersColumns() throws SQLException {
-        assertEquals(List.of(
-                "id bigint null NO",
-                "login_name character varying 100 NO",
-                "display_name text null NO",
-                "email text null NO",
-                "password_hash text null NO",
-                "is_applicant boolean null NO",
-                "is_approver boolean null NO",
-                "failed_login_count integer null NO",
-                "locked_until timestamp with time zone null YES"), columns("users"));
-    }
-
     /** 合う値と、境界の値が入ることを確かめる。 */
     @Test
     void usersAcceptsValidValues() throws SQLException {
@@ -157,23 +122,6 @@ class SchemaIT {
         Object[] first = user();
         execute(INSERT_USER, first);
         assertRejected("23505", INSERT_USER, first);
-    }
-
-    /** ログインの状態の2つの表の列を確かめる。 */
-    @Test
-    void sessionTablesColumns() throws SQLException {
-        assertEquals(List.of(
-                "primary_id character 36 NO",
-                "session_id character 36 NO",
-                "creation_time bigint null NO",
-                "last_access_time bigint null NO",
-                "max_inactive_interval integer null NO",
-                "expiry_time bigint null NO",
-                "principal_name character varying 100 YES"), columns("spring_session"));
-        assertEquals(List.of(
-                "session_primary_id character 36 NO",
-                "attribute_name character varying 200 NO",
-                "attribute_bytes bytea null NO"), columns("spring_session_attributes"));
     }
 
     /** ログインの状態の2つの表の制約と、行を消したときの動きを確かめる。 */

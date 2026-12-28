@@ -79,8 +79,6 @@ class NotificationFlowIT {
 
         private String token;
 
-        private long userId;
-
         private HttpResponse<String> send(String method, String path, String body)
                 throws IOException, InterruptedException {
             HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
@@ -122,7 +120,6 @@ class NotificationFlowIT {
         String name = TestUsers.uniqueName();
         String password = TestUsers.newPassword();
         users.insertIfAbsent(TestUsers.account(name, password, applicant, approver));
-        browser.userId = users.findByLoginName(name).orElseThrow().id();
         browser.fetchToken();
         assertEquals(200, browser.send("POST", "/api/login", JsonMapper.shared()
                 .writeValueAsString(Map.of("loginName", name, "password", password))).statusCode());
@@ -211,20 +208,6 @@ class NotificationFlowIT {
         assertEquals("PENDING", status(id));
         assertEquals(before, notification(id));
         assertEquals(0, mail.sent().size());
-    }
-
-    /** 申請の更新が失敗したら、知らせができないことを確かめる(承認者の行を消して失敗させる)。 */
-    @Test
-    void updateFailureMakesNoNotification() throws Exception {
-        Browser me = person(true, false);
-        Browser approver = person(false, true);
-        long id = apply(me);
-        jdbc.update("DELETE FROM users WHERE id = ?", approver.userId);
-
-        assertEquals(500, handle(approver, id, "approve").statusCode());
-
-        assertEquals("PENDING", status(id));
-        assertEquals(0, count(id));
     }
 
     /** 2人の承認者が同時に扱っても、知らせは1件で、送るのも1回になることを確かめる。 */

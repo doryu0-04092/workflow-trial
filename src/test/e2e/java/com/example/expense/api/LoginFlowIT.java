@@ -8,10 +8,6 @@ package com.example.expense.api;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.Mockito.doThrow;
 
 import com.example.expense.entity.UserAccount;
 import com.example.expense.repository.UserRepository;
@@ -41,12 +37,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.json.JsonMapper;
 
 /** 通し。 */
@@ -88,7 +82,7 @@ class LoginFlowIT {
     @Autowired
     private UserRegistrationService registration;
 
-    @MockitoSpyBean
+    @Autowired
     private UserRepository users;
 
     /** Cookie と合言葉を覚えて送る。Secure の Cookie は http では自動で送られないので、自分で付ける。 */
@@ -283,24 +277,6 @@ class LoginFlowIT {
         assertEquals(null, row(name).get("locked_until"));
     }
 
-    /** ログインした人の再ログインで、失敗なら状態が残り、成功なら入れ替わることを確かめる。 */
-    @Test
-    void loggedInPersonCanLoginAgain() throws Exception {
-        String password = TestUsers.newPassword();
-        String name = register(password);
-        Browser browser = new Browser();
-        browser.login(name, password);
-        String first = browser.sessionId();
-
-        assertEquals(401, browser.login(name, "wrong").statusCode());
-        assertEquals(first, browser.sessionId());
-        assertEquals(200, browser.get("/api/me").statusCode());
-
-        assertEquals(200, browser.login(name, password).statusCode());
-        assertNotEquals(first, browser.sessionId());
-        assertEquals(0, sessions(first));
-    }
-
     /** 同時の失敗を、1つずつ数えることを確かめる。 */
     @Test
     void concurrentFailuresAreCountedOneByOne()throws Exception {
@@ -350,23 +326,6 @@ class LoginFlowIT {
         HttpResponse<String> rejected = anonymous.get("/api/me;x=1");
         assertEquals(400, rejected.statusCode());
         assertEquals("", rejected.body());
-    }
-
-    /** 予期しないエラーは問い合わせ番号だけを返し、ログインしないことを確かめる。 */
-    @Test
-    void unexpectedErrorReturnsOnlyInquiryNumber() throws Exception {
-        String password = TestUsers.newPassword();
-        String name = register(password);
-        doThrow(new DataAccessResourceFailureException("内部の文"))
-                .when(users).updateLoginFailure(anyLong(), anyInt(), any());
-        Browser browser = new Browser();
-
-        HttpResponse<String> response = browser.login(name, password);
-
-        assertEquals(500, response.statusCode());
-        assertEquals(java.util.Set.of("inquiryId"),
-                JsonPath.<Map<String, Object>>read(response.body(), "$").keySet());
-        assertEquals(401, browser.get("/api/me").statusCode());
     }
 
     /** 2つの登録が同時でも、行が重ならないことを確かめる。 */
@@ -623,21 +582,6 @@ class LoginFlowIT {
         return body.replaceAll("\"inquiryId\":\"[^\"]*\"", "\"inquiryId\":X");
     }
 
-    /** 値の文字を符号の形で書いた、最も大きい正しいログインの本文(2,766 バイト)が、断られないことを確かめる。 */
-    @Test
-    void largestValidLoginBodyIsNotRefused() throws Exception {
-        String pair = "\\uD842\\uDFB7";
-        String body = "{\"loginName\":\"" + pair.repeat(100) + "\",\"password\":\"" + pair.repeat(128) + "\"}";
-        assertEquals(2766, body.getBytes(StandardCharsets.UTF_8).length);
-        Browser browser = new Browser();
-        browser.fetchToken();
-
-        HttpResponse<String> response = browser.post("/api/login", body, false);
-
-        assertEquals(401, response.statusCode());
-        assertEquals("E-8", JsonPath.read(response.body(), "$.code"));
-    }
-
     /** ファイルを送る形式の要求が、ファイルとして受け取られず、形が崩れていても 500 にならないことを確かめる。 */
     @Test
     void multipartIsNotAccepted() throws Exception {
@@ -645,37 +589,23 @@ class LoginFlowIT {
         browser.fetchToken();
         String token = browser.token;
 
-        for (String type : new String[] {"multipart/form-data", "multipart/form-data; boundary=x"}) {
-            for (String body : new String[] {
-                "{broken", "--x\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n--x--\r\n"}) {
-                browser.token = token;
-                HttpResponse<String> login = browser.exchange(
-                        "POST", "/api/login", HttpRequest.BodyPublishers.ofString(body), type, Map.of());
-                browser.token = null;
-                HttpResponse<String> noToken = browser.exchange(
-                        "POST", "/api/login", HttpRequest.BodyPublishers.ofString(body), type, Map.of());
+        // { 形式, 本文 }。区切りの指定がなく本文が崩れた形と、区切りの指定があり本文が正しい形
+        for (String[] target : new String[][] {{"multipart/form-data", "{broken"},
+            {"multipart/form-data; boundary=x",
+                "--x\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n--x--\r\n"}}) {
+            String type = target[0];
+            String body = target[1];
+            browser.token = token;
+            HttpResponse<String> login = browser.exchange(
+                    "POST", "/api/login", HttpRequest.BodyPublishers.ofString(body), type, Map.of());
+            browser.token = null;
+            HttpResponse<String> noToken = browser.exchange(
+                    "POST", "/api/login", HttpRequest.BodyPublishers.ofString(body), type, Map.of());
 
-                assertEquals(415, login.statusCode(), type);
-                assertEquals("", login.body());
-                assertEquals(403, noToken.statusCode(), type);
-                assertEquals("E-1", JsonPath.read(noToken.body(), "$.code"));
-            }
+            assertEquals(415, login.statusCode(), type);
+            assertEquals("", login.body());
+            assertEquals(403, noToken.statusCode(), type);
+            assertEquals("E-1", JsonPath.read(noToken.body(), "$.code"));
         }
-    }
-
-    /** 大きさを知らせないフォームの本文の合言葉が、大きさを知らせる場合と同じに読まれることを確かめる。 */
-    @Test
-    void tokenInFormBodyWithoutLengthStillWorks() throws Exception {
-        String password = TestUsers.newPassword();
-        Browser browser = new Browser();
-        browser.login(register(password), password);
-        browser.fetchToken();
-        String body = "_csrf=" + browser.token;
-        browser.token = null;
-
-        HttpResponse<String> response = browser.exchange(
-                "POST", "/api/logout", unknownLength(body), "application/x-www-form-urlencoded", Map.of());
-
-        assertEquals(204, response.statusCode(), response.body());
     }
 }

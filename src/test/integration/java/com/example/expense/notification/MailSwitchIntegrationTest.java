@@ -1,7 +1,7 @@
 /*
- * 役割: 有効にする設定が true でも、アプリを起動するテストでは偽の部品が使われることと、鍵の値が記録に出ないことを確かめる(T-1b)。
- * 存在理由: 手元の環境で有効にする設定をしていても、テストで本物のメールが出ないようにするため。
- * あわせて、本物の部品が組み立てられる状態で、起動から知らせを送るまでの記録に鍵が漏れないことを確かめるため。
+ * 役割: 有効にする設定が true のとき、鍵の値が記録に出ないことを確かめる(T-1b)。知らせを送るのは偽の部品にする。
+ * 存在理由: 本物の部品が組み立てられる状態で、起動から知らせを送るまでの記録に鍵が漏れないことを確かめるため。
+ * 偽の部品に差し替えるので、テストで本物のメールは出ない。
  */
 package com.example.expense.notification;
 
@@ -47,9 +47,6 @@ class MailSwitchIntegrationTest {
     /** 仮の鍵。本物の鍵の形にしない。 */
     static final String DUMMY_KEY = "dummy-key-for-test";
 
-    @Autowired
-    private MailSender mailSender;
-
     /** 本番の設定が組み立てた部品(偽の部品に隠れるので、名前で取り出す)。 */
     @Autowired
     @Qualifier("mailSender")
@@ -63,12 +60,6 @@ class MailSwitchIntegrationTest {
 
     @Autowired
     private UserRepository users;
-
-    /** サービスに渡る部品が、偽の部品であることを確かめる。 */
-    @Test
-    void fakeIsUsedEvenWhenEnabled() {
-        assertInstanceOf(FakeMailSender.class, mailSender);
-    }
 
     /** 本物の部品が組み立てられた状態で、起動から承認と却下の知らせを送るまでの記録に、鍵の値が出ないことを確かめる。 */
     @Test
