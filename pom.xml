@@ -31,6 +31,8 @@
     <cloud-sql-socket-factory.version>1.31.3</cloud-sql-socket-factory.version>
     <!-- 画面の自動テストでブラウザーを動かす部品。ブラウザーの本体の版も、この版で決まる -->
     <playwright.version>1.66.1</playwright.version>
+    <!-- failsafe が動かさないテストの名前。ふだんは画面の自動テストを外す(下のプロファイル screen で外すのをやめる) -->
+    <screen.test.exclude>**/*ScreenIT.java</screen.test.exclude>
   </properties>
 
   <dependencies>
@@ -182,10 +184,19 @@
         名前が Test(IntegrationTest を含む)で終わるものは、test の段で surefire が動かす。
         名前が IT で終わるもの(E2E と、本物の PostgreSQL を使う結合のテスト)は、integration-test の段で failsafe が動かす。
         failsafe の実行の指定は、親が持っている。
+        ただし、画面の自動テスト(名前が ScreenIT で終わる)は、ふだんは動かさない。
+        公開の前の確認で画面の状態を確かめるときに、-Pscreen を付けて動かす(テスト計画書の T-4)。
       -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>
+        <configuration>
+          <excludes>
+            <!-- excludes を書くと、failsafe が初めから持つ除外(入れ子のクラス)が効かなくなるので、ここにも書く -->
+            <exclude>**/*$*</exclude>
+            <exclude>${screen.test.exclude}</exclude>
+          </excludes>
+        </configuration>
       </plugin>
       <!-- 単体と結合のテストを動かす。下の JaCoCo が用意する「記録を取る指定」を、この2つのテストにだけ渡す -->
       <plugin>
@@ -253,4 +264,17 @@
       </plugin>
     </plugins>
   </build>
+
+  <profiles>
+    <!--
+      画面の自動テストも動かす指定(./mvnw verify -Pscreen)。名前が IT で終わるテストが全部動く。
+      外す名前を、もう外している入れ子のクラスの指定に置き換えることで、画面の自動テストを外すのをやめる
+    -->
+    <profile>
+      <id>screen</id>
+      <properties>
+        <screen.test.exclude>**/*$*</screen.test.exclude>
+      </properties>
+    </profile>
+  </profiles>
 </project>
