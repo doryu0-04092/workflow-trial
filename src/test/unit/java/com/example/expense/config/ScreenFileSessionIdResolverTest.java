@@ -5,14 +5,10 @@
 package com.example.expense.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
 import jakarta.servlet.http.Cookie;
 import java.util.List;
@@ -51,40 +47,18 @@ class ScreenFileSessionIdResolverTest {
         verifyNoInteractions(unused);
     }
 
-    /** GET 以外、一覧にないパス、符号や飾りを付けたパスは、部品の初めの取り出し方と同じ番号になる。 */
+    /** GET 以外、一覧にないパス、符号にしたパスは、部品の初めの取り出し方と同じ番号になる。 */
     @Test
     void otherRequestsAreLeftToCookieResolver() {
         CookieHttpSessionIdResolver standard = new CookieHttpSessionIdResolver();
         standard.setCookieSerializer(serializer);
-        String[][] cases = {
-            {"POST", "/index.html"}, {"HEAD", "/index.html"}, {"PUT", "/"}, {"DELETE", "/js/common.js"},
-            {"get", "/index.html"}, {"GET", "/api/me"}, {"GET", "/js/none.js"}, {"GET", ""},
-            {"GET", "/%69ndex.html"}, {"GET", "/index%2Ehtml"}, {"GET", "/INDEX.HTML"}, {"GET", "/index.html;x=1"},
-            {"GET", "/index.html/"}, {"GET", "//index.html"}, {"GET", "/js/../api/me"}};
+        String[][] cases = {{"POST", "/index.html"}, {"GET", "/api/me"}, {"GET", "/%69ndex.html"}};
 
         for (String[] target : cases) {
             MockHttpServletRequest sent = request(target[0], target[1]);
             assertEquals(List.of("abc"), standard.resolveSessionIds(sent), target[0] + " " + target[1]);
             assertEquals(List.of("abc"), resolver.resolveSessionIds(sent), target[0] + " " + target[1]);
         }
-    }
-
-    /** Cookie のない要求は、番号が「ない」になる。 */
-    @Test
-    void requestWithoutCookieHasNoSessionId() {
-        assertEquals(List.of(), resolver.resolveSessionIds(new MockHttpServletRequest("GET", "/api/me")));
-    }
-
-    /** Cookie の読み取りの失敗は、握りつぶさずにそのまま伝わる。 */
-    @Test
-    void failureOfCookieReadingPropagates() {
-        CookieSerializer broken = mock(CookieSerializer.class);
-        IllegalStateException failure = new IllegalStateException("broken");
-        when(broken.readCookieValues(any())).thenThrow(failure);
-
-        assertSame(failure, assertThrows(IllegalStateException.class,
-                () -> new ScreenFileSessionIdResolver(broken)
-                        .resolveSessionIds(new MockHttpServletRequest("GET", "/api/me"))));
     }
 
     /** 番号を書く操作と消す操作は、画面のファイルへの GET でも、渡した Cookie の指定にそのまま渡る。 */

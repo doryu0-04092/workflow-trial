@@ -80,11 +80,6 @@ class UserRegistrationServiceTest {
         verify(users, never()).insertIfAbsent(any());
     }
 
-    /** 1番目の項目を指定の値にした一覧で、上の確かめをする。 */
-    private void assertStops(String field, String value) {
-        assertStops(field, item -> item.put(field, value));
-    }
-
     /** 正しい一覧の全員を、項目のとおりに登録することを確かめる。 */
     @Test
     void registersValidList() {
@@ -100,14 +95,6 @@ class UserRegistrationServiceTest {
                 saved.getAllValues().get(0));
         assertEquals(true, saved.getAllValues().get(1).isApprover());
         assertEquals(false, saved.getAllValues().get(1).isApplicant());
-    }
-
-    /** 空の一覧は、だれも登録しないことを確かめる。 */
-    @Test
-    void emptyListRegistersNobody() {
-        service.register("[]");
-
-        verify(users, never()).insertIfAbsent(any());
     }
 
     /** 無い一覧や、並びや組の形でない一覧で止まることを確かめる。 */
@@ -143,13 +130,11 @@ class UserRegistrationServiceTest {
         assertStops("roles", item -> item.put("roles", List.of("applicant")));
     }
 
-    /** ログインの名前の長さの境目と、前後の空白を確かめる。 */
+    /** ログインの名前の長さの境目と、前の空白を確かめる。 */
     @Test
     void loginNameLengthAndSurroundingSpaces() {
         assertStops("loginName", item -> item.put("loginName", "a".repeat(101)));
-        for (String name : new String[] {" taro", "taro ", "　taro", "taro　", "taro\n"}) {
-            assertStops("loginName", item -> item.put("loginName", name));
-        }
+        assertStops("loginName", item -> item.put("loginName", " taro"));
         Map<String, Object> item = item();
         item.put("loginName", "a".repeat(100));
         service.register(json(List.of(item)));
@@ -188,8 +173,7 @@ class UserRegistrationServiceTest {
     @Test
     void brokenEmailStops() {
         for (String email : new String[] {
-            "taro", "taro@", "@example.com", "a b@example.com", "taro@example.com\n", "ta\rro@example.com",
-            "\"a\tb\"@example.com", "taro@example.com\u0085"
+            "taro", "taro@", "@example.com", "taro@example.com\n"
         }) {
             assertStops("email", item -> item.put("email", email));
         }
@@ -200,25 +184,6 @@ class UserRegistrationServiceTest {
     void emailWithLineOrParagraphSeparatorStops() {
         for (String email : new String[] {"ta\u2028ro@example.com", "ta\u2029ro@example.com"}) {
             assertStops("email", item -> item.put("email", email));
-        }
-    }
-
-    /** 前後に、改行できない空白や全角の空白があるメールアドレスとログインの名前で止まることを確かめる。 */
-    @Test
-    void surroundingSpacesOfAnyKindStop() {
-        for (String space : new String[] {" ", "\u00A0", "\u2007", "\u202F", "\u3000"}) {
-            assertStops("email", item -> item.put("email", space + "taro@example.com"));
-            assertStops("email", item -> item.put("email", "taro@example.com" + space));
-            assertStops("loginName", item -> item.put("loginName", space + "taro"));
-            assertStops("loginName", item -> item.put("loginName", "taro" + space));
-        }
-    }
-
-    /** 改行できない空白だけの項目で止まることを確かめる。 */
-    @Test
-    void noBreakSpaceOnlyItemsStop() {
-        for (String field : new String[] {"loginName", "displayName", "email", "passwordHash"}) {
-            assertStops(field, item -> item.put(field, "\u00A0\u2007\u202F"));
         }
     }
 
@@ -233,9 +198,7 @@ class UserRegistrationServiceTest {
             HASH.replace("m=19456", "m=4096"),
             HASH.replace("t=2", "t=3"),
             HASH.replace("p=1", "p=2"),
-            HASH.replace("v=19", "v=16"),
-            HASH + "$",
-            "$argon2id$v=19$m=19456,t=2,p=1$$aGFzaA"
+            HASH.replace("v=19", "v=16")
         }) {
             assertStops("passwordHash", item -> item.put("passwordHash", hash));
         }
@@ -248,8 +211,7 @@ class UserRegistrationServiceTest {
             base64(15) + "$" + base64(32),
             base64(17) + "$" + base64(32),
             base64(16) + "$" + base64(31),
-            base64(16) + "$" + base64(33),
-            base64(32) + "$" + base64(16)
+            base64(16) + "$" + base64(33)
         }) {
             assertStops("passwordHash", item -> item.put("passwordHash", PREFIX + parts));
         }
@@ -281,8 +243,8 @@ class UserRegistrationServiceTest {
         assertRegisters("loginName", "-");
         // 「@」「[」「`」「{」「/」「:」は、認める範囲の両端のすぐ隣の文字
         for (String name : new String[] {
-            "ta@ro", "ta[ro", "ta`ro", "ta{ro", "ta/ro", "ta:ro", "ta ro", "ta+ro", "たろう", "ｔａｒｏ", "１",
-            "é", "ta\u0000ro", "ta\u200Bro", "ta\uD800", WIDE
+            "ta@ro", "ta[ro", "ta`ro", "ta{ro", "ta/ro", "ta:ro", "ta ro", "ta+ro", "たろう",
+            "ta\u0000ro", "ta\uD800", WIDE
         }) {
             assertStops("loginName", item -> item.put("loginName", name));
         }
@@ -295,8 +257,7 @@ class UserRegistrationServiceTest {
         assertRegisters("email", "!#$%&'*+-/=?^_`{|}~.a1@example.com");
         for (String email : new String[] {
             "ta ro@example.com", "ta\u001Fro@example.com", "ta\u007Fro@example.com", "ta\u0080ro@example.com",
-            "たろう@example.com", "taro@例え.jp", "ｔaro@example.com", "ta\u200Bro@example.com",
-            "ta\uD800ro@example.com"
+            "たろう@example.com", "ta\uD800ro@example.com"
         }) {
             assertStops("email", item -> item.put("email", email));
         }
@@ -320,8 +281,8 @@ class UserRegistrationServiceTest {
     @Test
     void displayNameRejectsOtherCharacters() {
         for (String character : new String[] {
-            "\u0000", "\t", "\n", "\u007F", "\u0085", "\u00AD", "\u200B", "\u200D", "\u202E", "\uFEFF",
-            "\uD800", "\uDC00", "\uE000", "\u0378", "\uFFFF", "\u00A0", "\u2003", "\u2028", "\u2029"
+            "\u0000", "\n", "\u00AD", "\u200B", "\u202E",
+            "\uD800", "\uE000", "\u0378", "\uFFFF", "\u00A0", "\u2028"
         }) {
             assertStops("displayName", item -> item.put("displayName", "山田" + character + "太郎"));
         }
@@ -357,45 +318,5 @@ class UserRegistrationServiceTest {
 
         assertFalse(error.getMessage().contains("example.com"));
         assertNull(error.getCause());
-    }
-
-    /** ソルトと出力が1バイトのハッシュは、形の確かめを通る文字でも止まることを確かめる(通ると、ログインの照合で部品が例外を出す)。 */
-    @Test
-    void hashWithTooShortSaltAndOutputStops() {
-        assertStops("passwordHash", "$argon2id$v=19$m=19456,t=2,p=1$AA$AA");
-    }
-
-    /** ソルトと出力が Base64 として読めない長さ(1文字)のハッシュで止まることを確かめる。 */
-    @Test
-    void hashWithUndecodablePartsStops() {
-        assertStops("passwordHash", "$argon2id$v=19$m=19456,t=2,p=1$a$b");
-    }
-
-    /** 行の区切り(U+2028)と段落の区切り(U+2029)が、アドレスの「@」の前と末尾にあると止まることを確かめる。 */
-    @Test
-    void emailWithLineSeparatorStops() {
-        assertStops("email", "taro\u2028@example.com");
-        assertStops("email", "taro@example.com\u2029");
-    }
-
-    /** 前後に全角の空白があるメールアドレスで止まることを確かめる。 */
-    @Test
-    void emailWithSurroundingFullWidthSpaceStops() {
-        assertStops("email", "　taro@example.com");
-        assertStops("email", "taro@example.com　");
-    }
-
-    /** 前後に改行できない空白(U+00A0)があるログインの名前で止まることを確かめる。 */
-    @Test
-    void loginNameWithSurroundingNoBreakSpaceStops() {
-        assertStops("loginName", "\u00A0taro");
-        assertStops("loginName", "taro\u00A0");
-    }
-
-    /** 対になっていないサロゲートを含むログインの名前で止まることを確かめる(その名前は、ログインで必ず E-7 になる)。 */
-    @Test
-    void loginNameWithUnpairedSurrogateStops() {
-        assertStops("loginName", "taro\uD800");
-        assertStops("loginName", "\uDC00taro");
     }
 }

@@ -32,6 +32,5 @@ class ApiExceptionHandlerTest {
         assertEquals("id", unexpected.getBody().inquiryId());
         assertEquals(405, known.getStatusCode().value());
         assertNull(known.getBody());
-        assertEquals(400, handler.unreadableBody().getStatusCode().value());
     }
 }

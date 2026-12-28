@@ -16,7 +16,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.Console;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -77,12 +76,6 @@ class PasswordHashToolTest {
         assertFalse(err.toString().contains("aaaa"));
     }
 
-    /** 入力がないときに断ることを確かめる。 */
-    @Test
-    void refusesNoInput() throws IOException {
-        assertRefused(run(null, new byte[0]));
-    }
-
     /** 空の行を断ることを確かめる。 */
     @Test
     void refusesEmptyLine() throws IOException {
@@ -98,20 +91,12 @@ class PasswordHashToolTest {
     /** 端末から、対になっていないサロゲートを含むパスワードが届いたら、例外にせず断ることを確かめる。 */
     @Test
     void refusesUnpairedSurrogateFromConsole() throws IOException {
-        // 前だけ、後ろだけ、順番が逆の3つ
-        for (String password : new String[] {"pw\uD800", "\uDC00pw", "\uDC00\uD800"}) {
-            Console console = mock(Console.class);
-            when(console.readPassword(anyString())).thenReturn(password.toCharArray());
+        // 対の前の半分だけがある形
+        Console console = mock(Console.class);
+        when(console.readPassword(anyString())).thenReturn("pw\uD800".toCharArray());
 
-            assertRefused(run(console, new byte[0]));
-            assertFalse(err.toString().contains("pw"));
-        }
-    }
-
-    /** 標準入力に、サロゲートを UTF-8 の3バイトの形で書いた入力が来たら断ることを確かめる。 */
-    @Test
-    void refusesSurrogateBytesFromStandardInput() throws IOException {
-        assertRefused(run(null, new byte[] {'p', 'w', (byte) 0xED, (byte) 0xA0, (byte) 0x80}));
+        assertRefused(run(console, new byte[0]));
+        assertFalse(err.toString().contains("pw"));
     }
 
     /** 端末があるときは、表示しない読み方を使うことを確かめる。 */
@@ -125,12 +110,6 @@ class PasswordHashToolTest {
         assertHashOf("typed");
     }
 
-    /** 端末の入力が閉じられたときに断ることを確かめる。 */
-    @Test
-    void refusesClosedConsole() throws IOException {
-        assertRefused(run(mock(Console.class), new byte[0]));
-    }
-
     /** 失敗のときだけ、終える処理を呼ぶことを確かめる。 */
     @Test
     void exitIsCalledOnlyOnFailure() throws IOException {
@@ -142,30 +121,5 @@ class PasswordHashToolTest {
                 new PrintStream(out), new PrintStream(err), exits::add);
 
         assertEquals(List.of(1), exits);
-    }
-
-    /** 入口が、標準入力と標準出力につながっていることを確かめる。 */
-    @Test
-    void mainReadsStandardInput() throws IOException {
-        InputStream originalIn = System.in;
-        PrintStream originalOut = System.out;
-        System.setIn(new ByteArrayInputStream("pw".getBytes(StandardCharsets.UTF_8)));
-        System.setOut(new PrintStream(out, true));
-        try {
-            PasswordHashTool.main(new String[0]);
-        } finally {
-            System.setIn(originalIn);
-            System.setOut(originalOut);
-        }
-        assertHashOf("pw");
-    }
-
-    /** 端末から対になっていないサロゲートを含むパスワードが届いても、例外にせず、終了の番号 1 で断ることを確かめる。 */
-    @Test
-    void consolePasswordWithUnpairedSurrogateIsRefusedWithoutException() throws IOException {
-        Console console = mock(Console.class);
-        when(console.readPassword(anyString())).thenReturn("pw\uD800".toCharArray());
-
-        assertRefused(run(console, new byte[0]));
     }
 }

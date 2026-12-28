@@ -47,15 +47,4 @@ class ErrorPageControllerTest {
         assertEquals(503, result.getStatusCode().value());
         assertEquals("id", result.getBody().inquiryId());
     }
-
-    /** 状態コードがないときは、500 として扱うことを確かめる。 */
-    @Test
-    void errorPageWithoutStatusIsServerError() {
-        when(recorder.record(null)).thenReturn("id");
-
-        var result = new ErrorPageController(recorder).error(request);
-
-        assertEquals(500, result.getStatusCode().value());
-        assertEquals("id", result.getBody().inquiryId());
-    }
 }

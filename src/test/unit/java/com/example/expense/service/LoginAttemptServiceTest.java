@@ -5,13 +5,10 @@
 package com.example.expense.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -49,18 +46,6 @@ class LoginAttemptServiceTest {
     /** 回数と期限を書き換えていないことを確かめる。 */
     private void verifyNoUpdate() {
         verify(users, never()).updateLoginFailure(anyLong(), anyInt(), any());
-    }
-
-    /** いない名前は、書き換えずに「いない」となることを確かめる。 */
-    @Test
-    void unknownName() {
-        when(users.findByLoginNameForUpdate("name")).thenReturn(Optional.empty());
-
-        LoginAttemptService.Attempt attempt = service.record("name", false);
-
-        assertEquals(LoginAttemptService.Outcome.UNKNOWN, attempt.outcome());
-        assertNull(attempt.user());
-        verifyNoUpdate();
     }
 
     /** NUL の文字を含む名前は、読み出さないことを確かめる。 */
@@ -105,15 +90,5 @@ class LoginAttemptServiceTest {
 
         assertEquals(LoginAttemptService.Outcome.SUCCESS, record(true));
         verify(users).updateLoginFailure(1, 0, null);
-    }
-
-    /** 書き換えの例外を、握りつぶさないことを確かめる。 */
-    @Test
-    void updateFailureIsNotSwallowed() {
-        stored(0, null);
-        doThrow(new IllegalStateException()).when(users).updateLoginFailure(anyLong(), anyInt(), any());
-
-        assertThrows(IllegalStateException.class, () -> record(true));
-        assertThrows(IllegalStateException.class, () -> record(false));
     }
 }

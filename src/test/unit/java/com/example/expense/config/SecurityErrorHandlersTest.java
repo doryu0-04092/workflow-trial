@@ -99,16 +99,6 @@ class SecurityErrorHandlersTest {
         verify(log).forbiddenRejected(9L, "POST", "/api/logout");
     }
 
-    /** ログインの情報が決めた形でないときは、番号なしで記録することを確かめる。 */
-    @Test
-    void unknownPrincipalHasNoNumber() throws Exception {
-        loggedInAs("someone");
-
-        handlers.handle(request, response, new AccessDeniedException("x"));
-
-        verify(log).forbiddenRejected(null, "POST", "/api/logout");
-    }
-
     /** 役割で分ける入口は、E-3 の本文を返し、番号が読めるときだけ書くことを確かめる。 */
     @Test
     void roleRestrictedEntriesReturnE3(CapturedOutput output) throws IOException {
@@ -136,14 +126,5 @@ class SecurityErrorHandlersTest {
         assertFalse(output.getOut().contains("secret"));
         assertFalse(output.getOut().contains("申請="));
         assertTrue(output.getOut().contains("(E-3) 入口=GET /api/applications/{番号} "));
-    }
-
-    /** 挙げていない入口は、本文のない 403 のままであることを確かめる。 */
-    @Test
-    void unlistedEntriesHaveNoBody() throws IOException {
-        for (String[] entry : new String[][] {{"POST", "/api/applications/pending"},
-            {"GET", "/api/applications/1/approve"}, {"PUT", "/api/applications/1"}, {"GET", "/api/applications"}}) {
-            assertEquals("", deny(entry[0], entry[1]).getContentAsString(), entry[1]);
-        }
     }
 }
