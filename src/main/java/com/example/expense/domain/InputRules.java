@@ -16,12 +16,6 @@ public final class InputRules {
     /** メールアドレスの長さの上限(根拠は処理の設計書)。 */
     public static final int EMAIL_MAX = 254;
 
-    /** パスワードのハッシュのソルトの長さ(バイト)。根拠は処理の設計書。 */
-    public static final int HASH_SALT_BYTES = 16;
-
-    /** パスワードのハッシュの出力の長さ(バイト)。根拠は処理の設計書。 */
-    public static final int HASH_OUTPUT_BYTES = 32;
-
     /** 申請の金額の上限(円。根拠は処理の設計書の「値」。根拠なし。試運転の値)。 */
     public static final int AMOUNT_MAX = 1_000_000;
 

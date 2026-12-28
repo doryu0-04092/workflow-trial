@@ -47,7 +47,8 @@ class LayerDependencyTest {
             .layer("Startup").definedBy("com.example.expense.startup..")
             .layer("Mail").definedBy("com.example.expense.mail..")
             .whereLayer("Controller").mayOnlyAccessLayers("Service", "Dto", "Domain", "Log")
-            .whereLayer("Service").mayOnlyAccessLayers("Repository", "Entity", "Dto", "Domain", "Mail", "Log")
+            .whereLayer("Service")
+            .mayOnlyAccessLayers("Repository", "Entity", "Dto", "Domain", "Mail", "Password", "Log")
             .whereLayer("Repository").mayOnlyAccessLayers("Entity")
             .whereLayer("Entity").mayNotAccessAnyLayer()
             .whereLayer("Dto").mayOnlyAccessLayers("Domain")
@@ -63,7 +64,7 @@ class LayerDependencyTest {
      * フォルダ(com.example.expense の直下)どうしの呼び出しが、輪にならないことを確かめる。
      * 上の表を書き換えたときに、互いに呼び合う向きが許されてしまっても気づけるようにする。
      */
-    // (*) はフォルダの名前に当たる部分で、同じ名前のクラスをひとまとまりとして扱う
+    // (*) はフォルダの名前に当たる部分で、同じフォルダのクラスをひとまとまりとして扱う
     @ArchTest
     static final ArchRule FOLDERS_HAVE_NO_CYCLE =
             slices().matching("com.example.expense.(*)..").should().beFreeOfCycles();
