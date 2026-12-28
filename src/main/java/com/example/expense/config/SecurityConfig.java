@@ -19,6 +19,7 @@ import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 import org.springframework.session.web.http.CookieSerializer;
 import org.springframework.session.web.http.DefaultCookieSerializer;
+import org.springframework.session.web.http.HttpSessionIdResolver;
 
 /** 守りの設定。 */
 // @Configuration は部品の用意を書くクラスの印。@Bean の付いたメソッドの戻り値が部品になる
@@ -77,6 +78,15 @@ public class SecurityConfig {
         serializer.setUseSecureCookie(true);
         serializer.setSameSite("Lax");
         return serializer;
+    }
+
+    /**
+     * ログインの状態の番号を Cookie から取り出す部品。画面のファイルを配るだけの要求では、番号を「ない」とする。
+     * この部品を用意すると、上の Cookie の指定は自動では使われないので、ここで渡す。
+     */
+    @Bean
+    public HttpSessionIdResolver sessionIdResolver(CookieSerializer cookieSerializer) {
+        return new ScreenFileSessionIdResolver(cookieSerializer);
     }
 
     /** 今の時刻を知る部品。テストで時計を差し替えられるようにする。 */
