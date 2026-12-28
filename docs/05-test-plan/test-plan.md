@@ -9,7 +9,7 @@
 
 | 段 | 中身 | 動かすところ |
 |---|---|---|
-| T-1 | 単体のテスト（部品を1つずつ確かめる） | 手元と CI（GitHub の上で自動でテストを動かす仕組み） |
+| T-1 | 単体のテスト（部品を1つずつ確かめる。画面のプログラムを含む） | 手元と CI（GitHub の上で自動でテストを動かす仕組み） |
 | T-1b | 結合のテスト（部品をつないで確かめる） | 手元と CI。本物の PostgreSQL を使うものは、CI（流す時は下の「CI で流す時」）。手元は、公開の前の確認では必ず流し、ほかは動かしたいときだけ |
 | T-2 | 層の決まりのテスト | 手元と CI |
 | T-3 | E2E テスト（端から端まで通すテスト。画面は除く） | CI（流す時は下の「CI で流す時」）。手元は、公開の前の確認では必ず流し、ほかは動かしたいときだけ |
@@ -27,14 +27,14 @@ CI で流す名前が IT で終わるテストは、本物の PostgreSQL を使�
 | main 以外のブランチに向けたプルリクエスト（同上） | 中身によらず流す |
 | main に入ったあと | 流さない |
 
-- 単体のテスト、H2 を使う結合のテスト、層の決まりのテスト、通らない分岐の確かめ（K-3）、コンテナのイメージの組み立て（W-5）は、どの時も流す。
+- 単体のテスト（画面のプログラムのものを含む）、H2 を使う結合のテスト、層の決まりのテスト、通らない分岐の確かめ（K-3）、コンテナのイメージの組み立て（W-5）は、どの時も流す。
 - 影響しない場所は、次のものだけである。どれにも当たらないファイルは、影響するものとして扱う。
 
 | 影響しない場所 | 中身 |
 |---|---|
 | `docs/` の下、`.claude/` の下、いちばん上のフォルダの `*.md`、`.github/` の下の `*.md` | 文書など |
-| `src/test/unit/` の下 | 単体のテスト（どの時も流す） |
-| `src/main/resources/static/` の下 | 画面のファイル（書き方と配り方は、どの時も流す単体のテストと結合のテストで確かめる） |
+| `src/test/unit/` の下 | 単体のテスト（画面のプログラムのものを含む。どの時も流す） |
+| `src/main/resources/static/` の下 | 画面のファイル（書き方、プログラムの動き、配り方は、どの時も流す単体のテストと結合のテストで確かめる） |
 | `src/test/e2e/java/com/example/expense/screen/` の下 | 画面の自動テスト（CI では流さない） |
 | いちばん上のフォルダの `Dockerfile`、`.dockerignore`、`.gitignore` | コンテナのイメージの作り方（組み立ては、どの時も確かめる）と、対象から外すファイルの指定 |
 
@@ -44,7 +44,7 @@ CI で流す名前が IT で終わるテストは、本物の PostgreSQL を使�
 
 ### 段と置き場所
 
-テストのコードは `src/test/` の下に置き、置き場所（ソースの根）を4つに分ける。下の表の `…` は、パッケージ `com/example/expense` である。
+テストのコードは `src/test/` の下に置く。Java のテストは、置き場所（ソースの根）を4つに分ける。画面のプログラム（JavaScript）の単体のテストは、Java とは別の置き場所に置く。下の表の `…` は、パッケージ `com/example/expense` である。
 
 | 置き場所 | 段 | 下の分け方 |
 |---|---|---|
@@ -52,10 +52,11 @@ CI で流す名前が IT で終わるテストは、本物の PostgreSQL を使�
 | `src/test/integration/java/…` | T-1b | `auth`、`application`、`notification`、`startup`、`screen`、`repository`、`database` |
 | `src/test/e2e/java/…` | `api` は T-3、`screen` は T-4 | `api`（サーバーの入口から通す）、`screen`（ブラウザーの画面から通す） |
 | `src/test/support/java/…` | テストで共通に使う部品（テストは置かない） | `support` |
+| `src/test/unit/js/` | T-1（画面のプログラム） | 画面ごとのテストと、画面に共通の動きのテスト（名前の終わりが `.test.js`）。`support` は、テストで共通に使う部品 |
 
 - テストの設定のファイル（`src/test/resources/`）は、どの段でも同じ場所に置く。
-- 単体のテストのうち、本番の部品を確かめるものは、パッケージを本番と同じにする。ほかのパッケージから呼べない（`public` でない）ものを、本番のコードを変えずに呼べるようにするためである。
-- 単体と結合の線引き: 業務の処理を持つ本物のサービスやデータベースをつなぐもの、アプリ全体を起こすものは、結合のテストとする。設定1つだけを組み立てて確かめるものは、単体のテストとする。記録や応答を書くだけの部品を本物で使うものも、単体のテストとする。
+- Java の単体のテストのうち、本番の部品を確かめるものは、パッケージを本番と同じにする。ほかのパッケージから呼べない（`public` でない）ものを、本番のコードを変えずに呼べるようにするためである。
+- 単体と結合の線引き: 業務の処理を持つ本物のサービスやデータベースをつなぐもの、アプリ全体を起こすものは、結合のテストとする。設定1つだけを組み立てて確かめるものは、単体のテストとする。記録や応答を書くだけの部品を本物で使うものも、単体のテストとする。画面のプログラムを、サーバーにつながず、応答を偽物にして確かめるものは、単体のテストとする。
 
 ### T-1: 単体のテスト
 
@@ -66,6 +67,22 @@ CI で流す名前が IT で終わるテストは、本物の PostgreSQL を使�
 - サービスのテストは、リポジトリの約束に、メモリの上の偽物をつなぐ。
 - データベースが要る単体のテストは、メモリの上で動くデータベース H2 を、PostgreSQL に似せる設定で使う。アプリ全体を起こすテストは、単体のテストではなく、結合のテスト（T-1b）に置く。
 - メール送信は、メール送信の偽の部品（本物のメールを送らない、テスト用の部品）を使う。
+
+#### 画面のプログラムの単体のテスト
+
+画面のプログラム（`src/main/resources/static/js/`）は、Node.js（画面のプログラムをブラウザーの外で動かすもの）に初めから入っているテストの道具（`node:test`）と、jsdom（画面の部品の動きをまねる道具）で確かめる。本番の HTML とプログラムをそのまま読み込み、API の応答と画面の移動だけを偽物にする。サーバーもデータベースも使わない。
+
+期待の値は、仕様と設計の資料を基準にする。資料に文言や形が書かれていない表示（読み込みの失敗や送信できなかったときの文、ログインの失敗の文、欄ごとの文、操作の結果の文、役割が足りないときと申請が0件のときの文、確かめの表示の見出し、画面の金額と日時の形）は、今の画面のプログラムと画面の自動テストを基準にする。
+
+| もの | 版 | 取得元 |
+|---|---|---|
+| Node.js | 24.24.0（LTS の 24 系。CI で固定する） | [nodejs.org](https://nodejs.org/)。CI では `actions/setup-node` が用意する |
+| jsdom | 31.3.0（`src/test/unit/js/package.json` で固定し、一緒に入る部品は `package-lock.json` で固定する） | [npm の登録所](https://registry.npmjs.org/) |
+
+- 手元では、初めの1回だけ、部品を入れる準備として `npm --prefix src/test/unit/js ci --ignore-scripts` を実行する。そのあとは、`npm --prefix src/test/unit/js test` の1つのコマンドで流せる。CI も同じコマンドを使う。`./mvnw verify` には組み込まない。
+- テストのファイルが1つもないときと、中でテストが1件も流れないファイルがあるときは、失敗にする。
+- 通った分岐の割合は、流した記録に出す。合否には使わない（K-3）。
+- 壊す役（壊れる前提でテストを書く AI の役）を動かす前には、手元の `src/test/unit/js/node_modules/` を消す（`src/test/` の下に、Git の記録に入っていないファイルを残さないため）。消したあとは、上の準備のコマンドで入れ直す。
 
 ### T-1b: 結合のテスト
 
@@ -140,16 +157,14 @@ CI で流す名前が IT で終わるテストは、本物の PostgreSQL を使�
 
 ふだんの画面の側は、次のテストで確かめる。
 
-- 単体のテスト: 画面のファイルの書き方。
+- 単体のテスト: 画面のファイルの書き方と、画面のプログラム（JavaScript）の動き。
 - 結合のテスト（H2）: 画面のファイルの配り方と、画面が呼ぶ API の応答。
 
-これらは、画面のプログラム（JavaScript）を動かさないので、その動きそのものは確かめない。動きは、画面の自動テスト（T-4）と、責任者が画面で触る確かめ（T-5）で確かめる。
+これらは、本物のブラウザーを動かさず、画面のプログラムをサーバーにつながないので、見た目、本物のブラウザーでの画面の移り方と「戻る」、Cookie、ブラウザーの守りの指定の効き方、サーバーとのつながりは確かめない。これらは、画面の自動テスト（T-4）と、責任者が画面で触る確かめ（T-5）で確かめる。
 
 - ファイルは、テストの E2E の `screen` の置き場所（`src/test/e2e/java/` の下）に置き、名前の終わりを `ScreenIT` にする。
 - メール送信は、メール送信の偽の部品を使う。テストは、自分で使うデータを用意する。
 - 画面の操作だけでは起こせないエラーの表示は、ブラウザーの側で要求や応答を差し替えて確かめる。
-- JavaScript だけの単体のテストは置かない。
-
 #### ブラウザーと動かす部品の取得元と版
 
 ブラウザーは、手元で、下の Playwright の版に結び付いた Playwright 自身の手順（`com.microsoft.playwright.CLI` の `install --only-shell chromium`）で、初めに取っておき、テストの実行中には取りに行かない。
@@ -222,7 +237,7 @@ CI で流すテストが、すべて通る。名前が IT で終わるテスト�
 - 単体のテストと、H2 を使う結合のテスト（T-1b）の記録を合わせて数える。数えるのは、surefire が動かすテストの記録だけである。H2 を使う結合のテストは、単体のテストと同じ仕組み（surefire）で動くので、同じ記録に入る。本物の PostgreSQL を使う結合のテストと E2E テストは、failsafe が動かすので、数えない。
 - リポジトリは、約束（インターフェース）だけの部品で、こちらで書いた分岐を持たないので、数える対象にならない。本物の動きは、本物の PostgreSQL を使う結合のテスト（T-1b）で確かめる。
 - そうした分岐が1つでもあれば、CI を失敗にする。
-- 分岐を数えるのは Java だけである。画面のプログラム（JavaScript）の処理は、画面の自動テスト（T-4）で確かめる。T-4 は CI で流さないので、CI が通っても、画面のプログラムの処理は確かめられていない。
+- 合格の基準として分岐を数えるのは Java だけである。画面のプログラム（JavaScript）の処理は、CI で流す単体のテスト（T-1）と、公開の前の画面の自動テスト（T-4）で確かめる。単体のテストが通った分岐の割合は CI の記録に出すが、合否には使わない（Node.js の数え方は、まだ試しの扱いの機能で、Java の数え方と同じでもないため）。CI が通っても、本物のブラウザーとサーバーでの画面の動きは確かめられていない。
 - 残す理由がある分岐（Java が自動で作るコードなど）は、理由を書いて、数える対象から外す。
 - 割合の数（何%以上で合格）は置かない。
 - 見つかった分岐は、「要らない分岐か、テストが足りないか」を見直す。
@@ -238,13 +253,13 @@ CI で流すテストが、すべて通る。名前が IT で終わるテスト�
 
 | テスト | 目的 | 要るかを判断するとき |
 |---|---|---|
-| 単体のテスト（T-1） | 業務の要件と仕様に合った処理になっていることを確かめる | 処理を持つメソッドができたとき。処理を持つメソッドには、必ず実装する |
+| 単体のテスト（T-1） | 業務の要件と仕様に合った処理になっていることを確かめる | 処理を持つメソッドができたとき。処理を持つメソッドには、必ず実装する。画面のプログラムの処理を足すか変えたときは、その単体のテストを必ず入れる |
 | 結合のテスト（T-1b） | 密接に関係する部品の間の、データの流れと、受け渡すデータの中身を確かめる。本物の PostgreSQL を使うものは、リポジトリの読み書きと、表の作りを確かめる | 部品の間でデータを受け渡す処理ができたとき。リポジトリの読み書きと、表ができたときは、必ず |
 | E2E テスト（T-3） | バックエンドからデータベースまでの全体の流れと、流し入れたデータが想定どおりにデータベースに書き込まれることを、合うデータと合わないデータで確かめる | 重要な処理か、主な部品に関わる流れができたとき |
-| 画面の自動テスト（T-4） | 画面の操作から API とデータベースまでがつながり、仕様で決めた画面の動きになることを確かめる。分岐は数えない（分岐を数えるのは Java だけ） | 画面か、画面のプログラムの処理ができたとき |
+| 画面の自動テスト（T-4） | 画面の操作から API とデータベースまでがつながり、仕様で決めた画面の動きになることを確かめる。分岐は数えない（合格の基準として分岐を数えるのは Java だけ） | 画面か、画面のプログラムの処理ができたとき（画面のプログラムの処理には、単体のテストも入れる） |
 
 - 単体のテストは、処理を持たないもの（まだない部品、データを入れるだけの部品、約束（インターフェース）だけの部品）には要らない。層の決まりのテスト（T-2）は、まだ実装がない層を調べない。
-- コードのプルリクエストごとに、検証役（作ったものが決めたとおりかを判定する AI の役）が、段ごとに、要るテストがあることを確かめる。テストが実行され、件数が 0 でないことは、CI の結果で確かめる。本物の PostgreSQL を使う結合のテストと E2E テストは、影響しない場所の外のファイルを変えるプルリクエストでは、どの回の CI でも流れる（「CI で流す時」）。画面の自動テストは CI で流さないので、実行と件数は、公開の前の確認で手元の結果により確かめる。
+- コードのプルリクエストごとに、検証役（作ったものが決めたとおりかを判定する AI の役）が、段ごとに、要るテストがあることを確かめる。テストが実行され、件数が 0 でないことは、CI の結果で確かめる。画面のプログラムの単体のテストは、どの回の CI でも流れる。本物の PostgreSQL を使う結合のテストと E2E テストは、影響しない場所の外のファイルを変えるプルリクエストでは、どの回の CI でも流れる（「CI で流す時」）。画面の自動テストは CI で流さないので、実行と件数は、公開の前の確認で手元の結果により確かめる。
 - 機械で確かめられるところは、機械で確かめる（決めた置き場所の外にクラスを置くと失敗する層の決まりのテスト、テストの記録がないと失敗する CI の手順）。
 
 ## 公開の前の確認（T-5）
@@ -313,7 +328,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 
 仕様と設計の各項目を、どの段のテストで確かめるかを示す。テストの名前は、実装の段で埋める。
 
-T-1 には、H2 を使う結合のテストも含めて書いている。本物の PostgreSQL を使う結合のテストは、T-1b と書く。
+T-1 には、H2 を使う結合のテストも含めて書いている。画面のプログラムの単体のテストも、T-1 である。本物の PostgreSQL を使う結合のテストは、T-1b と書く。
 
 ### 機能の要件
 
@@ -472,27 +487,29 @@ T-1 には、H2 を使う結合のテストも含めて書いている。本物�
 
 ### 画面ごとの表示の決まり
 
-公開の前の確認で、画面の自動テスト（T-4）を流して確かめ、責任者も画面で触って確かめる（T-5）。
+画面のプログラムの動きは、CI で流す単体のテスト（T-1）で確かめる。公開の前の確認では、画面の自動テスト（T-4）を流して確かめ、責任者も画面で触って確かめる（T-5）。
 
-| 画面 | 確かめること | 段 | テストの名前 |
-|---|---|---|---|
-| S-1 | ログインできなかったときは、どの理由でも同じ表示 | T-4、T-5 | `ErrorScreenIT.loginShowsFailures` |
-| S-2 | 自分の申請だけを表示する。申請中の申請には、扱った承認者と日時がない。取り消しと直しの操作がない。承認者の役割も持つ人は S-4 に移れる | T-4、T-5 | `ContentScreenIT.listsAndDetailShowDecidedItems`、`ContentScreenIT.listsAreSortedByNumber`、`ContentScreenIT.emptyListsShowSentence`、`ContentScreenIT.movesAlongEveryArrow`、`ContentScreenIT.narrowScreenKeepsTable` |
-| S-3 | 入力が正しくないときに表示が出る | T-4、T-5 | `InputScreenIT.digitsAreSentAsNumber`、`InputScreenIT.outOfRangeIsJudgedByServer`、`InputScreenIT.unreadableAmountIsNotSent`、`InputScreenIT.contentBoundaries` |
-| S-4 | 自分の申請を表示しない。扱った申請は一覧から消える。申請者の役割も持つ人は S-2 に移れる | T-4、T-5 | `ContentScreenIT.listsAndDetailShowDecidedItems`、`FlowScreenIT.applyLogoutDecideAndSeeResult`、`ContentScreenIT.movesAlongEveryArrow` |
-| S-5 | 見える申請だけを表示し、ほかは「ない」と表示する。自分の申請には承認と却下の操作を出さない。取り消しと直しの操作がない | T-4、T-5 | `AccessScreenIT.ownApplicationHasNoActions`、`AccessScreenIT.hiddenMissingAndUnreadableLookSame`、`ContentScreenIT.confirmationShowsContentAndCancelSendsNothing`、`ErrorScreenIT.handledWhileOpenBecomesNotFound` |
-| S-2、S-4、S-5 | 申請の内容に `<script>alert(1)</script>` などの、画面の部品に見える文字を入れて申請し、どの画面でも文字のまま表示される（画面の部品として扱われず、プログラムも動かない） | T-4、T-5 | `SafetyScreenIT.contentIsShownAsText`、`SafetyScreenIT.displayNameIsShownAsText` |
-| S-2〜S-5 | 上部のリンクが、どの画面でも、役割が足りない表示と「ない」の表示でも、同じ並び（ホーム、役割で使える一覧、ログアウト）になる。「ホーム」で役割のホームに、一覧のリンクでその一覧に移れる（両方の役割を持つ人は、S-3 から S-4 に、S-5 から S-2 と S-4 に移れる） | T-4、T-5 | `ContentScreenIT.applicantHeaderLinksOnEveryScreen`、`ContentScreenIT.approverHeaderLinksOnEveryScreen`、`ContentScreenIT.bothRolesHeaderLinksOnEveryScreen`、`ContentScreenIT.loginMovesByRoleAndShowsUser`、`ContentScreenIT.movesAlongEveryArrow` |
-| S-2、S-4 | 申請と、承認と却下のあとに着く画面でも、上部のリンクが同じ並びで、「ホーム」でホームに移れる | T-4、T-5 | `FlowScreenIT.headerLeadsHomeAfterApplying`、`FlowScreenIT.headerLeadsHomeAfterDecision` |
-| S-2〜S-5 | 送信に失敗した表示（申請、承認、却下、ログアウト）と、開いている間に「ない」に変わった表示でも、上部のリンクが残る。読み込みに失敗した表示では、上部のリンクを出さない | T-4 | `ErrorScreenIT.forgedSendAsksToOperateAgain`、`ErrorScreenIT.applyShowsFailures`、`ErrorScreenIT.decisionShowsFailures`、`ErrorScreenIT.failedLogoutStays`、`ErrorScreenIT.handledWhileOpenBecomesNotFound`、`ErrorScreenIT.loadFailureShowsOnlySentence` |
-| S-1〜S-5 | ログインから申請、承認と却下、結果の確認までが通り、画面の表示がデータベースの中身と合う。移り先は役割で決まり、ログイン済みの人もログインし直せる | T-4、T-5 | `FlowScreenIT.applyLogoutDecideAndSeeResult`、`ContentScreenIT.loginMovesByRoleAndShowsUser`、`ContentScreenIT.loggedInPersonCanLoginAgain` |
-| S-2〜S-5 | ログインしていないときと状態が消えたときは S-1 に移る。役割が足りない画面は使えない。ログアウトのあとに「戻る」で中身が出ない | T-4、T-5 | `AccessScreenIT.anonymousMovesToLogin`、`AccessScreenIT.expiredSessionMovesToLogin`、`AccessScreenIT.screenWithoutRoleShowsOnlyLinks`、`AccessScreenIT.backAfterLogoutShowsNothing` |
-| S-1〜S-5 | エラー、通信の失敗、読み込みの失敗が決まったとおりに表示され、続けて押しても要求が1回になる | T-4 | `ErrorScreenIT.loadFailureShowsOnlySentence`、`ErrorScreenIT.forgedLoginFetchesTokenAgain`、`ErrorScreenIT.loginShowsServerAndNetworkFailures`、`ErrorScreenIT.forgedSendAsksToOperateAgain`、`ErrorScreenIT.applyShowsFailures`、`ErrorScreenIT.decisionShowsFailures`、`ErrorScreenIT.failedLogoutStays`、`ErrorScreenIT.secondPressSendsNothing` |
-| S-1、S-3 | 大きすぎる入力を送ると、短くするように案内する文が出て、打ち込んだ値が残り、ボタンが押せる | T-4 | `ErrorScreenIT.oversizedInputShowsSentenceAndKeepsValues` |
-| S-1〜S-5 | 合言葉と入力の値が URL と保存場所に残らない。結果の表示は1回だけ。プログラムが動かないときは送れない。`/favicon.ico` を求めず、読み込みの指定の違反が出ない | T-4 | `SafetyScreenIT.secretsStayOutOfUrlAndStorage`、`SafetyScreenIT.flashIsShownOnceAndRemoved`、`SafetyScreenIT.flashDoesNotSurviveFailedLoad`、`SafetyScreenIT.storageFailureKeepsMoving`、`SafetyScreenIT.unusableStorageKeepsScreensWorking`、`SafetyScreenIT.unknownFlashIsIgnored`、`SafetyScreenIT.nothingCanBeSentWithoutScript`、`SafetyScreenIT.nothingCanBeSentWhenScriptFailsToLoad`、`SafetyScreenIT.faviconIcoIsNotRequested` |
-| S-2〜S-5 | 合言葉、自分の情報、一覧や詳細が、互いの応答を待たずに送られる。S-5 の自分の一覧は、申請者の役割があると分かってから送られ、承認者だけの人では送られない | T-4 | `ErrorScreenIT.openingRequestsAreSentTogether`、`ErrorScreenIT.ownListStartsAfterRolesAreKnown`、`ErrorScreenIT.approverOnlyNeverAsksOwnList` |
-| S-2〜S-5 | 合言葉、自分の情報、役割、一覧や詳細の順に確かめる。失敗と決まったら残りの応答を待たない。「ない」は自分の一覧の結果を見てから出す | T-4 | `ErrorScreenIT.anonymousMovesWithoutWaitingForContent`、`ErrorScreenIT.missingRoleShowsWithoutWaitingForContent`、`ErrorScreenIT.decidedFailureDoesNotWaitForTheRest`、`ErrorScreenIT.tokenFailureIsCheckedBeforeUser`、`ErrorScreenIT.detailFailureIsCheckedBeforeOwnList`、`ErrorScreenIT.notFoundWaitsForOwnList` |
-| 画面のファイル | 使わないと決めた書き方がない。`form` はすべて `method="post"`。画面のしるしにプログラムがない | T-1 | `ScreenFileSourceTest.forbiddenWritingsAreNotUsed`、`ScreenFileSourceTest.htmlKeepsDecidedShape`、`ScreenFileSourceTest.faviconHasNoProgram` |
+単体のテストの名前は、`ファイルの名前「テストの名前」` の形で書く。右の列は、単体のテストが応答を偽物にし、ブラウザーを使わないために確かめられず、画面の自動テストだけで見る分である。右の列が「なし」の行も含め、単体のテストで確かめる行も、公開の前に画面の自動テストを流すことは変わらない。
+
+| 画面 | 確かめること | 段 | テストの名前 | 画面の自動テストだけで見る分 |
+|---|---|---|---|---|
+| S-1 | ログインできなかったときは、どの理由でも同じ表示 | T-1、T-4、T-5 | `login.test.js「S-1: ログインできなかったときは、理由にかかわらず同じ文を出す」`、`ErrorScreenIT.loginShowsFailures` | 本物のサーバーが、どの理由でも同じ応答を返し、画面の表示が同じになること |
+| S-2 | 自分の申請だけを表示する。申請中の申請には、扱った承認者と日時がない。取り消しと直しの操作がない。承認者の役割も持つ人は S-4 に移れる | T-1、T-4、T-5 | `my-applications.test.js「S-2: 番号の数の小さい順に並べ、番号、金額、内容、状態、扱った承認者と日時を出す」`、`my-applications.test.js「S-2: 申請がなければ、表を出さずに、ないことを出す」`、`my-applications.test.js「S-2: 取り消しと直しの操作はなく、本文から申請の画面に移れる」`、`common.test.js「S-2〜S-5: 上部は、表示の名前と役割、ホーム、役割で使える一覧、ログアウトの順に出る」`、`ContentScreenIT.listsAndDetailShowDecidedItems`、`ContentScreenIT.listsAreSortedByNumber`、`ContentScreenIT.emptyListsShowSentence`、`ContentScreenIT.movesAlongEveryArrow`、`ContentScreenIT.narrowScreenKeepsTable` | サーバーが自分の申請だけを返すこと。リンクを押して移ること。幅の狭い画面の表 |
+| S-3 | 入力が正しくないときに表示が出る | T-1、T-4、T-5 | `new-application.test.js「S-3: 入力が正しくない欄の近くに文を出し、打ち込んだ値を残して、次の送信で消す」`、`new-application.test.js「S-3: 数にできない金額は送らず、欄の近くに知らせて、欄を選ぶ」`、`new-application.test.js「S-3: 前後の空白を除いた半角の数字は、範囲にかかわらず数にして送る」`、`new-application.test.js「S-3: 内容は、打ち込んだまま送る(空、空白だけ、200文字を超えるものも、判定はサーバー)」`、`InputScreenIT.digitsAreSentAsNumber`、`InputScreenIT.outOfRangeIsJudgedByServer`、`InputScreenIT.unreadableAmountIsNotSent`、`InputScreenIT.contentBoundaries` | 本物のサーバーが境目の値を受け付けるか断るかと、画面の表示が合うこと |
+| S-4 | 自分の申請を表示しない。扱った申請は一覧から消える。申請者の役割も持つ人は S-2 に移れる | T-1、T-4、T-5 | `pending.test.js「S-4: 番号の数の小さい順に並べ、番号、申請者、金額、内容を出す」`、`pending.test.js「S-4: 申請がなければ、表を出さずに、ないことを出す」`、`common.test.js「S-2〜S-5: 上部は、表示の名前と役割、ホーム、役割で使える一覧、ログアウトの順に出る」`、`ContentScreenIT.listsAndDetailShowDecidedItems`、`FlowScreenIT.applyLogoutDecideAndSeeResult`、`ContentScreenIT.movesAlongEveryArrow` | サーバーが自分の申請と扱った申請を返さないこと。リンクを押して移ること |
+| S-5 | 見える申請だけを表示し、ほかは「ない」と表示する。自分の申請には承認と却下の操作を出さない。取り消しと直しの操作がない | T-1、T-4、T-5 | `detail.test.js「S-5: 承認者が他人の申請を開くと、中身と、承認と却下の操作と、申請中の一覧への戻りを出す」`、`detail.test.js「S-5: 自分の申請かは一覧の番号で見分け、承認と却下を出さず、扱った承認者と日時と自分の一覧への戻りを出す」`、`detail.test.js「S-5: 自分の一覧にない申請でも、承認者の役割がないか、申請中でなければ、承認と却下を出さない」`、`detail.test.js「S-5: 番号の指定がないか数字だけでないときは、詳細と自分の一覧を呼ばずに「ない」を出す」`、`detail.test.js「S-5: 申請がないか見る権限がない(E-4)ときは「ない」を出し、戻り先は役割で決まる」`、`detail.test.js「S-5: 開いている間に扱われて E-4 になったら、中身と操作を消して「ない」を出し、上部は残す」`、`detail.test.js「S-5: 承認と却下の前に、申請の中身を出して「やめる」が選ばれた確かめの表示を挟み、やめると送らない」`、`detail.test.js「S-5: 承認と却下は、合言葉を付けて送り、成功したら印を残して申請中の一覧に移る」`、`AccessScreenIT.ownApplicationHasNoActions`、`AccessScreenIT.hiddenMissingAndUnreadableLookSame`、`ContentScreenIT.confirmationShowsContentAndCancelSendsNothing`、`ErrorScreenIT.handledWhileOpenBecomesNotFound` | サーバーが見えない申請を返さないこと。確かめの表示を Escape キーで閉じること。「戻る」のリンクを押して移ること |
+| S-2、S-4、S-5 | 申請の内容に `<script>alert(1)</script>` などの、画面の部品に見える文字を入れて申請し、どの画面でも文字のまま表示される（画面の部品として扱われず、プログラムも動かない） | T-1、T-4、T-5 | `my-applications.test.js「S-2: 内容と承認者の名前は、画面の部品にせず、文字のまま出す」`、`pending.test.js「S-4: 申請者の名前と内容は、画面の部品にせず、文字のまま出す」`、`detail.test.js「S-5: 申請者の名前と内容は、詳細でも確かめの表示でも、文字のまま出す」`、`common.test.js「S-2〜S-5: 表示の名前に画面の部品に見える文字があっても、文字のまま出す」`、`SafetyScreenIT.contentIsShownAsText`、`SafetyScreenIT.displayNameIsShownAsText` | 本物のブラウザーでプログラムが動かないこと。申請してから表示までを通すこと |
+| S-2〜S-5 | 上部のリンクが、どの画面でも、役割が足りない表示と「ない」の表示でも、同じ並び（ホーム、役割で使える一覧、ログアウト）になる。「ホーム」で役割のホームに、一覧のリンクでその一覧に移れる（両方の役割を持つ人は、S-3 から S-4 に、S-5 から S-2 と S-4 に移れる） | T-1、T-4、T-5 | `common.test.js「S-2〜S-5: 上部は、表示の名前と役割、ホーム、役割で使える一覧、ログアウトの順に出る」`、`common.test.js「S-2〜S-4: 役割が足りないときは、一覧の応答を待たずに、使えない表示と使える画面へのリンクを出す」`、`detail.test.js「S-5: 申請がないか見る権限がない(E-4)ときは「ない」を出し、戻り先は役割で決まる」`、`ContentScreenIT.applicantHeaderLinksOnEveryScreen`、`ContentScreenIT.approverHeaderLinksOnEveryScreen`、`ContentScreenIT.bothRolesHeaderLinksOnEveryScreen`、`ContentScreenIT.loginMovesByRoleAndShowsUser`、`ContentScreenIT.movesAlongEveryArrow` | リンクを押して実際に移ること |
+| S-2、S-4 | 申請と、承認と却下のあとに着く画面でも、上部のリンクが同じ並びで、「ホーム」でホームに移れる | T-1、T-4、T-5 | `common.test.js「S-2〜S-5: 操作の結果の印は、API を呼ぶ前に読んで消し、読み込めたら1回だけ出す」`、`FlowScreenIT.headerLeadsHomeAfterApplying`、`FlowScreenIT.headerLeadsHomeAfterDecision` | 申請や承認のあとに実際にその画面に着くことと、「ホーム」を押して移ること |
+| S-2〜S-5 | 送信に失敗した表示（申請、承認、却下、ログアウト）と、開いている間に「ない」に変わった表示でも、上部のリンクが残る。読み込みに失敗した表示では、上部のリンクを出さない | T-1、T-4 | `common.test.js「S-2〜S-5: ログアウトに失敗したら画面に残り、上部はそのままで、もう一度押せる」`、`common.test.js「S-2〜S-5: 送信の E-1 は、API-3 で確かめて合言葉を受け取り直し、自動では送り直さない」`、`new-application.test.js「S-3: 送信できなかったときは決まった文を出し、通信の失敗と読めない応答では一覧で確かめるように添える」`、`detail.test.js「S-5: 承認と却下を送れなかったときは決まった文を出し、画面に残って、もう一度押せる」`、`detail.test.js「S-5: 開いている間に扱われて E-4 になったら、中身と操作を消して「ない」を出し、上部は残す」`、`common.test.js「S-2〜S-5: 開いたときの読み込みに失敗したら、読み込みの失敗の文だけを出す」`、`ErrorScreenIT.forgedSendAsksToOperateAgain`、`ErrorScreenIT.applyShowsFailures`、`ErrorScreenIT.decisionShowsFailures`、`ErrorScreenIT.failedLogoutStays`、`ErrorScreenIT.handledWhileOpenBecomesNotFound`、`ErrorScreenIT.loadFailureShowsOnlySentence` | なし |
+| S-1〜S-5 | ログインから申請、承認と却下、結果の確認までが通り、画面の表示がデータベースの中身と合う。移り先は役割で決まり、ログイン済みの人もログインし直せる | T-1、T-4、T-5 | `login.test.js「S-1: 成功したら、役割のホームに移り、打ち込んだパスワードと印を残さない」`、`login.test.js「S-1: 開いたときは、合言葉を受け取ってから欄を出し、自分の情報は確かめない」`、`FlowScreenIT.applyLogoutDecideAndSeeResult`、`ContentScreenIT.loginMovesByRoleAndShowsUser`、`ContentScreenIT.loggedInPersonCanLoginAgain` | ログインから結果の確認までを通すことと、画面の表示がデータベースの中身と合うこと。ログイン済みの人が、本物のサーバーでログインし直せること |
+| S-2〜S-5 | ログインしていないときと状態が消えたときは S-1 に移る。役割が足りない画面は使えない。ログアウトのあとに「戻る」で中身が出ない | T-1、T-4、T-5 | `common.test.js「S-2〜S-5: ログインしていないときは、S-1 に移り、中身を出さない」`、`common.test.js「S-2〜S-5: 送信の E-1 のあと、ログインの状態が消えていれば S-1 に移る」`、`new-application.test.js「S-3: ログインしていない(E-2)という応答では、S-1 に移る」`、`detail.test.js「S-5: 承認と却下の E-2 は S-1 に移り、E-1 は合言葉を受け取り直して送り直しを促す」`、`common.test.js「S-2〜S-4: 役割が足りないときは、一覧の応答を待たずに、使えない表示と使える画面へのリンクを出す」`、`common.test.js「S-1〜S-5: 「戻る」で画面が復元されたら、中身を隠して読み込み直す」`、`AccessScreenIT.anonymousMovesToLogin`、`AccessScreenIT.expiredSessionMovesToLogin`、`AccessScreenIT.screenWithoutRoleShowsOnlyLinks`、`AccessScreenIT.backAfterLogoutShowsNothing` | ログインの状態が実際に消えること。ログアウトのあとに本物のブラウザーの「戻る」で中身が出ないこと |
+| S-1〜S-5 | エラー、通信の失敗、読み込みの失敗が決まったとおりに表示され、続けて押しても要求が1回になる | T-1、T-4 | `common.test.js「S-2〜S-5: 開いたときの読み込みに失敗したら、読み込みの失敗の文だけを出す」`、`login.test.js「S-1: 合言葉を受け取れなければ、読み込みの失敗の文だけを出す」`、`login.test.js「S-1: E-1 は、自分の情報を確かめずに合言葉を受け取り直し、自動では送り直さない」`、`login.test.js「S-1: サーバーのエラー、通信の失敗、読めない応答は、決まった文を出して画面に残る」`、`common.test.js「S-2〜S-5: 送信の E-1 は、API-3 で確かめて合言葉を受け取り直し、自動では送り直さない」`、`new-application.test.js「S-3: 送信できなかったときは決まった文を出し、通信の失敗と読めない応答では一覧で確かめるように添える」`、`detail.test.js「S-5: 承認と却下を送れなかったときは決まった文を出し、画面に残って、もう一度押せる」`、`detail.test.js「S-5: E-5 と E-6 は、サーバーの文を出して、承認と却下の操作を消す」`、`common.test.js「S-2〜S-5: ログアウトに失敗したら画面に残り、上部はそのままで、もう一度押せる」`、`login.test.js「S-1: 続けて押しても、要求は1回」`、`new-application.test.js「S-3: 続けて押しても、要求は1回」`、`detail.test.js「S-5: 送っている間は承認も却下も押せず、続けて決めても要求は1回」`、`common.test.js「S-2〜S-5: ログアウトを続けて押しても、要求は1回」`、`ErrorScreenIT.loadFailureShowsOnlySentence`、`ErrorScreenIT.forgedLoginFetchesTokenAgain`、`ErrorScreenIT.loginShowsServerAndNetworkFailures`、`ErrorScreenIT.forgedSendAsksToOperateAgain`、`ErrorScreenIT.applyShowsFailures`、`ErrorScreenIT.decisionShowsFailures`、`ErrorScreenIT.failedLogoutStays`、`ErrorScreenIT.secondPressSendsNothing` | 本物のブラウザーで二度押し（ダブルクリック）をしたときの動き |
+| S-1、S-3 | 大きすぎる入力を送ると、短くするように案内する文が出て、打ち込んだ値が残り、ボタンが押せる | T-1、T-4 | `login.test.js「S-1: 大きすぎる入力(E-9)は、短くするように案内し、打ち込んだ値を残す」`、`new-application.test.js「S-3: 送信できなかったときは決まった文を出し、通信の失敗と読めない応答では一覧で確かめるように添える」`、`ErrorScreenIT.oversizedInputShowsSentenceAndKeepsValues` | 本物のサーバーが上限を超える入力に返す応答 |
+| S-1〜S-5 | 合言葉と入力の値が URL と保存場所に残らない。結果の表示は1回だけ。プログラムが動かないときは送れない。`/favicon.ico` を求めず、読み込みの指定の違反が出ない | T-1、T-4 | `common.test.js「S-2〜S-5: 合言葉は読む要求に付けず、URL にも保存場所にも置かない」`、`new-application.test.js「S-3: 打ち込んだ値を、URL と保存場所に置かない」`、`login.test.js「S-1: 成功したら、役割のホームに移り、打ち込んだパスワードと印を残さない」`、`common.test.js「S-2〜S-5: 操作の結果の印は、API を呼ぶ前に読んで消し、読み込めたら1回だけ出す」`、`common.test.js「S-2〜S-5: 決まった形でない印は、結果の文を出さずに消す」`、`common.test.js「S-2〜S-5: 読み込みに失敗しても、ログインの画面に移っても、印は残らない」`、`common.test.js「S-2〜S-5: 保存場所が使えないときも、画面が開き、ログアウトで移れる」`、`new-application.test.js「S-3: 保存場所に書けないときも、結果を出さないだけで一覧に移る」`、`common.test.js「S-1〜S-5: 入力の欄と送信のボタンは、画面のプログラムが動き出すまで出ない」`、`SafetyScreenIT.secretsStayOutOfUrlAndStorage`、`SafetyScreenIT.flashIsShownOnceAndRemoved`、`SafetyScreenIT.flashDoesNotSurviveFailedLoad`、`SafetyScreenIT.storageFailureKeepsMoving`、`SafetyScreenIT.unusableStorageKeepsScreensWorking`、`SafetyScreenIT.unknownFlashIsIgnored`、`SafetyScreenIT.nothingCanBeSentWithoutScript`、`SafetyScreenIT.nothingCanBeSentWhenScriptFailsToLoad`、`SafetyScreenIT.faviconIcoIsNotRequested` | `/favicon.ico` を求めないことと、読み込みの指定の違反が出ないこと。プログラムを止めたブラウザーでの表示 |
+| S-2〜S-5 | 合言葉、自分の情報、一覧や詳細が、互いの応答を待たずに送られる。S-5 の自分の一覧は、申請者の役割があると分かってから送られ、承認者だけの人では送られない | T-1、T-4 | `common.test.js「S-2〜S-5: 開いたときは、合言葉、自分の情報、一覧や詳細を、互いの応答を待たずに送る」`、`detail.test.js「S-5: 申請者の役割がある人は、役割が分かってから自分の一覧を呼び、合言葉と詳細の応答は待たない」`、`detail.test.js「S-5: 承認者だけの人には、自分の一覧を呼ばない」`、`ErrorScreenIT.openingRequestsAreSentTogether`、`ErrorScreenIT.ownListStartsAfterRolesAreKnown`、`ErrorScreenIT.approverOnlyNeverAsksOwnList` | なし |
+| S-2〜S-5 | 合言葉、自分の情報、役割、一覧や詳細の順に確かめる。失敗と決まったら残りの応答を待たない。「ない」は自分の一覧の結果を見てから出す | T-1、T-4 | `common.test.js「S-2〜S-5: 合言葉、自分の情報、一覧や詳細の順に確かめる」`、`common.test.js「S-2〜S-5: 失敗と決まったら残りの応答を待たず、あとで失敗しても受け取り手のない失敗にしない」`、`common.test.js「S-2〜S-4: 役割が足りないときは、一覧の応答を待たずに、使えない表示と使える画面へのリンクを出す」`、`detail.test.js「S-5: 詳細と自分の一覧の失敗は、詳細を先に扱う」`、`detail.test.js「S-5: 申請者の役割がある人は、「ない」を出す前に自分の一覧の結果を見る」`、`ErrorScreenIT.anonymousMovesWithoutWaitingForContent`、`ErrorScreenIT.missingRoleShowsWithoutWaitingForContent`、`ErrorScreenIT.decidedFailureDoesNotWaitForTheRest`、`ErrorScreenIT.tokenFailureIsCheckedBeforeUser`、`ErrorScreenIT.detailFailureIsCheckedBeforeOwnList`、`ErrorScreenIT.notFoundWaitsForOwnList` | なし |
+| 画面のファイル | 使わないと決めた書き方がない。`form` はすべて `method="post"`。画面のしるしにプログラムがない | T-1 | `ScreenFileSourceTest.forbiddenWritingsAreNotUsed`、`ScreenFileSourceTest.htmlKeepsDecidedShape`、`ScreenFileSourceTest.faviconHasNoProgram` | なし（Java の単体のテストで確かめる） |
 
 画面の移り方（ログインの状態がないときは S-1 に移る、役割が足りない画面は使えない、など）も、あわせて画面で触って確かめる。
 
