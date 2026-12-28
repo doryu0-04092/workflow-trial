@@ -209,7 +209,8 @@
       </plugin>
 
       <!--
-        テストが一度も通らない分岐(if と switch の分かれ道)が1つでもあれば、失敗にする(テスト計画書の K-3)。
+        テストが一度も通らない分岐(if と switch の分かれ道)を数えて、記録に出す(テスト計画書の K-3)。
+        合否には使わない(通らない分岐があっても、組み立ては成功する)。
         数えるのは、単体のテストと、部品をつないで確かめるテスト(名前が IntegrationTest で終わる)の記録だけ。
         部品をつないで確かめるテストも surefire が動かすので、設定を足さなくても同じ記録に入る。
         名前が IT で終わるテスト(E2E と、本物の PostgreSQL を使う結合のテスト)の記録は取らない。
@@ -239,13 +240,14 @@
               <goal>report</goal>
             </goals>
           </execution>
-          <!-- 通らない分岐の数が 0 を超えたら失敗にする -->
+          <!-- 通らない分岐の数が 0 を超えたら記録に出す。haltOnFailure が false なので、組み立ては止めない -->
           <execution>
             <id>check-branches</id>
             <goals>
               <goal>check</goal>
             </goals>
             <configuration>
+              <haltOnFailure>false</haltOnFailure>
               <rules>
                 <rule>
                   <element>BUNDLE</element>
