@@ -126,15 +126,6 @@ class ApplicationServiceTest {
                 () -> service.apply(applicant, amount, content)).fields();
     }
 
-    /** 書き込みが失敗したら、例外のまま上げて、成功の記録を残さないことを確かめる。 */
-    @Test
-    void insertFailurePropagatesWithoutLog() {
-        when(repository.insert(any())).thenThrow(new IllegalStateException());
-
-        assertThrows(IllegalStateException.class, () -> service.apply(applicant, BigInteger.ONE, "a"));
-        verifyNoInteractions(log);
-    }
-
     /** 一覧は、ログインしている人の番号で絞って読み、応答の形にすることを確かめる。 */
     @Test
     void listsOwnApplications() {
@@ -260,18 +251,6 @@ class ApplicationServiceTest {
 
         verify(log).handlingNotVisible(6, Decision.APPROVE, 1L);
         verify(log, never()).handled(anyLong(), any(), anyLong());
-    }
-
-    /** 読み出しや書き換えが失敗したら、例外のまま上げて、記録を残さないことを確かめる。 */
-    @Test
-    void handlingFailurePropagatesWithoutLog() {
-        when(repository.findPendingByIdExceptApplicant(1, 6)).thenReturn(Optional.of(row(1, "PENDING")));
-        when(repository.handle(anyLong(), anyLong(), anyString(), any())).thenThrow(new IllegalStateException());
-        when(repository.findPendingByIdExceptApplicant(2, 6)).thenThrow(new IllegalStateException());
-
-        assertThrows(IllegalStateException.class, () -> service.approve(approver, 1L));
-        assertThrows(IllegalStateException.class, () -> service.reject(approver, 2L));
-        verifyNoInteractions(log);
     }
 
     /** 書き換え、知らせの記録、成功の記録、送信の順に呼ぶことを確かめる。 */

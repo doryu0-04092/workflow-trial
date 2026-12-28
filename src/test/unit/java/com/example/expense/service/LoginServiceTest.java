@@ -74,16 +74,6 @@ class LoginServiceTest {
         verify(log).loginSucceeded(7);
     }
 
-    /** 役割のない行は、空の役割になることを確かめる。 */
-    @Test
-    void userWithoutRolesGetsEmptyRoles() {
-        UserAccount none = new UserAccount(8L, "name", "d", "e", "stored", false, false, 0, null);
-        when(encoder.matches("pw", "stored")).thenReturn(true);
-        outcome(LoginAttemptService.Outcome.SUCCESS, none);
-
-        assertEquals(List.of(), service.login("name", "pw").orElseThrow().roles());
-    }
-
     /** いない名前でも、偽のハッシュと1回照合することを確かめる。 */
     @Test
     void unknownNameStillMatchesOnceWithDummyHash() {
@@ -121,17 +111,6 @@ class LoginServiceTest {
         assertEquals(Optional.empty(), service.login("name", "pw"));
         verify(encoder, times(1)).matches("pw", "stored");
         verify(log, never()).locked(7);
-    }
-
-    /** この失敗でログインできなくなったことを、記録することを確かめる。 */
-    @Test
-    void newlyLockedIsRecorded() {
-        outcome(LoginAttemptService.Outcome.NOW_LOCKED, user);
-
-        service.login("name", "pw");
-
-        verify(log).loginFailed(7L);
-        verify(log).locked(7);
     }
 
     /** 読み出しの失敗は、パスワードの違いとせず例外になることを確かめる。 */

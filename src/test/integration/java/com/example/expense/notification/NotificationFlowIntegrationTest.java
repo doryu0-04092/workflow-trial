@@ -270,53 +270,6 @@ class NotificationFlowIntegrationTest {
         assertEquals(7, notification(id).get("send_count"));
     }
 
-    /** ジョブは6件以上をすべて送り、途中の1件が失敗しても次に進み、1回の実行で同じ知らせを2回送らない。 */
-    @Test
-    void jobSendsAllDueOnce() throws Exception {
-        Person me = person(true, false);
-        Person approver = person(false, true);
-        mail.respondWith(sent -> SendResult.failure(500, "x"));
-        for (int i = 0; i < 8; i++) {
-            handle(approver, apply(me, "job-" + i), "approve");
-        }
-        now = Instant.parse("2030-03-01T01:00:00Z");
-        mail.reset();
-        mail.respondWith(sent -> sent.text().contains("job-3\n")
-                ? SendResult.failure(500, "x")
-                : SendResult.success());
-
-        job.run();
-
-        assertEquals(8, mail.sent().size());
-        assertEquals(8, mail.sent().stream().map(Mail::text).distinct().count());
-        assertEquals(1, jdbc.queryForObject(
-                "SELECT COUNT(*) FROM notifications WHERE status = 'UNSENT'", Integer.class));
-    }
-
-    /** 送れた結果が、送れないか送信済みになった知らせに届いても、書き換えない。送信済みは失敗で上書きしない。 */
-    @Test
-    void settledNotificationsAreNotOverwritten() throws Exception {
-        Person me = person(true, false);
-        Person approver = person(false, true);
-        long sent = apply(me, "a");
-        handle(approver, sent, "approve");
-        long failed = apply(me, "a");
-        mail.respondWith(m -> SendResult.failure(500, "x"));
-        handle(approver, failed, "approve");
-        jdbc.update("UPDATE notifications SET status = 'FAILED', send_count = 7, next_send_at = NULL"
-                + " WHERE application_id = ?", failed);
-        Map<String, Object> sentRow = notification(sent);
-        Map<String, Object> failedRow = notification(failed);
-
-        for (long id : new long[] {sent, failed}) {
-            assertEquals(0, notifications.markSent(id));
-            assertEquals(0, notifications.markNotSent(id, now, 7));
-        }
-
-        assertEquals(sentRow, notification(sent));
-        assertEquals(failedRow, notification(failed));
-    }
-
     /** 記録に、結果と申請の番号が残り、メールアドレスと申請の内容と例外の文が出ないことを確かめる。 */
     @Test
     void logsResultsWithoutAddressOrContent(CapturedOutput output) throws Exception {

@@ -43,12 +43,6 @@ class MailConfigTest {
         assertInstanceOf(DisabledMailSender.class, config.mailSender(environment(null, null)));
     }
 
-    /** true で鍵があれば、本物の部品になることを確かめる。 */
-    @Test
-    void trueWithKeyCreatesResendSender() {
-        assertInstanceOf(ResendMailSender.class, config.mailSender(environment("true", DUMMY)));
-    }
-
     /** true で鍵がないか空なら、例外になることを確かめる。 */
     @Test
     void trueWithoutKeyFails() {

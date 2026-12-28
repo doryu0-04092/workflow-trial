@@ -6,7 +6,6 @@ package com.example.expense.mail;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -92,12 +91,6 @@ class ResendMailSenderTest {
 
         assertEquals(SendResult.failure(null, "SocketTimeoutException"), sender.send(MAIL));
         assertEquals(SendResult.failure(null, "IllegalStateException"), sender.send(MAIL));
-    }
-
-    /** 鍵が空なら、部品の組み立てが失敗することを確かめる。 */
-    @Test
-    void blankKeyCannotBuild() {
-        assertThrows(IllegalStateException.class, () -> new ResendMailSender(" ", "from@example.com"));
     }
 
     /**

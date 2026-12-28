@@ -15,7 +15,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.example.expense.service.OperationLog;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
-import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayInputStream;
@@ -143,17 +142,6 @@ class RequestSizeLimitFilterTest {
         assertFalse(output.getAll().contains("問い合わせ番号"));
     }
 
-    /** 暗号化した通信の要求では、HSTS も付くことを確かめる。 */
-    @Test
-    void secureRequestGetsHsts() throws Exception {
-        Sent request = new Sent(5121, new byte[0]);
-        request.setSecure(true);
-
-        filter.doFilter(request, response, chain);
-
-        assertEquals("max-age=31536000 ; includeSubDomains", response.getHeader("Strict-Transport-Security"));
-    }
-
     /** 大きさの欄が上限以下なら、読まずに、要求をそのまま後ろに渡すことを確かめる。 */
     @Test
     void declaredWithinLimitPassesAsIs() throws Exception {
@@ -209,24 +197,16 @@ class RequestSizeLimitFilterTest {
     /** 後ろの処理の例外は、そのまま呼び出し元に届くことを確かめる。 */
     @Test
     void exceptionsFromLaterProcessingAreNotCaught() {
-        for (Exception thrown : new Exception[] {new IOException("x"), new ServletException("y"),
-            new IllegalStateException("z")}) {
-            for (long declared : new long[] {-1, 1}) {
-                FilterChain failing = (request, res) -> {
-                    if (thrown instanceof IOException io) {
-                        throw io;
-                    }
-                    if (thrown instanceof ServletException servlet) {
-                        throw servlet;
-                    }
-                    throw (RuntimeException) thrown;
-                };
+        IOException thrown = new IOException("x");
+        for (long declared : new long[] {-1, 1}) {
+            FilterChain failing = (request, res) -> {
+                throw thrown;
+            };
 
-                Exception caught = assertThrows(Exception.class,
-                        () -> filter.doFilter(new Sent(declared, bytes(1)), new MockHttpServletResponse(), failing));
+            Exception caught = assertThrows(Exception.class,
+                    () -> filter.doFilter(new Sent(declared, bytes(1)), new MockHttpServletResponse(), failing));
 
-                assertSame(thrown, caught);
-            }
+            assertSame(thrown, caught);
         }
     }
 

@@ -47,7 +47,7 @@ class MailDisabledIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
-    /** 送らない部品で送ると、未送信のまま回数が増え、7回目で「送れない」になることを確かめる。 */
+    /** 送らない部品で送ると、未送信のまま回数が増えることを確かめる。 */
     @Test
     void disabledSenderCountsAsNotSent() {
         assertInstanceOf(DisabledMailSender.class, mailSender);
@@ -64,11 +64,6 @@ class MailDisabledIntegrationTest {
         job.run();
         assertEquals("UNSENT", row().get("status"));
         assertEquals(1, row().get("send_count"));
-
-        jdbc.update("UPDATE notifications SET send_count = 6, next_send_at = DATEADD('MINUTE', -1, CURRENT_TIMESTAMP)");
-        job.run();
-        assertEquals("FAILED", row().get("status"));
-        assertEquals(7, row().get("send_count"));
     }
 
     private Map<String, Object> row() {

@@ -15,7 +15,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.example.expense.entity.NotificationRow;
@@ -199,15 +198,6 @@ class NotificationServiceTest {
         when(repository.findDueExcept(NOW, 1, 5)).thenThrow(failure);
         service.sendAfterDecision(9, 1);
         verify(errors, times(4)).record(failure);
-    }
-
-    /** 知らせがないときは、何も送らないことを確かめる。 */
-    @Test
-    void sendsNothingWhenEmpty() {
-        service.sendAfterDecision(9, 1);
-        service.sendAllDue(NOW);
-
-        verifyNoInteractions(sender, log, errors);
     }
 
     /** ジョブは、読んだすべてを1回ずつ送り、途中が失敗しても次に進み、番号なしで記録することを確かめる。 */

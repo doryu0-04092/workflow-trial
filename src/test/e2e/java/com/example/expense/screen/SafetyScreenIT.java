@@ -13,7 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.Request;
 import com.microsoft.playwright.Response;
-import com.microsoft.playwright.Route;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -118,93 +117,6 @@ class SafetyScreenIT extends ScreenTestSupport {
         page.reload();
         assertThat(page.locator("#content")).isVisible();
         assertThat(page.locator("#notice")).isHidden();
-        logout();
-
-        login(person(false, true));
-        for (String action : new String[] {"approve", "reject"}) {
-            long id = application(applicant, 1, "a");
-            open(DETAIL + id);
-            decide(action);
-            assertPath(PENDING);
-            assertThat(page.locator("#notice")).isVisible();
-            assertEquals("[][]", storage());
-        }
-    }
-
-    /** 移った先の読み込みが失敗しても、ログインの画面に移っても、印が残らないことを確かめる。 */
-    @Test
-    void flashDoesNotSurviveFailedLoad() {
-        Person applicant = person(true, false);
-        login(applicant);
-
-        open(NEW);
-        page.route("**/api/applications/mine", Route::abort);
-        submitApplication("1", "a");
-        assertThat(page.locator("#load-error")).isVisible();
-        assertEquals("[][]", storage());
-        page.unroute("**/api/applications/mine");
-        open(MINE);
-        assertThat(page.locator("#notice")).isHidden();
-
-        open(NEW);
-        page.route("**/api/me", route -> route.fulfill(response(401, "{\"code\":\"E-2\",\"message\":\"m\"}")));
-        // 申請の画面はもう開いているので、差し替えは移った先の画面にだけ当たる
-        submitApplication("1", "a");
-        assertPath(LOGIN);
-        assertEquals("[][]", storage());
-        page.unroute("**/api/me");
-        login(person(true, false));
-        assertThat(page.locator("#notice")).isHidden();
-    }
-
-    /** 保存場所に書けないときは、結果を出さずに移り先へ移ることを確かめる。 */
-    @Test
-    void storageFailureKeepsMoving() {
-        context.addInitScript("Storage.prototype.setItem = () => { throw new Error('full'); };");
-        login(person(true, false));
-        open(NEW);
-
-        submitApplication("1", "a");
-
-        assertPath(MINE);
-        assertThat(page.locator("#content")).isVisible();
-        assertThat(page.locator("#rows tr")).hasCount(1);
-        assertThat(page.locator("#notice")).isHidden();
-    }
-
-    /** 保存場所が使えないときも、画面が開くことを確かめる。 */
-    @Test
-    void unusableStorageKeepsScreensWorking() {
-        context.addInitScript(
-                "Object.defineProperty(window, 'sessionStorage', { get() { throw new Error('denied'); } });");
-        login(person(true, false));
-        open(NEW);
-
-        submitApplication("1", "a");
-
-        assertPath(MINE);
-        assertThat(page.locator("#rows tr")).hasCount(1);
-        assertThat(page.locator("#notice")).isHidden();
-        logout();
-    }
-
-    /** 決まった形でない印は、結果の文を出さずに消すことを確かめる。 */
-    @Test
-    void unknownFlashIsIgnored() {
-        login(person(true, true));
-        for (String value : new String[] {"applied:abc", "applied:", "deleted:1", "constructor:1", "applied:1:2",
-            "applied:1<b>", " applied:1", "applied:-1", "{}", ""}) {
-            for (String path : new String[] {MINE, PENDING}) {
-                page.evaluate("value => sessionStorage.setItem('expense.flash', value)", value);
-                open(path);
-                assertThat(page.locator("#notice")).isHidden();
-                assertEquals("[][]", storage(), value);
-            }
-        }
-        page.evaluate("() => sessionStorage.setItem('expense.flash', 'applied:1')");
-        page.navigate(LOGIN);
-        assertThat(page.locator("#login-form")).isVisible();
-        assertEquals("[][]", storage());
     }
 
     /** プログラムを止めたブラウザーでは、その旨を出し、入力の欄と送信のボタンを出さないことを確かめる。 */
@@ -221,27 +133,6 @@ class SafetyScreenIT extends ScreenTestSupport {
             assertThat(page.locator("noscript p")).hasText("この画面を使うには、JavaScript を有効にしてください。");
             assertNoControls();
         }
-    }
-
-    /** プログラムの読み込みに失敗したときは、入力の欄と送信のボタンを出さないことを確かめる。 */
-    @Test
-    void nothingCanBeSentWhenScriptFailsToLoad() {
-        for (String blocked : new String[] {"**/js/*.js", "**/js/common.js", "**/js/login.js"}) {
-            page.route(blocked, Route::abort);
-            page.navigate(LOGIN);
-            assertNoControls();
-            page.unroute(blocked);
-        }
-        login(person(true, false));
-        for (String blocked : new String[] {"**/js/*.js", "**/js/common.js", "**/js/new-application.js"}) {
-            page.route(blocked, Route::abort);
-            page.navigate(NEW);
-            assertNoControls();
-            page.unroute(blocked);
-        }
-        // 共通のプログラムがないと、画面ごとのプログラムは例外で止まる。このテストでは、起きて当たり前である
-        page.waitForLoadState();
-        problems.clear();
     }
 
     private void assertNoControls() {

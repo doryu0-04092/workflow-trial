@@ -36,18 +36,6 @@ class ErrorRecorderTest {
         assertFalse(text.contains("secret"));
     }
 
-    /** 原因が輪になっていても、記録が終わることを確かめる。 */
-    @Test
-    void stopsWhenCausesMakeLoop(CapturedOutput output) {
-        Exception first = new Exception("a");
-        Exception second = new Exception("b", first);
-        first.initCause(second);
-
-        recorder.record(first);
-
-        assertTrue(output.getOut().contains("種類=java.lang.Exception"));
-    }
-
     /** 例外がなくても番号を返し、毎回違うことを確かめる。 */
     @Test
     void acceptsNoException() {

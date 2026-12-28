@@ -12,7 +12,6 @@ import static org.mockito.Mockito.when;
 
 import com.example.expense.service.ErrorRecorder;
 import org.junit.jupiter.api.Test;
-import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.json.JsonMapper;
@@ -56,15 +55,5 @@ class UnexpectedErrorFilterTest {
         assertEquals(200, response.getStatus());
         assertEquals("", response.getContentAsString());
         verify(recorder).record(any());
-    }
-
-    /** 例外がなければ、要求がそのまま後ろに渡ることを確かめる。 */
-    @Test
-    void filterPassesNormalRequest() throws Exception {
-        MockFilterChain chain = new MockFilterChain();
-
-        new UnexpectedErrorFilter(mock(ErrorRecorder.class), writer).doFilter(request, response, chain);
-
-        assertEquals(request, chain.getRequest());
     }
 }

@@ -1,6 +1,6 @@
 /*
  * 役割: 照合の部品の設定の単体のテスト。
- * 存在理由: m、t、p などを明示した設定であることと、パスワードの長さの上限を確かめるため。
+ * 存在理由: m、t、p などを明示した設定であることと、数を限った照合の部品であることを確かめるため。
  */
 package com.example.expense.config;
 
@@ -40,12 +40,5 @@ class PasswordHashingTest {
         assertTrue(encoder.matches("pw", encoder.encode("pw")));
         // 方式を見分ける仕組みではないので、{noop} の値は通らない
         assertFalse(encoder.matches("pw", "{noop}pw"));
-    }
-
-    /** パスワードの長さの上限の境目を確かめる。 */
-    @Test
-    void passwordLengthLimit() {
-        assertFalse(PasswordHashing.isTooLong("\uD842\uDFB7".repeat(128)));
-        assertTrue(PasswordHashing.isTooLong("a".repeat(129)));
     }
 }

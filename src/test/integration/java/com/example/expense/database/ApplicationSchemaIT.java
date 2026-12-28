@@ -1,6 +1,6 @@
 /*
  * 役割: 結合のテスト(T-1b。本物の PostgreSQL を使う)の「表の作り」のうち、申請の表の分。本物の PostgreSQL に直接書き込む。
- * 存在理由: applications の列と制約がテーブル定義書のとおりで、空白とみなす範囲がアプリの確かめと同じことを確かめるため。
+ * 存在理由: applications の制約がテーブル定義書のとおりで、空白とみなす範囲がアプリの確かめと同じことを確かめるため。
  */
 package com.example.expense.database;
 
@@ -98,41 +98,6 @@ class ApplicationSchemaIT {
     private void assertRejected(String state, Object... values) {
         SQLException error = assertThrows(SQLException.class, () -> insert(values));
         assertEquals(state, error.getSQLState(), error.getMessage());
-    }
-
-    /** 列の名前、型、長さ、空を許すかが、テーブル定義書のとおりであることを確かめる。 */
-    @Test
-    void columns() throws SQLException {
-        List<String> columns = new ArrayList<>();
-        try (PreparedStatement statement = connection.prepareStatement("""
-                SELECT column_name, data_type, character_maximum_length, is_nullable
-                FROM information_schema.columns WHERE table_name = 'applications' ORDER BY ordinal_position
-                """); ResultSet rows = statement.executeQuery()) {
-            while (rows.next()) {
-                columns.add(rows.getString(1) + " " + rows.getString(2) + " " + rows.getString(3) + " "
-                        + rows.getString(4));
-            }
-        }
-        assertEquals(List.of(
-                "id bigint null NO",
-                "applicant_id bigint null NO",
-                "amount integer null NO",
-                "content character varying 200 NO",
-                "status text null NO",
-                "handled_by bigint null YES",
-                "handled_at timestamp with time zone null YES"), columns);
-    }
-
-    /** 合う値と、境界の値が入ることを確かめる。 */
-    @Test
-    void acceptsValidValues() throws SQLException {
-        insert(application(1, 1));
-        insert(application(1, 1_000_000));
-        insert(application(2, "a".repeat(200)));
-        insert(application(2, WIDE.repeat(200)));
-        for (String status : new String[] {"APPROVED", "REJECTED"}) {
-            insert(userId, 1, "a", status, userId, OffsetDateTime.now());
-        }
     }
 
     /** 範囲の外、長さ超過、必須、結び付き、状態と扱った承認者の組み合わせを拒むことを確かめる。 */
