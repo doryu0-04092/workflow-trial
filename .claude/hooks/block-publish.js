@@ -304,6 +304,8 @@ function checkGuardEditorTarget(filePath) {
   }
   const rel = guardPaths.normalizeForCompare(path.relative(roleFolder, target));
   if (!GUARD_EDITOR_SCOPE.test(rel)) block('守りの実装役が書けるのは、' + SCOPE_TEXT + 'だけです（' + filePath + '）');
+  // 名前に .git を含む場所には書かせない（書ける場所の中に、Git の記録の形をしたフォルダを作らせないため）。
+  if (rel.split('/').includes('.git')) block('Git の記録の名前（.git）の場所には書けません（' + filePath + '）');
   if (guardPaths.ignoreStatus(target) !== 'tracked') block(IGNORED_REASON);
   if (fs.existsSync(target) && !fs.statSync(target).isFile()) block('ファイルを1つずつ、名前で指定してください（' + filePath + '）');
 }
@@ -321,6 +323,13 @@ const COMMIT_FORM = /^git commit(?: -m (?:'[^']*'|"[^"$`\\]*"))+$/;
 //   スクリプトの構文の確かめ: node --check 名前（プログラムは実行されない）
 const SYNTAX_FORM = new RegExp('^node --check (' + PLAIN_PATH + '\\.js)$');
 
+//   読むだけのコマンド: 先頭が、読むだけのコマンドの名前そのもので、; と & と || を含まない（引用符の中にあっても止める）。
+//   \|(?!\|) は「後ろに | が続かない |」の意味で、結果を次のコマンドに渡す1つの | だけを通す。
+//   中身の確かめは、読むだけの守り（read-only-bash.js）で行う。
+const READ_ONLY_FORM = /^(?:git|grep|ls|cat|head|tail|wc|cut|diff)(?: (?:[^;&|]|\|(?!\|))*)?$/;
+const GUARD_EDITOR_BASH_TEXT = '守りの実装役の Bash で使えるのは、読むだけのもの（1回に1つ。cd は使えません）、ブランチを切る、'
+  + '範囲のファイルの git add、git commit -m、node --check だけです。';
+
 // 守りの実装役の Bash を確かめる。通すときは、終了コード 0 で終わる。
 function checkGuardEditorCommand(rawInput, command) {
   if (SWITCH_FORM.test(command) || COMMIT_FORM.test(command)) process.exit(0);
@@ -336,6 +345,10 @@ function checkGuardEditorCommand(rawInput, command) {
     checkGuardEditorTarget(syntax[1]);
     process.exit(0);
   }
+  // 読むだけのコマンドも、1回に1つだけにし、別のフォルダへ移る形（cd）は通さない。
+  //   存在理由: この役はファイルを作れるので、Git の記録の形をしたフォルダを作り、そこへ移って Git を動かすと、
+  //   そのフォルダの Git の設定で、外のプログラムを動かせるため。別の作業フォルダへ移ってから動く形も、ここで防ぐ。
+  if (!READ_ONLY_FORM.test(command)) block(GUARD_EDITOR_BASH_TEXT);
   // それ以外は、検証役と同じ読むだけの守りに同じ入力を渡し、その判定に従う（同じ決まりを2か所に書かないため）。
   const readOnly = spawnSync(process.execPath, [path.join(__dirname, 'read-only-bash.js')], {
     input: rawInput, encoding: 'utf8', timeout: 10000, windowsHide: true,
@@ -343,8 +356,7 @@ function checkGuardEditorCommand(rawInput, command) {
   if (readOnly.error || readOnly.status === null) block('読むだけの守りを動かせませんでした');
   if (readOnly.status === 0) process.exit(0);
   // 読むだけの守りが止めた理由を、そのまま伝える。0 と 2 のほかの終わり方も止める側に倒す。
-  block('守りの実装役の Bash で使えるのは、読むだけのもの、ブランチを切る、範囲のファイルの git add、git commit -m、'
-    + 'node --check だけです。' + (readOnly.stderr || '').trim());
+  block(GUARD_EDITOR_BASH_TEXT + (readOnly.stderr || '').trim());
 }
 
 // ---------------------------------------------------------------
