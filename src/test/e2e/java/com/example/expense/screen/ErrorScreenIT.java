@@ -78,6 +78,182 @@ class ErrorScreenIT extends ScreenTestSupport {
         }
     }
 
+    /** その場所への要求を止めて、答えないでおく。止めた要求は、返した一覧に順に入る。 */
+    private List<Route> hold(String glob) {
+        List<Route> held = new ArrayList<>();
+        page.route(glob, held::add);
+        return held;
+    }
+
+    /** 止めた要求のうち、URL の終わりが合うもの。 */
+    private static Route heldFor(List<Route> held, String pathEnd) {
+        return held.stream().filter(route -> route.request().url().endsWith(pathEnd)).findFirst().orElseThrow();
+    }
+
+    /** 一緒に始める読み込みが、すべての応答を待たずに送られることを、応答を止めて確かめる(S-2、S-3、S-4)。 */
+    @Test
+    void openingRequestsAreSentTogether() {
+        login(person(true, true));
+        String[][] cases = {
+            {MINE, "/api/csrf-token", "/api/me", "/api/applications/mine"},
+            {NEW, "/api/csrf-token", "/api/me"},
+            {PENDING, "/api/csrf-token", "/api/me", "/api/applications/pending"}};
+
+        for (String[] target : cases) {
+            List<Route> held = hold("**/api/**");
+            page.navigate(target[0]);
+            page.waitForCondition(() -> held.size() == target.length - 1);
+            for (int i = 1; i < target.length; i++) {
+                heldFor(held, target[i]);
+            }
+            assertThat(page.locator("#content")).isHidden();
+            assertThat(page.locator("#user-info, #nav, #logout-form").locator("visible=true")).hasCount(0);
+            page.unroute("**/api/**");
+            held.forEach(Route::resume);
+            assertThat(page.locator("#content")).isVisible();
+        }
+    }
+
+    /** S-5 の自分の一覧は、自分の情報の応答のあとに送られ、合言葉と詳細の応答は待たないことを確かめる。 */
+    @Test
+    void ownListStartsAfterRolesAreKnown() {
+        long id = application(person(true, false), 1, "a");
+        login(person(true, true));
+        List<Route> held = hold("**/api/**");
+
+        page.navigate(DETAIL + id);
+        page.waitForCondition(() -> held.size() == 3);
+        // 送られないことは待つ条件にできないので、少し待ってから数える
+        page.waitForTimeout(500);
+        assertEquals(3, held.size());
+        heldFor(held, "/api/csrf-token");
+        heldFor(held, "/api/applications/" + id);
+
+        heldFor(held, "/api/me").resume();
+        page.waitForCondition(() -> held.size() == 4);
+        heldFor(held, "/api/applications/mine");
+        assertThat(page.locator("#content")).isHidden();
+        page.unroute("**/api/**");
+        held.stream().filter(route -> !route.request().url().endsWith("/api/me")).forEach(Route::resume);
+        assertThat(page.locator("#content")).isVisible();
+        assertThat(page.locator("#detail")).isVisible();
+    }
+
+    /** S-5 を承認者だけの人が開いたときは、自分の一覧を呼ばないことを確かめる。 */
+    @Test
+    void approverOnlyNeverAsksOwnList() {
+        long id = application(person(true, false), 1, "a");
+        login(person(false, true));
+        requests.clear();
+
+        open(DETAIL + id);
+
+        assertEquals(0, requests.stream().filter(r -> r.url().endsWith("/api/applications/mine")).count());
+        assertEquals(1, requests.stream().filter(r -> r.url().endsWith("/api/applications/" + id)).count());
+    }
+
+    /** ログインの状態がないときは、一覧や詳細の応答を待たずに、ログインの画面に移ることを確かめる。 */
+    @Test
+    void anonymousMovesWithoutWaitingForContent() {
+        long id = application(person(true, false), 1, "a");
+        for (String path : new String[] {MINE, PENDING, DETAIL + id}) {
+            List<Route> held = hold("**/api/applications/**");
+            page.navigate(path);
+            assertPath(LOGIN);
+            assertThat(page.locator("#login-form")).isVisible();
+            page.waitForCondition(() -> !held.isEmpty());
+            page.unroute("**/api/applications/**");
+        }
+    }
+
+    /** 役割が足りないときは、一覧の応答を待たずに表示し、あとで応答が届いても変わらないことを確かめる。 */
+    @Test
+    void missingRoleShowsWithoutWaitingForContent() {
+        String[][] cases = {{MINE, "**/api/applications/mine"}, {PENDING, "**/api/applications/pending"}};
+        for (String[] target : cases) {
+            login(person(target[0].equals(PENDING), target[0].equals(MINE)));
+            List<Route> held = hold(target[1]);
+            page.navigate(target[0]);
+            assertThat(page.locator("#not-allowed p")).hasText("この画面は使えません。");
+            page.waitForCondition(() -> !held.isEmpty());
+            page.unroute(target[1]);
+            page.waitForResponse(target[1], () -> held.get(0).resume());
+            assertThat(page.locator("#not-allowed p")).isVisible();
+            assertThat(page.locator("#content, #load-error").locator("visible=true")).hasCount(0);
+            logout();
+        }
+    }
+
+    /** 失敗と決まったら、残りの応答を待たずに、読み込みの失敗を出すことを確かめる。 */
+    @Test
+    void decidedFailureDoesNotWaitForTheRest() {
+        long id = application(person(true, false), 1, "a");
+        login(person(true, true));
+        String mine = "**/api/applications/mine";
+        String[][] cases = {
+            {"**/api/csrf-token", "**/api/me", MINE},
+            {"**/api/me", mine, MINE},
+            {"**/api/applications/" + id, mine, DETAIL + id}};
+
+        for (String[] target : cases) {
+            page.route(target[0], route -> route.fulfill(response(500, "{\"inquiryId\":\"q\"}")));
+            hold(target[1]);
+            assertLoadFailed(target[2]);
+            page.unroute(target[0]);
+            page.unroute(target[1]);
+        }
+    }
+
+    /** 合言葉の失敗は、自分の情報がログインしていないという応答でも、先に扱うことを確かめる。 */
+    @Test
+    void tokenFailureIsCheckedBeforeUser() {
+        login(person(true, false));
+        page.route("**/api/me", route -> route.fulfill(response(401, "{\"code\":\"E-2\",\"message\":\"m\"}")));
+        page.route("**/api/csrf-token", Route::abort);
+
+        assertLoadFailed(MINE);
+        assertPath(MINE);
+    }
+
+    /** S-5 の失敗は、自分の一覧が先に失敗しても、詳細の結果を先に扱うことを確かめる。 */
+    @Test
+    void detailFailureIsCheckedBeforeOwnList() {
+        long id = application(person(true, false), 1, "a");
+        login(person(true, true));
+        String mine = "**/api/applications/mine";
+        String detail = "**/api/applications/" + id;
+        List<Route> heldDetail = hold(detail);
+        page.route(mine, route -> route.fulfill(response(500, "{\"inquiryId\":\"q\"}")));
+
+        page.waitForResponse(mine, () -> page.navigate(DETAIL + id));
+        page.waitForCondition(() -> !heldDetail.isEmpty());
+        // 出ないことは待つ条件にできないので、少し待ってから確かめる
+        page.waitForTimeout(500);
+        assertThat(page.locator("#load-error")).isHidden();
+        heldDetail.get(0).fulfill(response(401, "{\"code\":\"E-2\",\"message\":\"m\"}"));
+
+        assertPath(LOGIN);
+    }
+
+    /** 申請がないという応答でも、申請者の役割がある人では、自分の一覧の結果を見てから「ない」を出すことを確かめる。 */
+    @Test
+    void notFoundWaitsForOwnList() {
+        login(person(true, true));
+        String mine = "**/api/applications/mine";
+        List<Route> held = hold(mine);
+
+        page.waitForResponse("**/api/applications/999999999", () -> page.navigate(DETAIL + "999999999"));
+        page.waitForCondition(() -> !held.isEmpty());
+        // 出ないことは待つ条件にできないので、少し待ってから確かめる
+        page.waitForTimeout(500);
+        assertThat(page.locator("#not-found")).isHidden();
+        assertThat(page.locator("#content")).isHidden();
+        page.unroute(mine);
+        held.get(0).resume();
+
+        assertThat(page.locator("#not-found p")).hasText("指定された申請はありません。");
+    }
+
     /** ログインの失敗(E-8、E-7)の表示と、打ち込んだ値が残ることを確かめる。 */
     @Test
     void loginShowsFailures() {

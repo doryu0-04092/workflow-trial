@@ -331,25 +331,37 @@
     form.hidden = false;
   }
 
+  // 先に始めて、あとで結果を確かめる約束(Promise)に、その場で受け手を付ける。
+  // 確かめる前に失敗しても、受け取り手のない失敗にしないため。あとで await すれば、同じ失敗が伝わる
+  function startEarly(promise) {
+    promise.catch(function () {});
+    return promise;
+  }
+
   /*
    * ログインのあとの画面を開く。roles は、この画面を使える役割。
-   * prepare は、中身を読み込んで、画面に入れる関数を返す。
+   * prepare は、自分の情報の約束を受け取り、中身の読み込みを始めて、画面に入れる関数を返す。
+   * 合言葉、自分の情報、中身は同時に読み込みを始め、合言葉、自分の情報、役割、中身の順に確かめる。
+   * 失敗と決まったら、残りの応答は待たない。
    * すべて読み込めるまで、中身と操作は出さない。
    */
   async function openScreen(roles, prepare) {
     const flash = takeFlash(); // API を呼ぶ前に読んで消す
     try {
-      if (!await fetchToken()) {
+      const tokenReady = startEarly(fetchToken());
+      const userReady = startEarly(load("/api/me", isUser, false));
+      const renderReady = startEarly(prepare(userReady));
+      if (!await tokenReady) {
         throw loadProblem(false);
       }
-      const user = await load("/api/me", isUser, false);
+      const user = await userReady;
       if (!roles.some(function (role) { return hasRole(user, role); })) {
         showHeader(user);
         showForRoles(byId("not-allowed"), user);
         byId("not-allowed").hidden = false;
         return;
       }
-      const render = await prepare(user);
+      const render = await renderReady;
       render();
       showHeader(user);
       byId("content").hidden = false;
@@ -444,6 +456,7 @@
     showFailure: showFailure,
     handleSendError: handleSendError,
     load: load,
+    startEarly: startEarly,
     hasRole: hasRole,
     homePath: homePath,
     showForRoles: showForRoles,
