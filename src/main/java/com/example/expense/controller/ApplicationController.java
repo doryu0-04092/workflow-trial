@@ -4,7 +4,7 @@
  */
 package com.example.expense.controller;
 
-import com.example.expense.domain.InputRules;
+import com.example.expense.domain.ApplicationNumber;
 import com.example.expense.domain.LoginUser;
 import com.example.expense.dto.ApplicationCreatedResponse;
 import com.example.expense.dto.ApplicationRequest;
@@ -62,14 +62,14 @@ public class ApplicationController {
     @PostMapping("/api/applications/{id}/approve")
     public HandledApplicationResponse approve(
             @AuthenticationPrincipal LoginUser user, @PathVariable("id") String id) {
-        return applicationService.approve(user, InputRules.applicationNumber(id));
+        return applicationService.approve(user, ApplicationNumber.parse(id));
     }
 
     /** 却下する。本文は受け取らない(送られても使わない)。 */
     @PostMapping("/api/applications/{id}/reject")
     public HandledApplicationResponse reject(
             @AuthenticationPrincipal LoginUser user, @PathVariable("id") String id) {
-        return applicationService.reject(user, InputRules.applicationNumber(id));
+        return applicationService.reject(user, ApplicationNumber.parse(id));
     }
 
     /** 申請の詳細。見えないときは E-4。 */
@@ -77,7 +77,7 @@ public class ApplicationController {
     @GetMapping("/api/applications/{id}")
     public ResponseEntity<Object> detail(@AuthenticationPrincipal LoginUser user, @PathVariable("id") String id) {
         // map と orElseGet で、ある場合とない場合の応答を作り分ける
-        return applicationService.detail(user, InputRules.applicationNumber(id))
+        return applicationService.detail(user, ApplicationNumber.parse(id))
                 .<ResponseEntity<Object>>map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(ErrorResponse.NOT_FOUND));
     }

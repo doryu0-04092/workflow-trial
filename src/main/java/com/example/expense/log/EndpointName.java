@@ -4,7 +4,7 @@
  */
 package com.example.expense.log;
 
-import com.example.expense.domain.InputRules;
+import com.example.expense.domain.ApplicationNumber;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -69,10 +69,10 @@ record EndpointName(String name, Long applicationId) {
     private static Long numberInPath(String method, String path) {
         Matcher decision = decisionPath(method, path);
         if (decision != null) {
-            return InputRules.applicationNumber(decision.group(1));
+            return ApplicationNumber.parse(decision.group(1));
         }
         return isDetail(method, path)
-                ? InputRules.applicationNumber(path.substring(DETAIL_PREFIX.length()))
+                ? ApplicationNumber.parse(path.substring(DETAIL_PREFIX.length()))
                 : null;
     }
 }

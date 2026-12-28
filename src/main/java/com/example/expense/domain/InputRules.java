@@ -55,21 +55,6 @@ public final class InputRules {
                 .anyMatch(codePoint -> codePoint >= Character.MIN_SURROGATE && codePoint <= Character.MAX_SURROGATE);
     }
 
-    /**
-     * URL の申請の番号を読む。半角の数字(前に - が付いてもよい)で、long に収まるときだけ値を返し、
-     * それ以外は null。
-     */
-    public static Long applicationNumber(String text) {
-        if (!text.matches("-?[0-9]+")) {
-            return null;
-        }
-        try {
-            return Long.valueOf(text);
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
     /** 長さが上限を超えるなら真。長さは、UTF-16 の数でなくコードポイントで数える。 */
     public static boolean exceeds(String value, int max) {
         return value.codePointCount(0, value.length()) > max;

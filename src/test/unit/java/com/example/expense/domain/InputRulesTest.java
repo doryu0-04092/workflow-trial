@@ -1,12 +1,11 @@
 /*
  * 役割: 入力の扱いの決まりと、入力の形の小さな型の単体のテスト。
- * 存在理由: 空白と壊れた文字の見分け、申請の番号の読み方、文字にしても値が出ないことを確かめるため。
+ * 存在理由: 空白と壊れた文字の見分けと、文字にしても値が出ないことを確かめるため。
  */
 package com.example.expense.domain;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.expense.dto.LoginRequest;
@@ -14,7 +13,7 @@ import com.example.expense.service.UserEntry;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** 空欄と番号。 */
+/** 空欄と、文字にしたときの形。 */
 class InputRulesTest {
 
     /** 2つ分の大きさを使う文字(サロゲートペア)。 */
@@ -44,19 +43,6 @@ class InputRulesTest {
         }
         assertFalse(InputRules.hasUnpairedSurrogate(""));
         assertFalse(InputRules.hasUnpairedSurrogate("a" + WIDE + "\uD7FF\uE000"));
-    }
-
-    /** 番号は半角の数字で long に収まるときだけ読めることを確かめる。 */
-    @Test
-    void applicationNumberReadsOnlyAsciiLong() {
-        assertEquals(0L, InputRules.applicationNumber("0"));
-        assertEquals(-1L, InputRules.applicationNumber("-1"));
-        assertEquals(7L, InputRules.applicationNumber("007"));
-        assertEquals(Long.MAX_VALUE, InputRules.applicationNumber("9223372036854775807"));
-        for (String text : new String[] {"", "-", "+1", "1.0", "1e3", "a", "１", "1\n", " 1",
-            "9223372036854775808", "-9223372036854775809"}) {
-            assertNull(InputRules.applicationNumber(text), text);
-        }
     }
 
     /** 文字にしても、打ち込まれた値が出ないことを確かめる。 */
