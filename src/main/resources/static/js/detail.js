@@ -113,16 +113,22 @@
   });
   app.byId("confirm-ok").addEventListener("click", decide);
 
-  app.openScreen(["APPLICANT", "APPROVER"], async function (me) {
-    user = me;
+  app.openScreen(["APPLICANT", "APPROVER"], async function (userReady) {
     const id = requestedId();
     if (id === null) {
+      user = await userReady;
       return showNotFound; // 詳細の API は呼ばない
     }
-    const found = await app.load("/api/applications/" + id, app.isDetail, true);
+    const detailReady = app.startEarly(app.load("/api/applications/" + id, app.isDetail, true));
+    // 自分の一覧(API-5)は申請者しか使えないので、役割が分かってから始める。詳細の応答は待たない。
     // 自分の申請かは、自分の一覧に番号があるかで見分ける(表示の名前では比べない)
-    const mine = app.hasRole(me, "APPLICANT")
-        ? await app.load("/api/applications/mine", app.isMine, false) : [];
+    const mineReady = app.startEarly(userReady.then(function (me) {
+      return app.hasRole(me, "APPLICANT") ? app.load("/api/applications/mine", app.isMine, false) : [];
+    }));
+    user = await userReady;
+    // 失敗は、詳細、自分の一覧の順に扱う
+    const found = await detailReady;
+    const mine = await mineReady;
     if (found === null) {
       return showNotFound;
     }

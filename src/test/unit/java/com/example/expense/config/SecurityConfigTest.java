@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+import org.springframework.session.web.http.HttpSessionIdResolver;
 
 /** 守りの設定の部品。 */
 class SecurityConfigTest {
@@ -34,5 +35,21 @@ class SecurityConfigTest {
         assertTrue(cookie.contains("; Secure"));
         assertTrue(cookie.contains("; HttpOnly"));
         assertTrue(cookie.contains("; SameSite=Lax"));
+    }
+
+    /** 番号を取り出す部品が、渡した Cookie の指定で Cookie を書くことを確かめる。 */
+    @Test
+    void sessionIdResolverUsesGivenCookieSettings() {
+        SecurityConfig config = new SecurityConfig();
+        HttpSessionIdResolver resolver = config.sessionIdResolver(config.cookieSerializer());
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        resolver.setSessionId(request, response, "value");
+
+        assertInstanceOf(ScreenFileSessionIdResolver.class, resolver);
+        String cookie = response.getHeader("Set-Cookie");
+        assertTrue(cookie.contains("; Secure"), cookie);
+        assertTrue(cookie.contains("; HttpOnly"), cookie);
+        assertTrue(cookie.contains("; SameSite=Lax"), cookie);
     }
 }

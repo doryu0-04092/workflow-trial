@@ -353,7 +353,7 @@ T-1 には、H2 を使う結合のテストも含めて書いている。本物�
 | 番号 | 中身 | 段 | テストの名前 |
 |---|---|---|---|
 | G-1 | ログインの照合の時間と応答を同じにする（W-2） | T-1、T-3 | `LoginServiceTest.unknownNameStillMatchesOnceWithDummyHash`、`LoginServiceTest.wrongPasswordAndLockedMatchOnce`、`AuthFlowIntegrationTest.failureResponsesAreTheSame`、`LoginFlowIT.repeatedFailuresLockWithSameResponse` |
-| G-2 | Cookie の指定と、暗号化した通信の指定 | T-1、T-5 | `SecurityConfigTest.securityParts`、`AuthFlowIntegrationTest.sessionCookieAttributes`、`AuthFlowIntegrationTest.securityHeadersAndNoCors` |
+| G-2 | Cookie の指定と、暗号化した通信の指定 | T-1、T-5 | `SecurityConfigTest.securityParts`、`AuthFlowIntegrationTest.sessionCookieAttributes`、`AuthFlowIntegrationTest.securityHeadersAndNoCors`、`SecurityConfigTest.sessionIdResolverUsesGivenCookieSettings` |
 | G-3 | ほかのサイトに応答を読ませない | T-1、T-3 | `AuthFlowIntegrationTest.securityHeadersAndNoCors` |
 | G-4 | 予期しないエラーで内部の情報を出さない | T-1、T-3 | `ErrorRecorderTest.writesTypeAndPlaceButNotMessage`、`LoginTimeIntegrationTest.failureToUpdateCountIsUnexpectedErrorAndMakesNoSession`、`LoginFlowIT.unexpectedErrorReturnsOnlyInquiryNumber`、`ApplicationServiceTest.handlingFailurePropagatesWithoutLog`、`ApplicationFlowIntegrationTest.handleFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.handleFailureReturnsOnlyInquiryNumber` |
 | G-5 | 扱った承認者と日時を残す | T-1、T-1b、T-3 | `ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
@@ -366,7 +366,7 @@ T-1 には、H2 を使う結合のテストも含めて書いている。本物�
 | 決めること | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
 | ログインの失敗 | 続けて5回で15分ログインできない。成功で回数が0に戻る。ログインできない間の失敗は数えない | T-1、T-3 | `LoginAttemptServiceTest.fourthFailureCounts`、`LoginAttemptServiceTest.fifthFailureLocksAndResetsCount`、`LoginAttemptServiceTest.lockedDoesNotChangeAnything`、`LoginAttemptServiceTest.deadlineItselfIsNotLocked`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`LoginTimeIntegrationTest.successResetsFailureCount`、`LoginFlowIT.repeatedFailuresLockWithSameResponse`、`LoginFlowIT.concurrentFailuresAreCountedOneByOne` |
-| しばらく操作しないとき | 30分でログインの状態が消える | T-1、T-3 | `SessionExpiryIntegrationTest.remainsAt29Minutes59Seconds`、`SessionExpiryIntegrationTest.expiresAt30Minutes`、`LoginFlowIT.sessionUnusedFor30MinutesIsNotAccepted` |
+| しばらく操作しないとき | 30分でログインの状態が消える。画面のファイルの読み込みでは延びず、API の呼び出しで延びる | T-1、T-3 | `SessionExpiryIntegrationTest.remainsAt29Minutes59Seconds`、`SessionExpiryIntegrationTest.expiresAt30Minutes`、`LoginFlowIT.sessionUnusedFor30MinutesIsNotAccepted`、`ScreenFileIT.loggedInReadingScreenFilesDoesNotTouchSession` |
 | 知らせ直し | 10分ごと、6回まで（合計7回） | T-1、T-1b、T-5 | `NotificationServiceTest.failureWritesNextTimeAndRecordsGivingUp`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationRepositoryIT.writesResults`、`MailDisabledIntegrationTest.disabledSenderCountsAsNotSent` |
 | パスワードの照合を同時に行う数 | 4件まで。超えた分は待つ | T-1 | `LimitedPasswordEncoderTest.atMostFourRunAtOnce`、`LimitedPasswordEncoderTest.permitIsReturnedWhenMatchingThrows` |
 | Cloud Run のサービスの台の数の上限 | 1台（設定を読み戻す） | T-5 | |
@@ -414,7 +414,7 @@ T-1 には、H2 を使う結合のテストも含めて書いている。本物�
 
 | 対象 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| 画面のファイル（HTML・CSS・JavaScript） | だれでも読める（`GET` だけ）。挙げていないファイルの名前と、`GET` 以外は拒む | T-1、T-3 | `ScreenFileIntegrationTest.everyScreenFileCanBeReadWithoutLogin`、`ScreenFileIntegrationTest.loggedInPersonCanReadScreenFiles`、`ScreenFileIntegrationTest.unlistedFilesAreDenied`、`ScreenFileIntegrationTest.otherMethodsOnScreenFilesAreDenied`、`ScreenFileIT.everyScreenFileCanBeReadWithoutLogin`、`ScreenFileIT.unlistedUrlsAndOtherMethodsAreDenied` |
+| 画面のファイル（HTML・CSS・JavaScript） | だれでも読める（`GET` だけ）。挙げていないファイルの名前と、`GET` 以外は拒む。配るときはログインの状態を読まず、書かない。守りのヘッダーは付き、Cookie は返さない | T-1、T-3 | `ScreenFileIntegrationTest.everyScreenFileCanBeReadWithoutLogin`、`ScreenFileIntegrationTest.loggedInPersonCanReadScreenFiles`、`ScreenFileIntegrationTest.unlistedFilesAreDenied`、`ScreenFileIntegrationTest.otherMethodsOnScreenFilesAreDenied`、`ScreenFileIT.everyScreenFileCanBeReadWithoutLogin`、`ScreenFileIT.unlistedUrlsAndOtherMethodsAreDenied`、`ScreenFileSessionIdResolverTest.getOfScreenFileHasNoSessionId`、`ScreenFileSessionIdResolverTest.otherRequestsAreLeftToCookieResolver`、`ScreenFileSessionIdResolverTest.requestWithoutCookieHasNoSessionId`、`ScreenFileSessionIdResolverTest.failureOfCookieReadingPropagates`、`ScreenFileSessionIdResolverTest.writingAndExpiringArePassedOn`、`ScreenFileIT.loggedInReadingScreenFilesDoesNotTouchSession` |
 | `POST /api/login` | ログインなしで使える | T-1、T-3 | `AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | `GET /api/csrf-token` | ログインなしで使える | T-1、T-3 | `AuthFlowIntegrationTest.csrfTokenResponseHasTokenAndHeaderName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | `POST /api/logout`、`GET /api/me` | ログインした人だけ | T-1、T-3 | `AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
@@ -455,6 +455,8 @@ T-1 には、H2 を使う結合のテストも含めて書いている。本物�
 | S-1〜S-5 | エラー、通信の失敗、読み込みの失敗が決まったとおりに表示され、続けて押しても要求が1回になる | T-4 | `ErrorScreenIT.loadFailureShowsOnlySentence`、`ErrorScreenIT.forgedLoginFetchesTokenAgain`、`ErrorScreenIT.loginShowsServerAndNetworkFailures`、`ErrorScreenIT.forgedSendAsksToOperateAgain`、`ErrorScreenIT.applyShowsFailures`、`ErrorScreenIT.decisionShowsFailures`、`ErrorScreenIT.failedLogoutStays`、`ErrorScreenIT.secondPressSendsNothing` |
 | S-1、S-3 | 大きすぎる入力を送ると、短くするように案内する文が出て、打ち込んだ値が残り、ボタンが押せる | T-4 | `ErrorScreenIT.oversizedInputShowsSentenceAndKeepsValues` |
 | S-1〜S-5 | 合言葉と入力の値が URL と保存場所に残らない。結果の表示は1回だけ。プログラムが動かないときは送れない。`/favicon.ico` を求めず、読み込みの指定の違反が出ない | T-4 | `SafetyScreenIT.secretsStayOutOfUrlAndStorage`、`SafetyScreenIT.flashIsShownOnceAndRemoved`、`SafetyScreenIT.flashDoesNotSurviveFailedLoad`、`SafetyScreenIT.storageFailureKeepsMoving`、`SafetyScreenIT.unusableStorageKeepsScreensWorking`、`SafetyScreenIT.unknownFlashIsIgnored`、`SafetyScreenIT.nothingCanBeSentWithoutScript`、`SafetyScreenIT.nothingCanBeSentWhenScriptFailsToLoad`、`SafetyScreenIT.faviconIcoIsNotRequested` |
+| S-2〜S-5 | 合言葉、自分の情報、一覧や詳細が、互いの応答を待たずに送られる。S-5 の自分の一覧は、申請者の役割があると分かってから送られ、承認者だけの人では送られない | T-4 | `ErrorScreenIT.openingRequestsAreSentTogether`、`ErrorScreenIT.ownListStartsAfterRolesAreKnown`、`ErrorScreenIT.approverOnlyNeverAsksOwnList` |
+| S-2〜S-5 | 合言葉、自分の情報、役割、一覧や詳細の順に確かめる。失敗と決まったら残りの応答を待たない。「ない」は自分の一覧の結果を見てから出す | T-4 | `ErrorScreenIT.anonymousMovesWithoutWaitingForContent`、`ErrorScreenIT.missingRoleShowsWithoutWaitingForContent`、`ErrorScreenIT.decidedFailureDoesNotWaitForTheRest`、`ErrorScreenIT.tokenFailureIsCheckedBeforeUser`、`ErrorScreenIT.detailFailureIsCheckedBeforeOwnList`、`ErrorScreenIT.notFoundWaitsForOwnList` |
 | 画面のファイル | 使わないと決めた書き方がない。`form` はすべて `method="post"`。画面のしるしにプログラムがない | T-1 | `ScreenFileSourceTest.forbiddenWritingsAreNotUsed`、`ScreenFileSourceTest.htmlKeepsDecidedShape`、`ScreenFileSourceTest.faviconHasNoProgram` |
 
 画面の移り方（ログインの状態がないときは S-1 に移る、役割が足りない画面は使えない、など）も、あわせて画面で触って確かめる。
