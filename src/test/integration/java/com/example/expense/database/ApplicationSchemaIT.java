@@ -7,7 +7,7 @@ package com.example.expense.database;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import com.example.expense.dto.InputRules;
+import com.example.expense.domain.InputRules;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;

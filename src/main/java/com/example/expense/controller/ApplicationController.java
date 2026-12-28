@@ -4,13 +4,13 @@
  */
 package com.example.expense.controller;
 
+import com.example.expense.domain.InputRules;
+import com.example.expense.domain.LoginUser;
 import com.example.expense.dto.ApplicationCreatedResponse;
 import com.example.expense.dto.ApplicationRequest;
 import com.example.expense.dto.ApplicationSummaryResponse;
 import com.example.expense.dto.ErrorResponse;
 import com.example.expense.dto.HandledApplicationResponse;
-import com.example.expense.dto.InputRules;
-import com.example.expense.dto.LoginUser;
 import com.example.expense.dto.PendingApplicationResponse;
 import com.example.expense.service.ApplicationService;
 import com.example.expense.service.HandlingRefusedException;

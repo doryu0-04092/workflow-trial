@@ -5,7 +5,7 @@
 package com.example.expense.controller;
 
 import com.example.expense.dto.InquiryResponse;
-import com.example.expense.service.ErrorRecorder;
+import com.example.expense.log.ErrorRecorder;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;

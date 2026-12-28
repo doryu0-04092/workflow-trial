@@ -5,7 +5,7 @@
 package com.example.expense.controller;
 
 import com.example.expense.dto.InquiryResponse;
-import com.example.expense.service.ErrorRecorder;
+import com.example.expense.log.ErrorRecorder;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.webmvc.error.ErrorController;

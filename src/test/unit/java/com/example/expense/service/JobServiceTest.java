@@ -17,6 +17,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.example.expense.log.ErrorRecorder;
 import com.example.expense.repository.ExpiredSessionRepository;
 import java.time.Clock;
 import java.time.Instant;

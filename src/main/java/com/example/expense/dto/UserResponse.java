@@ -4,6 +4,7 @@
  */
 package com.example.expense.dto;
 
+import com.example.expense.domain.Role;
 import java.util.List;
 
 /**

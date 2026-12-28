@@ -18,6 +18,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.expense.entity.NotificationRow;
+import com.example.expense.log.ErrorRecorder;
+import com.example.expense.log.OperationLog;
 import com.example.expense.mail.Mail;
 import com.example.expense.mail.MailSender;
 import com.example.expense.mail.SendResult;

@@ -4,6 +4,7 @@
  */
 package com.example.expense.dto;
 
+import com.example.expense.domain.InputRules;
 import java.util.ArrayList;
 import java.util.List;
 
