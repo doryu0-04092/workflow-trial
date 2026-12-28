@@ -112,7 +112,7 @@ CI で流す名前が IT で終わるテストは、本物の PostgreSQL を使�
 #### ログインの機能の E2E テストの絞り込み
 
 - 本物の PostgreSQL を使う結合のテスト（T-1b）で確かめる: 利用する人の表とログインの状態の表の作り、利用する人のリポジトリ。
-- E2E テストで確かめる: ログインから自分の確認とログアウトまでの流れ、ログインの状態の作り直しと30分の指定、合言葉のない送信の拒否、続けて失敗してログインできなくなること（同時の送信を含む）、失敗の応答が同じであること、起動のときの登録（書き換えないこと、同時の登録）、挙げていない入口と `/error`、本物のサーバーでのエラーの返り方。
+- E2E テストで確かめる: ログインから自分の確認とログアウトまでの流れ、ログインの状態の作り直しと30分の指定、合言葉のない送信の拒否、続けて失敗してログインできなくなること（同時の送信を含む）、失敗の応答が同じであること、起動のときの登録（書き換えないこと、同時の登録、途中の失敗で全部取り消すこと）、挙げていない入口と `/error`、本物のサーバーでのエラーの返り方。
 - 単体と結合のテストで確かめ、E2E テストには入れない: E-7、G-3、G-6、G-8。
 - 上の2つに挙げていない項目で、この機能に当たる段が T-3 の行は、対応表のとおり E2E テストでも確かめる。
 - 時間の境目（14分59秒と15分、29分59秒と30分）は、W-1 のとおり、単体と結合のテストで確かめる。
@@ -258,13 +258,26 @@ CI で流すテストが、すべて通る。名前が IT で終わるテスト�
 
 単体のテスト、結合のテスト、E2E テストは、目的が違う。テストが要るかは、段ごとに、その目的に照らして判断する。ある段で要らないことを理由に、ほかの段も要らないとはしない。仕様と設計で決めた動きと、情報やデータを守る動きは、いちばん見つけやすい段で確かめ、同じ確かめを重ねない。
 
-「確かめる動き」は、次の3つである。
+「確かめる動き」の基準と項目は、次のとおりである。
 
-1. 要件、業務ルール、状態の移り変わり、API（入力の決まりと境目、エラー、確かめる順）、認可、画面の決まりとして、資料に書かれた動き。
-2. 情報が漏れる、データが壊れる、ということを防ぐ動き。
-3. 設計で決めた、壊れると気づきにくい動き（トランザクション、同時の操作、期限、知らせ直しの時刻、起動の失敗のしかた）。
+カバレッジの数値ではなく、仕様上の必要性と失敗時の影響度を基準とし、重要な処理のテストを重点的に実装すること。
 
-守りの動き（上の 2 と認可）は、CI で流す段のどれかで必ず確かめ、CI で流さない画面の自動テストだけに頼らない。分岐を通すためだけのもの、部品そのものの動き、部品どうしの約束で来ない値を確かめるテストは、書かない。
+表は一般の項目である。テストを求めるのは、このうち、仕様と設計で決めた動きと、情報やデータを守る動きに当たるものだけとする。
+
+| 項目 | 確かめること |
+|---|---|
+| 要求・要件・仕様の充足 | 資料で決めた動き、業務のルール、状態の移り変わり、API（入力の決まり、エラー、確かめる順）、画面の決まりのとおりに動く |
+| 認証・認可・セキュリティ | ログイン、続けて失敗したときの制限、ログアウト、期限切れ。権限のない人が見たり操作したりできない。偽の送信や不正な入力を断る。応答、エラーの文、記録、知らせなど、どこからも、秘密や、見せてはいけない個人情報が出ない |
+| データ整合性・永続性 | 保存した値がそのまま読める。データベースの制約で守ると決めた値や組み合わせを、データベースも断る。表の作りを変えても、今あるデータが壊れない |
+| トランザクション・ロールバック | 途中で失敗したら全部が元に戻り、一部だけ残らない。確定する前に、メールなど取り消せないことをしない |
+| 並行処理・競合制御 | 同時に操作しても、決まるのは1回だけ。回数や金額を数え落とさない |
+| 二重処理・重複登録の防止 | 2回押す、送り直す、処理をやり直す、のどれでも二重にならない（受け入れると決めたものを除く） |
+| 外部システム連携 | 外の相手の失敗、遅れ、想定外の応答でも、本体の処理が壊れない。送り先と中身を取り違えない |
+| 境界値・異常系・例外処理 | 上限と下限のちょうどと1つ外、空、形の違う値。期限や時刻の境目 |
+| 障害対応・復旧処理 | データベースや外部が止まったときに、安全な側で止まる。戻ったあとに続きから処理できる。設定が足りないか、利用する人の一覧のような起動に要るものが崩れているときは、設計のとおりに起動を止める |
+| 回帰テスト・不具合の再発防止 | 直した不具合ごとに、同じ不具合を見つけるテストを残す（今あるテストが見つけるなら、足さない） |
+
+守りの動き（表の「認証・認可・セキュリティ」「データ整合性・永続性」「トランザクション・ロールバック」「並行処理・競合制御」「二重処理・重複登録の防止」と、ほかの項目のうち、情報が漏れることやデータが壊れることを防ぐ動き）は、CI で流す段のどれかで必ず確かめ、CI で流さない画面の自動テストだけに頼らない。分岐を通すためだけのもの、部品そのものの動き、部品どうしの約束で来ない値を確かめるテストは、書かない。
 
 | テスト | 目的 | 要るかを判断するとき |
 |---|---|---|
@@ -542,7 +555,7 @@ T-1 には、H2 を使う結合のテストも含めて書いている。画面�
 | `{noop}` の印の付いた値 | 起動を止める | T-1 | `UserRegistrationServiceTest.wrongHashStops`、`StartupIntegrationTest.brokenItemStopsStartupWithoutLoggingContent` |
 | 別の方式のハッシュ | 起動を止める | T-1 | `UserRegistrationServiceTest.wrongHashStops` |
 | 設定の値が m=19456、t=2、p=1 と違う | 起動を止める | T-1 | `UserRegistrationServiceTest.wrongHashStops` |
-| 正しい一覧の登録 | データベースに入る。同じログインの名前がすでにあれば、入れず、書き換えない。2つの台が同時に起動しても重ならない。ジョブは登録しない | T-1、T-1b、T-3 | `UserRegistrationServiceTest.registersValidList`、`StartupIntegrationTest.registersAndDoesNotOverwrite`、`UserRepositoryIT.doesNotOverwriteExistingName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`LoginFlowIT.registrationByTwoInstancesAtOnceDoesNotDuplicate`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`JobWithoutUserListIntegrationTest.startsAndFinishes` |
+| 正しい一覧の登録 | データベースに入る。同じログインの名前がすでにあれば、入れず、書き換えない。2つの台が同時に起動しても重ならない。途中でデータベースの失敗が起きたら、その回の登録をすべて取り消して、起動を止める（同じログインの名前がすでにあって入れないことは、失敗に数えない）。ジョブは登録しない | T-1、T-1b、T-3 | `UserRegistrationServiceTest.registersValidList`、`StartupIntegrationTest.registersAndDoesNotOverwrite`、`UserRepositoryIT.doesNotOverwriteExistingName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout`、`LoginFlowIT.registrationByTwoInstancesAtOnceDoesNotDuplicate`、`LoginFlowIT.registrationFailureMidwayRegistersNobody`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`JobWithoutUserListIntegrationTest.startsAndFinishes` |
 
 ### 知らせと知らせ直し
 
@@ -550,15 +563,15 @@ T-1 には、H2 を使う結合のテストも含めて書いている。画面�
 |---|---|---|---|
 | 承認・却下のときの流れ 1（まとめて確定する） | 申請の更新と知らせの記録は、片方が失敗したら両方を戻す | T-1、T-3 | `NotificationFlowIT.recordFailureRollsBackDecision`、`NotificationFlowIT.concurrentDecisionsMakeOneNotification`、`ApplicationServiceTest.notificationRecordFailureStopsBeforeSending`、`ApplicationServiceTest.zeroUpdatedRowsMakesNoNotification`、`ApplicationFlowIT.handleFailureReturnsOnlyInquiryNumber` |
 | 承認・却下のときの流れ 2（その場で1回送る） | 確定したあと、トランザクションの外で送る | T-1、T-3 | `ApplicationServiceTest.recordsNotificationThenSendsAfterDecision`、`NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach`、`NotificationFlowIT.approveAndRejectSendNotification` |
-| 承認・却下のときの流れ 3（ほかの未送信の知らせも送る） | 次に送る時刻が今以前の（ちょうどの時刻も含む）ほかの未送信の知らせを、古いものから5件まで送る | T-1、T-1b | `NotificationServiceTest.sendsNewOneFirstThenOthers`、`NotificationFlowIntegrationTest.sendsUpToFiveOldestDueWithNewOne`、`NotificationRepositoryIT.readsDueInOrder` |
+| 承認・却下のときの流れ 3（ほかの未送信の知らせも送る） | 次に送る時刻が今以前の（ちょうどの時刻も含む）ほかの未送信の知らせを、古いものから5件まで送る | T-1、T-1b | `NotificationServiceTest.sendsNewOneFirstThenOthers`、`NotificationFlowIntegrationTest.sendsUpToFiveOldestDueWithNewOne`、`NotificationRepositoryIT.readsDueInOrder`、`NotificationRepositoryIT.otherUnsentNotificationsKeepEachApplicantAndContent` |
 | 承認・却下のときの流れ 4（応答を返す） | 送ることや、送った結果の記録が失敗しても、応答は 200 のまま | T-1、T-3 | `NotificationFlowIntegrationTest.sendFailureStillSucceeds`、`NotificationFlowIntegrationTest.recordingFailureStillSucceeds`、`NotificationFlowIT.failsOnceThenSentByJob` |
 | ジョブの流れ 1（起こされる） | Cloud Scheduler が、ジョブを起こせる | T-5 | |
-| ジョブの流れ 2（送る） | 次に送る時刻が今以前の（ちょうどの時刻も含む）未送信の知らせを、古いものからすべて、1回の実行で1回だけ送る | T-1、T-1b、T-3 | `NotificationServiceTest.jobSendsEveryDueOnceAndContinuesAfterFailure`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`NotificationRepositoryIT.readsDueInOrder`、`NotificationFlowIT.failsOnceThenSentByJob` |
+| ジョブの流れ 2（送る） | 次に送る時刻が今以前の（ちょうどの時刻も含む）未送信の知らせを、古いものからすべて、1回の実行で1回だけ送る | T-1、T-1b、T-3 | `NotificationServiceTest.jobSendsEveryDueOnceAndContinuesAfterFailure`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`NotificationRepositoryIT.readsDueInOrder`、`NotificationRepositoryIT.jobNotificationsKeepEachApplicantAndContent`、`NotificationFlowIT.failsOnceThenSentByJob` |
 | ジョブの流れ 3（次に進む） | 1件送れなくても、次の知らせに進む | T-1 | `NotificationServiceTest.jobSendsEveryDueOnceAndContinuesAfterFailure` |
 | ジョブの流れ 4（片付ける） | 期限が切れたログインの状態を消して、終わる | T-1、T-1b | `JobServiceTest.sendsThenDeletesExpiredSessions`、`JobServiceTest.failureIsRecordedAndSanitized`、`NotificationJobRunnerTest.callsJobAndPropagatesFailure`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`NotificationRepositoryIT.deletesExpiredSessionsWithAttributes` |
 | 送った結果の記録（送る前） | 送る前に印を付けない | T-1 | `NotificationServiceTest.writesNothingBeforeSending` |
 | 送った結果の記録（送れた） | 未送信の知らせにだけ書く。回数を1増やし、送信済みにし、次に送る時刻を空にする | T-1、T-1b | `NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach`、`NotificationRepositoryIT.writesResults` |
 | 送った結果の記録（送れなかった） | 回数を1増やし、7回で「送れない」にする。7回より少なければ、次に送る時刻を決め直す。数の上限で拒まれた場合も同じ | T-1、T-1b | `NotificationServiceTest.failureWritesNextTimeAndRecordsGivingUp`、`ResendMailSenderTest.refusalKeepsOnlyStatusAndName`、`ResendMailSenderTest.transportFailureBecomesResult`、`ResendMailSenderTest.callOverTenSecondsIsNotSent`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationRepositoryIT.writesResults`、`MailDisabledIntegrationTest.disabledSenderCountsAsNotSent` |
-| 送った結果の記録（上書きしない） | 回数は書き換えの中で1増やす。送信済みの知らせを、送れなかった結果で上書きしない。送れたという結果は未送信の知らせにだけ書き、「送れない」か送信済みの知らせを書き換えない | T-1、T-1b | `NotificationServiceTest.failureOnSettledNotificationDoesNotRecordGivingUp`、`NotificationRepositoryIT.writesResults` |
+| 送った結果の記録（上書きしない） | 回数は書き換えの中で1増やす。送信済みの知らせを、送れなかった結果で上書きしない。送れたという結果は未送信の知らせにだけ書き、「送れない」か送信済みの知らせを書き換えない | T-1、T-1b | `NotificationServiceTest.failureOnSettledNotificationDoesNotRecordGivingUp`、`NotificationRepositoryIT.writesResults`、`NotificationRepositoryIT.concurrentFailuresAreBothCounted` |
 | 次に送る時刻 | 送ろうとした時刻より後の、最初の10分の区切りにする | T-1 | `NotificationServiceTest.nextSendAtIsFirstBoundaryStrictlyAfter`、`NotificationServiceTest.recordsWithNextBoundary` |
-| 知らせの中身 | 金額、内容、結果、扱った承認者の表示の名前、扱った日時を書く。送り先は申請者のメールアドレス。文字だけの形式 | T-1、T-5 | `NotificationServiceTest.buildsMailText`、`ResendMailSenderTest.passesValuesAsPlainText`、`NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach` |
+| 知らせの中身 | 金額、内容、結果、扱った承認者の表示の名前、扱った日時を書く。送り先は申請者のメールアドレス。文字だけの形式 | T-1、T-1b、T-5 | `NotificationServiceTest.buildsMailText`、`ResendMailSenderTest.passesValuesAsPlainText`、`NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach`、`NotificationRepositoryIT.otherUnsentNotificationsKeepEachApplicantAndContent`、`NotificationRepositoryIT.jobNotificationsKeepEachApplicantAndContent` |
