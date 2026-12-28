@@ -3,3 +3,6 @@ target/
 
 # 画面のプログラムの単体のテストで使う外の部品(npm ci で作り直せる)。場所を絞って除く
 /src/test/unit/js/node_modules/
+
+# 分けた作業フォルダ(git worktree)の置き場所。別のブランチの作業中の中身を、コミットに混ぜない
+.claude/worktrees/
