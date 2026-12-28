@@ -7,6 +7,7 @@ package com.example.expense.password;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,7 +15,9 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -72,9 +75,9 @@ class LimitedPasswordEncoderTest {
         assertEquals(4, max.get());
     }
 
-    /** 照合が例外を出しても、席が返ることを確かめる。 */
+    /** 照合が例外を出しても、席が返ることを確かめる。席が返らないときは、待ち続けずに失敗にする。 */
     @Test
-    void permitIsReturnedWhenMatchingThrows() {
+    void permitIsReturnedWhenMatchingThrows() throws Exception {
         PasswordEncoder broken = new PasswordEncoder() {
             /** 失敗する部品の代わりに、例外を出す。 */
             @Override
@@ -91,7 +94,20 @@ class LimitedPasswordEncoderTest {
         LimitedPasswordEncoder encoder = new LimitedPasswordEncoder(broken, 1);
 
         assertThrows(IllegalStateException.class, () -> encoder.matches("a", "b"));
-        // 席が返っていなければ、ここで止まる
-        assertThrows(IllegalStateException.class, () -> encoder.encode("a"));
+        // 席が返っていなければ、次の呼び出しは止まる。席を待つ処理は割り込みでは止まらないので、
+        // 別のスレッドで動かして、時間の上限まで待つ。FutureTask は、そのスレッドで起きた失敗を get で呼ぶ側に伝える
+        FutureTask<Void> next = new FutureTask<>(() -> {
+            assertThrows(IllegalStateException.class, () -> encoder.encode("a"));
+            return null;
+        });
+        Thread thread = new Thread(next);
+        // デーモンのスレッドは、止まったまま残っても、テストの実行(Java の終了)を妨げない
+        thread.setDaemon(true);
+        thread.start();
+        try {
+            next.get(10, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            fail("照合が例外で終わったあと、席が返っていない", e);
+        }
     }
 }

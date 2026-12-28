@@ -1,11 +1,13 @@
 /*
  * 役割: 結合のテスト(T-1b。本物の PostgreSQL を使う)の「リポジトリ」のうち、知らせと、期限が切れたログインの状態の片付けの分。
- * 存在理由: 本物の PostgreSQL で、読み出しの順と数と境目、書き換えの条件、消す SQL が決めたとおりに動くことを確かめるため。
+ * 存在理由: 本物の PostgreSQL で、読み出しの順と数と境目と中身、書き換えの条件、同時の書き換え、消す SQL が
+ * 決めたとおりに動くことを確かめるため。
  */
 package com.example.expense.repository;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.example.expense.entity.Application;
 import com.example.expense.entity.NotificationRow;
@@ -20,12 +22,19 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** 知らせのリポジトリ。 */
 @UseFakeMail
@@ -49,6 +58,9 @@ class NotificationRepositoryIT {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private PlatformTransactionManager transactions;
 
     private long applicant;
 
@@ -114,6 +126,65 @@ class NotificationRepositoryIT {
 
         assertEquals(List.of(early, sameFirst, sameSecond, late), ids(notifications.findAllDue(NOW)));
         assertEquals(List.of(early, sameSecond), ids(notifications.findDueExcept(NOW, sameFirst, 2)));
+    }
+
+    /** 指定した申請者の申請を扱い済みにして、未送信の知らせを入れ、読み出されるはずの1行を返す。 */
+    private NotificationRow unsentOf(long applicantId, int amount, String content, String result, Instant handledAt) {
+        Application application = new Application(applicantId, amount, content);
+        applications.insert(application);
+        applications.handle(application.getId(), approver, result, handledAt);
+        notifications.insert(application.getId(), NOW);
+        return new NotificationRow(application.getId(), amount, content, result,
+                jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, applicantId),
+                jdbc.queryForObject("SELECT display_name FROM users WHERE id = ?", String.class, approver),
+                handledAt);
+    }
+
+    /** 一緒に送る、ほかの未送信の知らせを読むと、それぞれの申請者の宛先と、その申請の中身になることを確かめる。 */
+    @Test
+    void otherUnsentNotificationsKeepEachApplicantAndContent() {
+        NotificationRow first = unsentOf(applicant, 500, "一人目の内容", "APPROVED", NOW.minusSeconds(30));
+        NotificationRow second = unsentOf(newUser(), 700, "二人目の内容", "REJECTED", NOW.minusSeconds(20));
+        // 今扱った申請の知らせは、この読み出しからは除かれる
+        long current = unsent(NOW.minusSeconds(10), NOW);
+
+        assertEquals(List.of(first, second), notifications.findDueExcept(NOW, current, 5));
+    }
+
+    /** ジョブが読む知らせが、それぞれの申請者の宛先と、その申請の中身になることを確かめる。 */
+    @Test
+    void jobNotificationsKeepEachApplicantAndContent() {
+        NotificationRow first = unsentOf(applicant, 500, "一人目の内容", "APPROVED", NOW.minusSeconds(30));
+        NotificationRow second = unsentOf(newUser(), 700, "二人目の内容", "REJECTED", NOW.minusSeconds(20));
+
+        assertEquals(List.of(first, second), notifications.findAllDue(NOW));
+    }
+
+    /**
+     * 同じ知らせの「送れなかった」を同時に書いても、回数を2回とも数えることを確かめる。
+     * 1つ目を確定する前に2つ目を始め、2つ目が待っていることを確かめてから、1つ目を確定する。
+     */
+    @Test
+    void concurrentFailuresAreBothCounted() throws Exception {
+        long id = unsent(NOW, NOW);
+        TransactionTemplate first = new TransactionTemplate(transactions);
+        TransactionTemplate second = new TransactionTemplate(transactions);
+        // 2つ目が待ち続けないように、時間の上限(秒)を付ける
+        second.setTimeout(10);
+
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            // execute は、中の処理が終わると確定する。2つ目の結果を待つのは、確定したあと
+            Future<Integer> other = first.execute(status -> {
+                assertEquals(1, notifications.markNotSent(id, NOW.plusSeconds(600), 7));
+                Future<Integer> future = pool.submit(() -> second.execute(inner ->
+                        notifications.markNotSent(id, NOW.plusSeconds(600), 7)));
+                assertThrows(TimeoutException.class, () -> future.get(500, TimeUnit.MILLISECONDS));
+                return future;
+            });
+            assertEquals(1, other.get(10, TimeUnit.SECONDS));
+        }
+
+        assertEquals(2, row(id).get("send_count"));
     }
 
     /** 送れた結果と送れなかった結果の書き込みと、7回目で「送れない」になることを確かめる。 */

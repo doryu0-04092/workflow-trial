@@ -7,10 +7,12 @@ package com.example.expense.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.expense.entity.UserAccount;
 import com.example.expense.repository.UserRepository;
+import com.example.expense.service.UserListException;
 import com.example.expense.service.UserRegistrationService;
 import com.example.expense.support.TestUsers;
 import com.example.expense.support.UseFakeMail;
@@ -33,6 +35,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -63,14 +66,15 @@ class LoginFlowIT {
         registry.add("app.users-json", () -> list(STARTUP_USER));
     }
 
-    /** 1人だけの一覧を JSON にする。 */
-    private static String list(UserAccount user) {
-        return JsonMapper.shared().writeValueAsString(List.of(Map.of(
+    /** 指定した順の人の一覧を JSON にする。 */
+    // UserAccount... は、引数をいくつでも並べて渡せる書き方
+    private static String list(UserAccount... accounts) {
+        return JsonMapper.shared().writeValueAsString(Stream.of(accounts).map(user -> Map.of(
                 "loginName", user.loginName(),
                 "displayName", user.displayName(),
                 "roles", List.of("APPLICANT", "APPROVER"),
                 "email", user.email(),
-                "passwordHash", user.passwordHash())));
+                "passwordHash", user.passwordHash())).toList());
     }
 
     @LocalServerPort
@@ -349,6 +353,32 @@ class LoginFlowIT {
 
         assertEquals(1, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM users WHERE login_name = ?", Integer.class, user.loginName()));
+    }
+
+    /**
+     * 登録の途中でデータベースの失敗が起きたら、それより前の人も登録されないことを確かめる。
+     * 2番目の人の名前だけを断る一時の制約を表に足して、本当に失敗させる。
+     */
+    @Test
+    void registrationFailureMidwayRegistersNobody() {
+        UserAccount first = TestUsers.applicant(TestUsers.uniqueName(), TestUsers.newPassword());
+        UserAccount second = TestUsers.applicant(TestUsers.uniqueName(), TestUsers.newPassword());
+        String json = list(first, second);
+        String count = "SELECT COUNT(*) FROM users WHERE login_name = ?";
+        // 表の定義を変える文では、値を差し込みの印で渡せないので、テストが作った名前を文に直接入れる
+        jdbc.execute("ALTER TABLE users ADD CONSTRAINT users_test_reject_name CHECK (login_name <> '"
+                + second.loginName() + "')");
+        try {
+            UserListException failure = assertThrows(UserListException.class, () -> registration.register(json));
+
+            // 一覧の読み取りではなく、2番目の人の書き込みで失敗したことを確かめる
+            assertTrue(failure.getMessage().contains(" 2 番目を登録できません"), failure.getMessage());
+            assertEquals(0, jdbc.queryForObject(count, Integer.class, first.loginName()));
+        } finally {
+            // 同じデータベースを使うほかのテストに、制約も行も残さない
+            jdbc.execute("ALTER TABLE users DROP CONSTRAINT users_test_reject_name");
+            jdbc.update("DELETE FROM users WHERE login_name = ?", first.loginName());
+        }
     }
 
     /** 大きさを知らせない(分割して送る)本文。 */
