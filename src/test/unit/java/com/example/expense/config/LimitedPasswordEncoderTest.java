@@ -52,7 +52,7 @@ class LimitedPasswordEncoderTest {
                 return true;
             }
         };
-        LimitedPasswordEncoder encoder = new LimitedPasswordEncoder(slow, SecurityConfig.CONCURRENT_MATCHES);
+        LimitedPasswordEncoder encoder = new LimitedPasswordEncoder(slow, PasswordHashing.CONCURRENT_MATCHES);
 
         try (ExecutorService pool = Executors.newFixedThreadPool(6)) {
             List<Future<?>> futures = new ArrayList<>();

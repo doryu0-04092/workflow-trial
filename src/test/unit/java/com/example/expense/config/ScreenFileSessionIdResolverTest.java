@@ -38,7 +38,7 @@ class ScreenFileSessionIdResolverTest {
         CookieSerializer unused = mock(CookieSerializer.class);
         ScreenFileSessionIdResolver withMock = new ScreenFileSessionIdResolver(unused);
 
-        for (String path : SecurityConfig.SCREEN_FILES) {
+        for (String path : ScreenFiles.SCREEN_FILES) {
             assertEquals(List.of(), withMock.resolveSessionIds(request("GET", path)), path);
             MockHttpServletRequest queried = request("GET", path);
             queried.setQueryString("id=1");

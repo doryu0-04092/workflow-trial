@@ -25,6 +25,9 @@ public final class PasswordHashing {
     /** 繰り返し t。 */
     static final int ITERATIONS = 2;
 
+    /** 照合を同時に行う数の上限(根拠なし。試運転の値)。 */
+    static final int CONCURRENT_MATCHES = 4;
+
     /** 値と静的メソッドだけのクラスなので、外から作らせない。 */
     private PasswordHashing() {
     }

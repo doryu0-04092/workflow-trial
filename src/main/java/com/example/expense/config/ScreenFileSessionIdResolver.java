@@ -15,8 +15,8 @@ import org.springframework.session.web.http.HttpSessionIdResolver;
 /** 画面のファイルを除いて、部品の初めの取り出し方に任せる。 */
 public class ScreenFileSessionIdResolver implements HttpSessionIdResolver {
 
-    /** 画面のファイルの一覧。守りの設定の一覧を、そのまま使う。 */
-    private static final Set<String> SCREEN_FILES = Set.of(SecurityConfig.SCREEN_FILES);
+    /** 画面のファイルの一覧。守りの設定と同じ一覧を使う。 */
+    private static final Set<String> SCREEN_FILES = Set.of(ScreenFiles.SCREEN_FILES);
 
     private final CookieHttpSessionIdResolver cookie = new CookieHttpSessionIdResolver();
 

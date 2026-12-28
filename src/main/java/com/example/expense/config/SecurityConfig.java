@@ -6,7 +6,6 @@ package com.example.expense.config;
 
 import com.example.expense.dto.Role;
 import jakarta.servlet.DispatcherType;
-import java.time.Clock;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -27,38 +26,10 @@ import org.springframework.session.web.http.HttpSessionIdResolver;
 @EnableWebSecurity
 public class SecurityConfig {
 
-    /** 照合を同時に行う数の上限(根拠なし。試運転の値)。 */
-    static final int CONCURRENT_MATCHES = 4;
-
-    /** 読み込んでよいものを、自分のサイトのものに絞る指定。 */
-    static final String CONTENT_SECURITY_POLICY =
-            "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
-
-    /**
-     * ログインなしで読める画面のファイル(GET だけ)。置き場所ごとの指定はせず、1つずつ挙げる。
-     * ファイルを足すときは、ここにも足す。挙げていないものは、下の denyAll で拒む。
-     */
-    static final String[] SCREEN_FILES = {
-        "/",
-        "/index.html",
-        "/s2-my-applications.html",
-        "/s3-new-application.html",
-        "/s4-pending.html",
-        "/s5-detail.html",
-        "/css/style.css",
-        "/js/common.js",
-        "/js/login.js",
-        "/js/my-applications.js",
-        "/js/new-application.js",
-        "/js/pending.js",
-        "/js/detail.js",
-        "/favicon.svg"
-    };
-
     /** 照合の部品。Argon2id だけを使い、同時の数を限る。 */
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new LimitedPasswordEncoder(PasswordHashing.argon2(), CONCURRENT_MATCHES);
+        return new LimitedPasswordEncoder(PasswordHashing.argon2(), PasswordHashing.CONCURRENT_MATCHES);
     }
 
     /** 合言葉は、ログインの状態に覚える(決定の記録 0001)。 */
@@ -89,12 +60,6 @@ public class SecurityConfig {
         return new ScreenFileSessionIdResolver(cookieSerializer);
     }
 
-    /** 今の時刻を知る部品。テストで時計を差し替えられるようにする。 */
-    @Bean
-    public Clock clock() {
-        return Clock.systemUTC();
-    }
-
     /** 入口の許可と守りの作り。CORS(ほかのサイトからの読み取り)の許可は書かない。 */
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -104,7 +69,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(requests -> requests
                         // 内部で回したエラーの処理だけを通す。外からの /error は、下の denyAll で拒む
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                        .requestMatchers(HttpMethod.GET, SCREEN_FILES).permitAll()
+                        .requestMatchers(HttpMethod.GET, ScreenFiles.SCREEN_FILES).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/csrf-token").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/logout").authenticated()
@@ -121,7 +86,7 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .requestCache(AbstractHttpConfigurer::disable)
                 .headers(headers -> headers.contentSecurityPolicy(
-                        policy -> policy.policyDirectives(CONTENT_SECURITY_POLICY)))
+                        policy -> policy.policyDirectives(SecurityHeaders.CONTENT_SECURITY_POLICY)))
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint(errors)
                         .accessDeniedHandler(errors));

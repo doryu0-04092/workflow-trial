@@ -120,7 +120,7 @@ class RequestSizeLimitFilterTest {
         assertEquals("nosniff", response.getHeader("X-Content-Type-Options"));
         assertEquals("DENY", response.getHeader("X-Frame-Options"));
         assertEquals("0", response.getHeader("X-XSS-Protection"));
-        assertEquals(SecurityConfig.CONTENT_SECURITY_POLICY, response.getHeader("Content-Security-Policy"));
+        assertEquals(SecurityHeaders.CONTENT_SECURITY_POLICY, response.getHeader("Content-Security-Policy"));
     }
 
     /** 大きさの欄が上限を超えると、1バイトも読まず、後ろを呼ばずに E-9 を返し、記録することを確かめる。 */

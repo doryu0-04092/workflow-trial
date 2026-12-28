@@ -45,7 +45,7 @@ public class RequestSizeLimitFilter extends OncePerRequestFilter {
             new XXssProtectionHeaderWriter(),
             new HstsHeaderWriter(),
             new XFrameOptionsHeaderWriter(),
-            new ContentSecurityPolicyHeaderWriter(SecurityConfig.CONTENT_SECURITY_POLICY));
+            new ContentSecurityPolicyHeaderWriter(SecurityHeaders.CONTENT_SECURITY_POLICY));
 
     private final OperationLog operationLog;
 
