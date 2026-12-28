@@ -2,7 +2,8 @@
 # 存在理由: 単体と結合のテスト(H2)、層の決まり、通らない分岐の確かめ、コンテナのイメージの組み立てを、
 # main に入れる前(プルリクエスト)と、入れたあと(main への取り込み)に必ず通すため。
 # 名前が IT で終わるテスト(E2E、画面の自動テスト、本物の PostgreSQL を使う結合のテスト)は時間がかかるので、
-# プルリクエストを上げたときと、コードを変えるプルリクエストを更新したときにだけ流す(決まりはテスト計画書の「CI で流す時」)。
+# プルリクエストを上げたとき、コードを変えるプルリクエストを更新したとき、main 以外に向けたプルリクエストにだけ流す
+# (決まりはテスト計画書の「CI で流す時」)。
 name: ci
 
 on:
@@ -69,9 +70,13 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             # main に入ったあと。入る前に最新の main に合わせるのが必須なので、中身はプルリクエストで確かめたものと同じ
             e2e=false
-          # 絞るのは更新(synchronize)のときだけ。HEAD^2 がある(2つを合わせたコミットである)ことも確かめる。
+          # 絞るのは、向き先(GitHub が GITHUB_BASE_REF に入れるブランチ名)が main の更新(synchronize)のときだけ。
+          # ほかのブランチに向いていると HEAD^1 はそのブランチになり、流さずに付いた成功が、
+          # 向き先を main に変えたあとも残って、コードの変更が E2E なしで通りうる。
+          # HEAD^2 がある(2つを合わせたコミットである)ことも確かめる。
           # そうでないと HEAD^1 が main の側にならず、最後のコミットしか見ないことになる
-          elif [ "$PR_ACTION" = synchronize ] && git rev-parse -q --verify 'HEAD^2' >/dev/null; then
+          elif [ "$PR_ACTION" = synchronize ] && [ "$GITHUB_BASE_REF" = main ] &&
+            git rev-parse -q --verify 'HEAD^2' >/dev/null; then
             # 名前を変えたものは、前の名前と後の名前の両方を出す(--no-renames)。日本語の名前は、そのまま出す。
             # git diff が失敗すると、この代入が失敗して、ジョブが失敗する
             files=$(git -c core.quotepath=false diff --name-only --no-renames HEAD^1 HEAD)
