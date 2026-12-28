@@ -46,7 +46,7 @@ class UserRegistrationServiceTest {
     private final UserRepository users = mock(UserRepository.class);
 
     private final UserRegistrationService service =
-            new UserRegistrationService(users, JsonMapper.shared(), VALIDATOR);
+            new UserRegistrationService(users, new UserListReader(JsonMapper.shared(), VALIDATOR));
 
     /** 指定のバイト数の、詰め物のない Base64 を作る。 */
     private static String base64(int bytes) {
@@ -231,7 +231,8 @@ class UserRegistrationServiceTest {
         Map<String, Object> item = item();
         item.put(field, value);
 
-        new UserRegistrationService(repository, JsonMapper.shared(), VALIDATOR).register(json(List.of(item)));
+        new UserRegistrationService(repository, new UserListReader(JsonMapper.shared(), VALIDATOR))
+                .register(json(List.of(item)));
 
         verify(repository).insertIfAbsent(any());
     }

@@ -28,7 +28,7 @@
 | 置き場所 | 中身 | アプリの中で呼んでよい先 |
 |---|---|---|
 | `controller` | 要求の受け口、エラーの応答 | `service`、`dto`、`domain`、`log` |
-| `service` | 業務ルール、トランザクション、利用する人の一覧の1人分の形 | `repository`、`entity`、`dto`、`domain`、`mail`、`password`、`log` |
+| `service` | 業務ルール、トランザクション、利用する人の一覧の読み取りと確かめ、1人分の形 | `repository`、`entity`、`dto`、`domain`、`mail`、`password`、`log` |
 | `mail` | メール送信の約束（インターフェース）、受け渡す値、Resend を呼ぶ部品、送らない部品（送らずに「送れなかった」を返す）、どちらを使うかを決める設定 | なし（`mail` の中だけ） |
 | `repository` | データの読み書き（約束だけ） | `entity` |
 | `entity` | 表の形 | なし |
