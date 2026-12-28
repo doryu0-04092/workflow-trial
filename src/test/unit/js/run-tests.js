@@ -36,11 +36,13 @@ const stream = run({
 });
 
 // 飛ばしたもの(skip)と、あとで書くもの(todo)は数えない。
-// テストのないファイルは、ファイルの名前そのものが1件の成功として届くので、それも数えない
+// テストのないファイルは、ファイルの名前そのものが1件の成功として届くので、それも数えない。
+// describe のまとまり(suite)も、中が空でも1件の成功として届くので数えない(中のテストは、それぞれ届く)
 function count(data) {
   const file = data.file === undefined ? undefined : path.resolve(repositoryRoot, data.file);
   const isFileItself = file !== undefined && path.resolve(repositoryRoot, data.name) === file;
-  if (counts.has(file) && !isFileItself && data.skip === undefined && data.todo === undefined) {
+  const isSuite = data.details !== undefined && data.details.type === "suite";
+  if (counts.has(file) && !isFileItself && !isSuite && data.skip === undefined && data.todo === undefined) {
     counts.set(file, counts.get(file) + 1);
   }
 }
