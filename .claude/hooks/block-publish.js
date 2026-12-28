@@ -1,11 +1,14 @@
-// 実行役（executor）の道具の呼び出しのうち、次の4種類を止める hook のスクリプト。
+// 実行役（executor）と守りの実装役（guard-editor）の道具の呼び出しのうち、次の4種類を止める hook のスクリプト。
 //   1. 外に出す操作（git push、gh）
 //   2. 作業やコミットを消す git の操作（git clean、git reset --hard など）
-//   3. 守りの仕組みのファイル（権限の設定、hook のスクリプト、各役の定義）と、その上のフォルダ、
-//      Git が無視するファイル（公開しないファイル）の書き込みや参照
-//      （外に出す前の検査や権限の設定、実行役自身を止める仕組みを、作業の途中で弱めないため。
-//       hook のスクリプトと各役の定義は、相談役が直す）
+//   3. 守りの仕組みのファイル（権限の設定、hook のスクリプト、各役の定義、役を順番に動かす手順のプログラム）と、
+//      その上のフォルダ、Git が無視するファイル（公開しないファイル）の書き込みや参照
+//      （外に出す前の検査や権限の設定、役自身を止める仕組みを、作業の途中で弱めないため）
 //   4. Google Cloud の道具（gcloud、bq、gsutil）の呼び出しと、そのログインの情報のフォルダの参照
+// どの役かは、役の定義で hook を登録するときに、引数で渡す（executor か guard-editor）。渡されないときと、知らない値は止める。
+//   守りの実装役は、守りの仕組みのファイルを直す役なので、3 の扱いが実行役と違う:
+//   書けるのは、自分が動いている、分けた作業フォルダ（git worktree で作ったもの）の、守りの仕組みのファイルだけで、
+//   Bash は、通すと決めた形だけを通す。本来の作業フォルダの守りは、確かめる前の直しが全部の役に効くので、直させない。
 // この hook は、工程として必ず通す最低限の守りと、うっかりの事故を防ぐためのものである。
 // わざと書き方を変えてすり抜ける形（変数でパスを組む、リンクや短い名前を使うなど）までは防がない。
 // Claude Code は、Bash・Edit・Write を実行する前に、このスクリプトを呼ぶ（PreToolUse）。
@@ -15,9 +18,10 @@
 // 終了コード 2 で終わると、その操作は実行されず、標準エラーの文が理由として伝わる。
 // 終了コード 0 で終わると、何も決めず、通常の権限の流れに任せる。
 // このスクリプトは判定だけを行い、渡されたコマンドを実行することはない
-// （実行するのは、ファイルが無視されるかを調べる git check-ignore だけ）。
+// （実行するのは、作業フォルダとファイルの状態を調べる、読むだけの git と、読むだけの守り read-only-bash.js だけ）。
 
 const path = require('path');
+const fs = require('fs');
 const { spawnSync } = require('child_process');
 
 // 捕まえていない例外や、処理されなかった Promise の失敗で、止める側に倒すための受け皿。
@@ -34,9 +38,15 @@ process.on('unhandledRejection', failClosed);
 
 // Google Cloud の道具の見分け方。読み込みに失敗しても止まるように、上の受け皿のあとで読み込む。
 const { findCloudCall, mentionsCredentialFolder } = require('./gcloud-detect.js');
+// 作業フォルダとパスの見分け方。壊す役の守りと同じものを使う。
+const guardPaths = require('./guard-paths.js');
 
-// リポジトリの一番上。このスクリプトの場所（.claude/hooks/）から2つ上。
-const REPO_ROOT = path.resolve(__dirname, '..', '..');
+// 登録で渡された役の名前と、止める理由の文に出す呼び名。
+// Object.create(null) は、toString などの元からある名前を持たない入れ物（知らない値が、たまたま当たらないようにする）。
+const ROLE = process.argv[2];
+const ROLE_LABELS = Object.assign(Object.create(null), { executor: '実行役', 'guard-editor': '守りの実装役' });
+const ROLE_LABEL = ROLE_LABELS[ROLE];
+const IS_GUARD_EDITOR = ROLE === 'guard-editor';
 
 // 止めると決めたときに、理由を出して終了コード 2 で終わる。
 function block(reason) {
@@ -91,18 +101,18 @@ function splitCommand(command, respectQuotes) {
 // ---------------------------------------------------------------
 // 1. 外に出す操作（コマンドの文面のどこかに現れたら止める）
 // ---------------------------------------------------------------
-// \b は単語の区切り。gh は、読み取りも含めて、実行役には使わせない。
+// \b は単語の区切り。gh は、読み取りも含めて使わせない。
 const publishRules = [
   // git と push の間に、-C フォルダ などの指定が入る形（git -C x push）も止める。
   // [^;&|]* は「コマンドの区切りを含まない、任意の文字の並び」。
-  { pattern: /\bgit\b[^;&|]*\bpush\b/, reason: 'プッシュは、実行役では行いません' },
-  { pattern: /(^|[\s;&|(])gh\s/, reason: 'GitHub の操作（gh）は、実行役では行いません' },
+  { pattern: /\bgit\b[^;&|]*\bpush\b/, reason: 'プッシュは、' + ROLE_LABEL + 'では行いません' },
+  { pattern: /(^|[\s;&|(])gh\s/, reason: 'GitHub の操作（gh）は、' + ROLE_LABEL + 'では行いません' },
 ];
 
 // ---------------------------------------------------------------
 // 2. 作業やコミットを消す git の操作
 // ---------------------------------------------------------------
-const DESTRUCTIVE_REASON = '作業やコミットを消す操作は、実行役では行いません';
+const DESTRUCTIVE_REASON = '作業やコミットを消す操作は、' + ROLE_LABEL + 'では行いません';
 
 // 長いオプション（--force など）は、git では先頭の何文字かだけでも通る（--forc など）。
 // token が full の先頭部分で、min 文字以上なら、そのオプションとみなす。
@@ -148,7 +158,7 @@ function parseGit(words) {
 function isDestructiveGit(sub, args) {
   switch (sub) {
     case 'clean':
-      // 追跡していないファイルを消す。-n（試しのみ）でも、実行役には使わせない。
+      // 追跡していないファイルを消す。-n（試しのみ）でも使わせない。
       return true;
     case 'reset':
       return args.some((a) => isLong(a, '--hard', 4));
@@ -188,15 +198,16 @@ function checkDestructiveGit(command) {
 // 3. 守りの仕組みのファイルと、Git が無視するファイル（公開しないファイル）
 // ---------------------------------------------------------------
 const PROTECTED_REASON = '守りの仕組みのファイルと、公開しないファイルは、実行役では変えません';
+const IGNORED_REASON = '公開しないファイルは、守りの実装役では扱いません';
 
-// Git が無視しないが、守る対象のファイルの名前（権限の設定、hook のスクリプト、各役の定義）。
+// Git が無視しないが、守る対象のファイルの名前（権限の設定、hook のスクリプト、各役の定義、役を順番に動かす手順のプログラム）。
 // 区切りは \ でも / でもよい。/i は大文字小文字を区別しない指定。[\\/]+ は「\ か / が1つ以上」。
-// hooks と agents はフォルダなので、その中のファイルも、フォルダの名前そのものも当たる。
-const PROTECTED_NAME_TEXT = /\.claude[\\/]+(settings\.json|hooks|agents)/i;
+// hooks と agents と workflows はフォルダなので、その中のファイルも、フォルダの名前そのものも当たる。
+const PROTECTED_NAME_TEXT = /\.claude[\\/]+(settings\.json|hooks|agents|workflows)/i;
 
-// 区切りをそろえたパス（normalizeName の結果）が、hook のスクリプトか各役の定義のフォルダ、
+// 区切りをそろえたパス（normalizeName の結果）が、hook のスクリプトか各役の定義か手順のプログラムのフォルダ、
 // またはその中のファイルか。(^|\/) は「先頭か / のあと」、(\/|$) は「/ が続くか、終わり」。
-const GUARD_FOLDER_PATH = /(^|\/)\.claude\/(hooks|agents)(\/|$)/;
+const GUARD_FOLDER_PATH = /(^|\/)\.claude\/(hooks|agents|workflows)(\/|$)/;
 
 // 区切りをそろえたパスが、上のフォルダ .claude そのものか、その直下をまとめて指す形（.claude/* や .claude/{hooks,agents} など）か。
 // 上のフォルダを消す・移す・上書きすると、中の守りのファイルもまとめて変わるため。
@@ -217,46 +228,33 @@ function isProtectedName(filePath) {
   return p.endsWith('.claude/settings.json') || GUARD_FOLDER_PATH.test(p) || GUARD_PARENT_PATH.test(p);
 }
 
-// コマンドの中の語が、守りのフォルダ（hooks・agents と、その上の .claude）を指すか。
+// コマンドの中の語が、守りのフォルダ（hooks・agents・workflows と、その上の .claude）を指すか。
 // 末尾の区切り（.claude/ や .claude\）は落としてから比べる。
 function isGuardWord(word) {
   const p = normalizeName(word).replace(/\/+$/, '');
   return GUARD_FOLDER_PATH.test(p) || GUARD_PARENT_PATH.test(p);
 }
 
-// パスを、リポジトリの一番上からの相対パス（区切りは /）にする。
-// リポジトリの外、またはリポジトリの一番上そのものなら null。
-function toRepoRelative(filePath) {
-  // Git Bash の /c/... の形を C:/... に直す。
-  const p = filePath.replace(/^\/([a-zA-Z])(?=\/|$)/, '$1:');
-  const abs = path.resolve(REPO_ROOT, p); // 相対パスは、リポジトリの一番上を基準にする
-  const rel = path.relative(REPO_ROOT, abs);
-  if (rel === '' || path.isAbsolute(rel) || /^\.\.(?:[\\/]|$)/.test(rel)) return null;
-  return rel.replace(/\\/g, '/');
+// 役が動いているフォルダと、それが入っている作業フォルダ（どの作業フォルダにも入っていなければ null）。入口で決める。
+let roleCwd = null;
+let roleFolder = null;
+
+// パスが、Git が無視するファイル（公開しないファイル）か、または調べられないか。
+//   書き先が入っている、いちばん内側の作業フォルダを基準に判定する（guard-paths.js の ignoreStatus）。
+//   どの作業フォルダにも入っていないパスは、対象にしない。
+//   相対の書き方は、役が動いているフォルダと、その作業フォルダの一番上（なければ本来の作業フォルダ）の、両方を基準に読む
+//   （コマンドの中の移動は追わないので、どちらかで当たれば止める）。
+function isIgnoredOrUnknown(filePath) {
+  const bases = [roleCwd, roleFolder === null ? guardPaths.mainWorkFolder() : roleFolder];
+  const targets = new Set(bases.map((base) => guardPaths.toAbsolute(base, filePath)));
+  return [...targets].some((target) => guardPaths.ignoreStatus(target) !== 'tracked');
 }
 
-// パスが、Git が無視するファイルか。
-// git check-ignore -q は、無視されるなら終了コード 0、無視されないなら 1、失敗なら 128 などを返す。
-// 戻り値: 'ignored'（無視される）、'tracked'（無視されない、またはリポジトリの外）、'error'（調べられない）。
-function ignoreStatus(filePath) {
-  const rel = toRepoRelative(filePath);
-  if (rel === null) return 'tracked';
-  const r = spawnSync('git', ['check-ignore', '-q', '--', rel], {
-    cwd: REPO_ROOT,
-    timeout: 10000,
-    windowsHide: true,
-  });
-  if (r.error || r.status === null) return 'error';
-  if (r.status === 0) return 'ignored';
-  if (r.status === 1) return 'tracked';
-  return 'error';
-}
-
-// Edit・Write の書き込み先を調べる。止めるべきなら block する。
+// 実行役の Edit・Write の書き込み先を調べる。止めるべきなら block する。
 function checkProtectedFile(filePath) {
   if (isProtectedName(filePath)) block(PROTECTED_REASON);
   // 調べられないときは、安全側に倒して止める。
-  if (ignoreStatus(filePath) !== 'tracked') block(PROTECTED_REASON);
+  if (isIgnoredOrUnknown(filePath)) block(PROTECTED_REASON);
 }
 
 // 語が、パスらしいか。次のどれかに当たれば、パスらしいとみなす。
@@ -270,8 +268,9 @@ function looksLikePath(word) {
 }
 
 // Bash のコマンドに、守るファイルが出てこないかを調べる（読むだけでも止める）。
+//   守りの実装役は、守りの仕組みのファイルを直す役なので、名前では止めず、Git が無視するファイルだけを見る。
 function checkProtectedInCommand(command) {
-  if (PROTECTED_NAME_TEXT.test(command)) block(PROTECTED_REASON);
+  if (!IS_GUARD_EDITOR && PROTECTED_NAME_TEXT.test(command)) block(PROTECTED_REASON);
   const seen = new Set();
   for (const words of splitCommand(command, true)) {
     for (const word of words) {
@@ -279,11 +278,73 @@ function checkProtectedInCommand(command) {
       for (const part of word.split(/[=<>]/)) {
         if (part === '' || !looksLikePath(part) || seen.has(part)) continue;
         seen.add(part);
-        if (isGuardWord(part)) block(PROTECTED_REASON);
-        if (ignoreStatus(part) !== 'tracked') block(PROTECTED_REASON);
+        if (!IS_GUARD_EDITOR && isGuardWord(part)) block(PROTECTED_REASON);
+        if (isIgnoredOrUnknown(part)) block(IS_GUARD_EDITOR ? IGNORED_REASON : PROTECTED_REASON);
       }
     }
   }
+}
+
+// ---------------------------------------------------------------
+// 守りの実装役だけの決まり
+// ---------------------------------------------------------------
+// 書ける場所。作業フォルダの一番上から見た位置で決める（^ は先頭。途中に同じ名前を含むだけのパスは当たらない）。
+const GUARD_EDITOR_SCOPE = /^\.claude\/(?:(?:hooks|agents|workflows)\/.+|settings\.json)$/;
+const SCOPE_TEXT = '分けた作業フォルダの .claude/hooks、.claude/agents、.claude/workflows の下と、.claude/settings.json';
+
+// 守りの実装役が、そのファイルを書いてよいか。だめなら block する。
+function checkGuardEditorTarget(filePath) {
+  if (filePath === '' || filePath.includes('\0') || guardPaths.hasWindowsSpecialForm(filePath)) {
+    block('この書き方のパスには書けません（' + filePath + '）');
+  }
+  // つなぎをたどった本当の場所に直してから、どの作業フォルダに入っているかを見る。
+  const target = guardPaths.resolveRealPath(guardPaths.toAbsolute(roleCwd, filePath));
+  if (guardPaths.findWorkFolder(target) !== roleFolder) {
+    block('守りの実装役が書けるのは、自分が動いている作業フォルダの中だけです（' + filePath + '）');
+  }
+  const rel = guardPaths.normalizeForCompare(path.relative(roleFolder, target));
+  if (!GUARD_EDITOR_SCOPE.test(rel)) block('守りの実装役が書けるのは、' + SCOPE_TEXT + 'だけです（' + filePath + '）');
+  if (guardPaths.ignoreStatus(target) !== 'tracked') block(IGNORED_REASON);
+  if (fs.existsSync(target) && !fs.statSync(target).isFile()) block('ファイルを1つずつ、名前で指定してください（' + filePath + '）');
+}
+
+// 守りの実装役の Bash で、読むだけのコマンドのほかに通す形。文面の全体がこの形に当たるものだけを通す（^ と $ は先頭と末尾）。
+// ファイルの名前に使える文字を限るのは、シェルの特別な文字や空白を入れさせないため。
+// 先頭の (?:[A-Za-z]:/)? は、絶対パスのドライブの指定（C:/）で、あってもなくてもよい。
+const PLAIN_PATH = '(?:[A-Za-z]:/)?[A-Za-z0-9._/-]+';
+//   ブランチを切る: git switch -c 種別/内容。今のブランチか origin/main から始める。
+const SWITCH_FORM = /^git switch(?: --no-track)? -c (?:docs|feat|fix|refactor|chore)\/[a-z0-9-]+(?: origin\/main)?$/;
+//   範囲のファイルを、名前で指定してコミットの候補に入れる: git add 名前 名前 …
+const ADD_FORM = new RegExp('^git add(?: --)?((?: ' + PLAIN_PATH + ')+)$');
+//   コミット: git commit -m '…' を1つ以上。文は引用符で囲む。二重引用符の中では、シェルが展開する $ と ` と \ を使わせない。
+const COMMIT_FORM = /^git commit(?: -m (?:'[^']*'|"[^"$`\\]*"))+$/;
+//   スクリプトの構文の確かめ: node --check 名前（プログラムは実行されない）
+const SYNTAX_FORM = new RegExp('^node --check (' + PLAIN_PATH + '\\.js)$');
+
+// 守りの実装役の Bash を確かめる。通すときは、終了コード 0 で終わる。
+function checkGuardEditorCommand(rawInput, command) {
+  if (SWITCH_FORM.test(command) || COMMIT_FORM.test(command)) process.exit(0);
+  const added = ADD_FORM.exec(command);
+  if (added) {
+    const names = added[1].trim().split(' ');
+    if (names.some((name) => name.startsWith('-'))) block('git add には、ファイルの名前だけを渡してください');
+    names.forEach(checkGuardEditorTarget);
+    process.exit(0);
+  }
+  const syntax = SYNTAX_FORM.exec(command);
+  if (syntax && !syntax[1].startsWith('-')) {
+    checkGuardEditorTarget(syntax[1]);
+    process.exit(0);
+  }
+  // それ以外は、検証役と同じ読むだけの守りに同じ入力を渡し、その判定に従う（同じ決まりを2か所に書かないため）。
+  const readOnly = spawnSync(process.execPath, [path.join(__dirname, 'read-only-bash.js')], {
+    input: rawInput, encoding: 'utf8', timeout: 10000, windowsHide: true,
+  });
+  if (readOnly.error || readOnly.status === null) block('読むだけの守りを動かせませんでした');
+  if (readOnly.status === 0) process.exit(0);
+  // 読むだけの守りが止めた理由を、そのまま伝える。0 と 2 のほかの終わり方も止める側に倒す。
+  block('守りの実装役の Bash で使えるのは、読むだけのもの、ブランチを切る、範囲のファイルの git add、git commit -m、'
+    + 'node --check だけです。' + (readOnly.stderr || '').trim());
 }
 
 // ---------------------------------------------------------------
@@ -292,22 +353,34 @@ function checkProtectedInCommand(command) {
 let input = '';
 process.stdin.on('data', (chunk) => { input += chunk; });
 process.stdin.on('end', () => {
+  if (ROLE_LABEL === undefined) block('どの役の守りかが、登録で渡されていません');
   let toolName;
   let toolInput;
+  let cwd;
   try {
     const parsed = JSON.parse(input);
     toolName = parsed.tool_name;
     toolInput = parsed.tool_input;
+    cwd = parsed.cwd;
     if (typeof toolName !== 'string') throw new Error('tool_name がありません');
   } catch (e) {
     // 入力を読めないときは、安全側に倒して止める
     block('hook の入力を読めませんでした');
   }
 
+  if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) block('役が動いているフォルダが分かりませんでした');
+  roleCwd = cwd;
+  roleFolder = guardPaths.findWorkFolder(cwd);
+  // 守りの実装役は、本来の作業フォルダでは動かさない。
+  if (IS_GUARD_EDITOR && (roleFolder === null || roleFolder === guardPaths.mainWorkFolder())) {
+    block('守りの実装役は、分けた作業フォルダの中だけで動きます');
+  }
+
   if (toolName === 'Edit' || toolName === 'Write') {
     const filePath = toolInput && toolInput.file_path;
     if (typeof filePath !== 'string') block('hook の入力を読めませんでした');
-    checkProtectedFile(filePath);
+    if (IS_GUARD_EDITOR) checkGuardEditorTarget(filePath);
+    else checkProtectedFile(filePath);
     process.exit(0);
   }
 
@@ -324,11 +397,14 @@ process.stdin.on('end', () => {
     checkProtectedInCommand(command);
     // 4. Google Cloud の道具（見るだけの操作も含む）と、ログインの情報のフォルダ。
     //    道具は呼び出しだけを止める（ブランチ名やコミットの文面に名前があるだけでは止めない）。
-    if (mentionsCredentialFolder(command)) block('gcloud がログインの情報を保存するフォルダは、実行役では読みません');
-    if (findCloudCall(command)) block('Google Cloud の道具（gcloud、bq、gsutil）は、実行役では使いません');
+    if (mentionsCredentialFolder(command)) block('gcloud がログインの情報を保存するフォルダは、' + ROLE_LABEL + 'では読みません');
+    if (findCloudCall(command)) block('Google Cloud の道具（gcloud、bq、gsutil）は、' + ROLE_LABEL + 'では使いません');
+    if (IS_GUARD_EDITOR) checkGuardEditorCommand(input, command);
     process.exit(0);
   }
 
-  // Bash・Edit・Write 以外は、このスクリプトの対象ではない
+  // 登録の matcher は Bash|Edit|Write なので、ほかの道具はここに来ない。
+  // 守りの実装役は、想定していない道具を止める。実行役は、前からの扱い（対象にしない）を変えない。
+  if (IS_GUARD_EDITOR) block('想定していない道具です（' + toolName + '）');
   process.exit(0);
 });
