@@ -48,7 +48,7 @@ CI で流す名前が IT で終わるテストは、本物の PostgreSQL を使�
 
 | 置き場所 | 段 | 下の分け方 |
 |---|---|---|
-| `src/test/unit/java/…` | T-1 と T-2 | `controller`、`service`、`dto`、`config`、`mail`、`job`、`tool`（本番と同じパッケージ）、`architecture`（T-2）、`screen` |
+| `src/test/unit/java/…` | T-1 と T-2 | `controller`、`service`、`dto`、`domain`、`security`、`web`、`password`、`log`、`startup`、`mail`（本番と同じパッケージ）、`architecture`（T-2）、`screen` |
 | `src/test/integration/java/…` | T-1b | `auth`、`application`、`notification`、`startup`、`screen`、`repository`、`database` |
 | `src/test/e2e/java/…` | `api` は T-3、`screen` は T-4 | `api`（サーバーの入口から通す）、`screen`（ブラウザーの画面から通す） |
 | `src/test/support/java/…` | テストで共通に使う部品（テストは置かない） | `support` |
@@ -98,6 +98,7 @@ CI で流す名前が IT で終わるテストは、本物の PostgreSQL を使�
 ### T-2: 層の決まりのテスト
 
 - 呼ぶ向き（コントローラー → サービス → リポジトリ）が守られていることを、ArchUnit（部品どうしの呼び方の決まりを確かめるテストの道具）で確かめる。
+- 置き場所（パッケージ）どうしは、[処理の設計書](../04-design/processing.md)の「プログラムの分け方」の表にある向きだけで呼び、呼び出しが輪にならないことを確かめる。
 - ジョブの入口と、起動のときの利用する人の登録の呼び出しは、コントローラーと同じ位置づけとし、サービスだけを呼ぶことを確かめる。
 
 ### T-3: E2E テスト
