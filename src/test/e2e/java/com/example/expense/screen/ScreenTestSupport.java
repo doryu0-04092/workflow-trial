@@ -8,8 +8,8 @@ package com.example.expense.screen;
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import com.example.expense.config.PasswordHashing;
 import com.example.expense.entity.UserAccount;
+import com.example.expense.password.PasswordHashing;
 import com.example.expense.repository.UserRepository;
 import com.example.expense.support.TestUsers;
 import com.example.expense.support.UseFakeMail;

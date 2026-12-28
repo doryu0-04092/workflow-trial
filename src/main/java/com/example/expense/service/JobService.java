@@ -4,6 +4,7 @@
  */
 package com.example.expense.service;
 
+import com.example.expense.log.ErrorRecorder;
 import com.example.expense.repository.ExpiredSessionRepository;
 import java.time.Clock;
 import java.time.Instant;

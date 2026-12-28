@@ -4,8 +4,8 @@
  */
 package com.example.expense.support;
 
-import com.example.expense.config.PasswordHashing;
 import com.example.expense.entity.UserAccount;
+import com.example.expense.password.PasswordHashing;
 import java.util.UUID;
 
 /** テスト用の利用する人を作る部品。 */

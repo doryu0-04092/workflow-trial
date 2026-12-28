@@ -10,7 +10,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.example.expense.service.ErrorRecorder;
+import com.example.expense.log.ErrorRecorder;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 

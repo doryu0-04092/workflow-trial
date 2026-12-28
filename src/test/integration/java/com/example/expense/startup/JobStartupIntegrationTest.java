@@ -11,8 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.example.expense.config.UserRegistrationRunner;
-import com.example.expense.job.NotificationJobRunner;
 import com.example.expense.support.FakeMailSender;
 import com.example.expense.support.TestUsers;
 import com.example.expense.support.UseFakeMail;

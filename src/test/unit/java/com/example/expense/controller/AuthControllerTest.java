@@ -10,12 +10,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.example.expense.domain.LoginUser;
+import com.example.expense.domain.Role;
 import com.example.expense.dto.LoginRequest;
-import com.example.expense.dto.LoginUser;
-import com.example.expense.dto.Role;
 import com.example.expense.dto.UserResponse;
+import com.example.expense.log.OperationLog;
 import com.example.expense.service.LoginService;
-import com.example.expense.service.OperationLog;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;

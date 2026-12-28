@@ -7,6 +7,7 @@ package com.example.expense.architecture;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
 import com.example.expense.ExpenseApplication;
 import com.tngtech.archunit.base.DescribedPredicate;
@@ -38,19 +39,34 @@ class LayerDependencyTest {
             .layer("Repository").definedBy("com.example.expense.repository..")
             .layer("Entity").definedBy("com.example.expense.entity..")
             .layer("Dto").definedBy("com.example.expense.dto..")
-            .layer("Config").definedBy("com.example.expense.config..")
-            .layer("Tool").definedBy("com.example.expense.tool..")
+            .layer("Domain").definedBy("com.example.expense.domain..")
+            .layer("Security").definedBy("com.example.expense.security..")
+            .layer("Web").definedBy("com.example.expense.web..")
+            .layer("Password").definedBy("com.example.expense.password..")
+            .layer("Log").definedBy("com.example.expense.log..")
+            .layer("Startup").definedBy("com.example.expense.startup..")
             .layer("Mail").definedBy("com.example.expense.mail..")
-            .layer("Job").definedBy("com.example.expense.job..")
-            .whereLayer("Controller").mayOnlyAccessLayers("Service", "Dto")
-            .whereLayer("Service").mayOnlyAccessLayers("Repository", "Entity", "Dto", "Mail")
+            .whereLayer("Controller").mayOnlyAccessLayers("Service", "Dto", "Domain", "Log")
+            .whereLayer("Service").mayOnlyAccessLayers("Repository", "Entity", "Dto", "Domain", "Mail", "Log")
             .whereLayer("Repository").mayOnlyAccessLayers("Entity")
             .whereLayer("Entity").mayNotAccessAnyLayer()
-            .whereLayer("Dto").mayNotAccessAnyLayer()
-            .whereLayer("Config").mayOnlyAccessLayers("Service", "Dto")
-            .whereLayer("Tool").mayOnlyAccessLayers("Config")
-            .whereLayer("Mail").mayNotAccessAnyLayer()
-            .whereLayer("Job").mayOnlyAccessLayers("Service", "Dto");
+            .whereLayer("Dto").mayOnlyAccessLayers("Domain")
+            .whereLayer("Domain").mayNotAccessAnyLayer()
+            .whereLayer("Security").mayOnlyAccessLayers("Web", "Password", "Log", "Dto", "Domain")
+            .whereLayer("Web").mayOnlyAccessLayers("Log", "Dto")
+            .whereLayer("Password").mayOnlyAccessLayers("Domain")
+            .whereLayer("Log").mayOnlyAccessLayers("Domain")
+            .whereLayer("Startup").mayOnlyAccessLayers("Service")
+            .whereLayer("Mail").mayNotAccessAnyLayer();
+
+    /**
+     * フォルダ(com.example.expense の直下)どうしの呼び出しが、輪にならないことを確かめる。
+     * 上の表を書き換えたときに、互いに呼び合う向きが許されてしまっても気づけるようにする。
+     */
+    // (*) はフォルダの名前に当たる部分で、同じ名前のクラスをひとまとまりとして扱う
+    @ArchTest
+    static final ArchRule FOLDERS_HAVE_NO_CYCLE =
+            slices().matching("com.example.expense.(*)..").should().beFreeOfCycles();
 
     /**
      * 本番のクラスは、決めた置き場所にだけ置く(例外は起動のクラス)。
@@ -65,14 +81,17 @@ class LayerDependencyTest {
                     "com.example.expense.repository..",
                     "com.example.expense.entity..",
                     "com.example.expense.dto..",
-                    "com.example.expense.config..",
-                    "com.example.expense.tool..",
-                    "com.example.expense.mail..",
-                    "com.example.expense.job..")
+                    "com.example.expense.domain..",
+                    "com.example.expense.security..",
+                    "com.example.expense.web..",
+                    "com.example.expense.password..",
+                    "com.example.expense.log..",
+                    "com.example.expense.startup..",
+                    "com.example.expense.mail..")
             .orShould().be(ExpenseApplication.class);
 
     /**
-     * 層に数えないクラス(ジョブの入口、起動のときの登録など)からも、リポジトリを直接呼ばせない。
+     * サービスのほかの置き場所(ジョブの入口、起動のときの登録など)からも、リポジトリを直接呼ばせない。
      * 上の決まりは層どうししか見ないので、その抜けをふさぐ。
      */
     @ArchTest
