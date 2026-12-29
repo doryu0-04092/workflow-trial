@@ -166,10 +166,43 @@
 
 ### ログインの状態の保存の形
 
-- 試運転では、部品（Spring Session JDBC）の初めの形のまま保存する。ログインの状態の中身を、Java の直列化（Java のものをバイトの並びに変える仕組み）で変えて、BYTEA の列に入れる。部品の説明（[JDBC の設定](https://docs.spring.io/spring-session/reference/configuration/jdbc.html)）には、"By default, Spring Session JDBC saves the session attributes values as an array of bytes"、"such array is result from the JDK Serialization of the attribute value." とある。
-- 危険は、データベースの値を書き換えられると、読み戻すとき（直列化を元に戻すとき）に悪用されうることである。[OWASP の Deserialization Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html)には、"Filtering does not make arbitrary untrusted deserialization safe." とあり、"switching to a pure data format like JSON or XML, you lessen the chance" とある。Jackson（JSON を扱う部品）については "can be used safely as long as polymorphism is not used" とある。
-- 試運転で受け入れる理由は、データベースに外からつなげるネットワークを登録せず、つなぐ役割を付けるのはアプリのサービスとジョブのアカウントだけであることである（Google Cloud のプロジェクトを管理する人の権限は、この決まりの外である）。保存するときの暗号化は、Cloud SQL が初めから行う（[Cloud SQL の暗号化の鍵の説明](https://docs.cloud.google.com/sql/docs/postgres/cmek) "By default, Cloud SQL for PostgreSQL encrypts customer content at rest."）。ただし、これはディスクの守りで、値の書き換えは防がない。
-- 本番では、JSON にする。部品の説明の「Saving Session Attributes as JSON」の節は、列を JSONB にするやり方を示している。Spring Security の Jackson の対応（[Jackson の説明](https://docs.spring.io/spring-security/reference/features/integrations/jackson.html)）は、型の名前を確かめる仕組み（`PolymorphicTypeValidator`）を使う。同じ説明に "Jackson 2 support is still available but deprecated for removal" とある。部品の JSON の例は Jackson 2 で書かれていて、Jackson 3 でのやり方は読んだページに書かれていないので、本番で JSON にするときに確かめる。
+ログインの状態に入れる値は、ログインした人の情報（番号、ログインの名前、表示の名前、役割）と、合言葉の2つだけである。どちらも、決まった形の JSON（文字の形式の1つ。UTF-8）の文字にして、BYTEA の列に入れる（列の形は変えない）。値の中に、組み立てる部品の名前（Java のクラスの名前）は書かない。パスワードとそのハッシュは入れない。
+
+#### 変え方
+
+- 部品（Spring Session JDBC）の説明（[JDBC の設定](https://docs.spring.io/spring-session/reference/configuration/jdbc.html)）のとおり、値の変え方を差し替える。説明には "create a bean of type `ConversionService` named `springSessionConversionService`" とある。値からバイトの並びへ、バイトの並びから値への2つの向きを、自分で書いた変え方（`SessionValueConverter`）にする。部品の初めの変え方（Java の直列化。Java のものをバイトの並びに変える仕組み）は、どちらの向きにも使わない。
+- JSON は、Spring Boot が使う Jackson 3 で読み書きする。保存用の部品は、API の入力と応答に使うものと別に持つ。種類の印（`kind`）を見て、アプリが決めた2つの受け渡し用の形のどちらかで読み、そのあと、アプリのコードで部品を組み立てる。型の名前を値に書く仕組み（polymorphism）は使わない。
+- 同じ説明の「Saving Session Attributes as JSON」の節の例は、Jackson 2 用の `SecurityJackson2Modules` を使っていて、Jackson 3 の例はないので、この例は使わない。Jackson 2 の対応は、[Spring Security の Jackson の説明](https://docs.spring.io/spring-security/reference/features/integrations/jackson.html)で "deprecated for removal" とされている。
+- データだけの形にする理由は、データベースの値を書き換えられても、アプリの中で、用意していないプログラムが動かないようにするためである。[OWASP の Deserialization Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html)には、"A great reduction of risk is achieved by avoiding native (de)serialization formats." とあり、あわせて "Much of this benefit is lost if the code that reads the data loads whatever class the data names, instead of choosing from a fixed set of expected classes." とある。Jackson については "can be used safely as long as polymorphism is not used" とある。[OWASP Top 10:2025 の A08（Software or Data Integrity Failures）](https://top10.owasp.org/2025/A08_2025-Software_or_Data_Integrity_Failures/)には "CWE-502: Deserialization of Untrusted Data" がある。
+
+#### 2つの形
+
+| 値 | 項目 | 受け付ける値 |
+|---|---|---|
+| ログインした人 | `kind` | `loginUser` |
+| ログインした人 | `id` | 利用する人の番号。1以上の整数 |
+| ログインした人 | `loginName` | ログインの名前。空でなく、100文字まで（コードポイントの数）。NUL（U+0000）を含まない |
+| ログインした人 | `displayName` | 表示の名前。空でなく、NUL（U+0000）を含まない（登録に長さの上限がないので、長さでは断らない） |
+| ログインした人 | `roles` | 役割の並び（`APPLICANT`、`APPROVER`）。1つ以上で、重なりがない |
+| 合言葉 | `kind` | `csrfToken` |
+| 合言葉 | `token` | 合言葉の値。部品が作る形（36文字の UUID） |
+
+- ログインした人の値からは、ログインしたときと同じ形の認証の情報（`ROLE_` を付けた役割を権限に持つ）を組み立てる。
+- 合言葉のヘッダーと項目の名前は値に入れず、部品の初めの名前で作る。合言葉は部品の `DefaultCsrfToken` で組み立てる。この部品は文字にしても値が出ないので、ほかの部品が中の値を記録に書いても、合言葉は出ない。
+
+#### 読めない値
+
+- 次の値は、何も組み立てずに「ない」とする。形が違う値、知らない種類、足りない項目や余分な項目、同じ項目の重なり、型の違う項目（番号が文字や小数、名前が数、役割が数など。型を読み替えて受け付けない）、決めた範囲に合わない値、JSON のあとの余分な文字、空の値、壊れた文字（UTF-8 でない並び、対になっていないサロゲート）、前の形（Java の直列化）の値。
+- 読めないときは、例外を外に出さず `null` を返す。部品は、`null` を「その値はない」と扱う。
+- ログインした人の値が「ない」ときは、ログインしていない人と同じに扱う（ログインの要る API は E-2。画面では、ログインの画面に移る）。合言葉の値が「ない」ときは、合言葉が違うときと同じに扱う（E-1。ログインは残り、合言葉を受け取り直せば使える）。
+- 2種類の値が入れ替わっていたときも、同じ応答にする。ログインした人の値の側は、部品（`HttpSessionSecurityContextRepository`）が、形の違うものを「ない」とする。合言葉の側は、部品（`HttpSessionCsrfTokenRepository`）が形を確かめずに読むため、合言葉の保存先を包む部品（`CheckedCsrfTokenRepository`）を置き、合言葉でない値は「ない」とする。新しい合言葉は、部品の作り方で作る。
+- ログインの名前を取り出して `SPRING_SESSION` の `PRINCIPAL_NAME` の列に入れる部品も差し替える（`LoginNameIndexResolver`）。値がログインした人の情報でなければ、名前は「ない」とする。
+- 読めなかったことは、値を書かずに記録に残す（下の「操作の記録」）。
+- 前の形で保存された行は、移し替えない。読めない値として扱い、期限が切れたらジョブが消す。
+
+#### 保存しないもの
+
+2種類のほかのもの（形の違う認証の情報や合言葉を含む）を保存しようとしたときは、変え方の部品が例外を出し、保存しない。例外の文に、値は入れない。
 
 ### 期限が切れたログインの状態の片付け
 
@@ -352,6 +385,7 @@
 - 知らせの記録の「だれが」は、送るきっかけになった操作をした人である。ほかの未送信の知らせを一緒に送ったときは、扱った承認者と違うことがある。扱った日時は、送り直しでは記録の行の時刻と離れることがあるので、行の時刻とは別に書く。
 - 画面を開くと、複数の API が同時に呼ばれる（下の「読み込みと移り方」）。拒んだ操作は1つずつ残すので、次のときは記録が増える。役割が足りない人が S-2 か S-4 の URL を直接開くと、一覧の API が E-3 で拒まれ、1行残る。ログインの状態がないまま S-2、S-4、S-5（`?id=` が数字だけ）を開くと、API-3 と一覧や詳細の API の両方が E-2 で拒まれ、2行残る。
 - 大きすぎる要求（E-9）は、利用する人を確かめる前に断るので、「だれが」に番号を書かず「番号なし(確かめる前)」と書く。入口（決めた入口でなければ「挙げていない URL」）と、URL の番号が読めるときは申請の番号を書く。本文の中身と大きさは書かない。予期しないエラーの記録と問い合わせ番号は出さない。
+- ログインの状態の値を読めなかったとき（決まった形でない値や、合言葉の場所に合言葉でない値があるとき）は、「操作=ログインの状態を読めなかった 利用する人=番号なし(読めない)」と残す。値は書かない。値を読むたびに書くので、1つの要求で2行以上出ることがある。
 
 ### 扱った承認者と日時
 
@@ -368,7 +402,8 @@
 - パスワードの差し替えと、利用する人を止める手段は、試運転では扱わない。起動のときの登録は、すでにいる人を書き換えない。そのため、パスワードが漏れたときや、人を外すときは、データベースを直接直すしかない。
 - ログインしてからの最長の時間は置かない。操作を続けている間は、ログインの状態が続く。
 - 送れない知らせや、ログインの失敗の急な増え方に気づくための警告の仕組みは置かない。気づくには、記録を見る。
-- ログインの状態を、Java の直列化の形で保存する（上の「ログインの状態の保存の形」）。本番では JSON にする。
+- データベースを直接書き換えられる人は、決まった形のまま、番号や役割を書き換えて、ほかの人になりすますことができる。これは、保存の形を変えても防げない（その人は、申請そのものも書き換えられる）。防ぐのは、データベースのパスワードと、管理する人の守りである。
+- 保存の形を変えたものを入れたときに、ログインしていた人は、もう一度ログインすることになる。
 - 上限を超えた本文のうち、アプリが読むのをやめたあとの部分の扱いは、サーバーの部品（Tomcat）の働きのままとする。非常に大きい本文では、送る側が 413 を受け取る前に接続が切れることがある。画面では、そのとき通信の失敗の文になる。
 
 ## 画面のプログラムの決まり

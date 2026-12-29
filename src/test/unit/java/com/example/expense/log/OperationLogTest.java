@@ -46,6 +46,15 @@ class OperationLogTest {
         assertFalse(text.contains("secret-word"));
     }
 
+    /** ログインの状態を読めなかった記録が、だれの状態かを書かない決まった形になることを確かめる。 */
+    @Test
+    void writesUnreadableSession(CapturedOutput output) {
+        log.sessionUnreadable();
+
+        assertTrue(output.getOut().lines().anyMatch(line -> line.endsWith(
+                "操作=ログインの状態を読めなかった 利用する人=番号なし(読めない)")));
+    }
+
     /** 申請の入口は決まった名前で書き、番号は数として読めたときだけ書くことを確かめる。 */
     @Test
     void writesApplicationOperations(CapturedOutput output) {

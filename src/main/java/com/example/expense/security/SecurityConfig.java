@@ -5,12 +5,14 @@
 package com.example.expense.security;
 
 import com.example.expense.domain.Role;
+import com.example.expense.log.OperationLog;
 import com.example.expense.password.LimitedPasswordEncoder;
 import com.example.expense.password.PasswordHashing;
 import com.example.expense.web.SecurityHeaders;
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.convert.ConversionService;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -18,7 +20,8 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
-import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+import org.springframework.session.IndexResolver;
+import org.springframework.session.Session;
 import org.springframework.session.web.http.CookieSerializer;
 import org.springframework.session.web.http.DefaultCookieSerializer;
 import org.springframework.session.web.http.HttpSessionIdResolver;
@@ -35,10 +38,25 @@ public class SecurityConfig {
         return new LimitedPasswordEncoder(PasswordHashing.argon2(), PasswordHashing.CONCURRENT_MATCHES);
     }
 
-    /** 合言葉は、ログインの状態に覚える(決定の記録 0001)。 */
+    /** 合言葉は、ログインの状態に覚える(決定の記録 0001)。合言葉でない値は「ない」とする。 */
     @Bean
-    public CsrfTokenRepository csrfTokenRepository() {
-        return new HttpSessionCsrfTokenRepository();
+    public CsrfTokenRepository csrfTokenRepository(OperationLog operationLog) {
+        return new CheckedCsrfTokenRepository(operationLog);
+    }
+
+    /**
+     * ログインの状態の値の変え方。部品(Spring Session)は、この名前(メソッドの名前)の部品があれば使う。
+     * defaultCandidate = false は、名前を指定しないところには、この部品を渡さない指定である。
+     */
+    @Bean(defaultCandidate = false)
+    public ConversionService springSessionConversionService(OperationLog operationLog) {
+        return new SessionValueConverter(operationLog);
+    }
+
+    /** ログインの状態を保存するときの、ログインの名前の取り出し方。 */
+    @Bean
+    public IndexResolver<Session> sessionIndexResolver() {
+        return new LoginNameIndexResolver();
     }
 
     /**
