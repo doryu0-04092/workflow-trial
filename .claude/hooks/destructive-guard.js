@@ -47,7 +47,8 @@ process.on('unhandledRejection', failClosed);
 
 // Git と gh の呼び出しの見分け方。読み込みに失敗しても止まるように、上の受け皿のあとで読み込む。
 const {
-  findCalls, findCallsAnywhere, readGitCall, readOptions, isLongOption,
+  findCalls, findCallsAnywhere, everyCall, looseSegments, pathsInWord, mayMatchName,
+  readGitCall, readOptions, isLongOption,
 } = require('./command-calls.js');
 
 // だれの操作でも止めるものの理由。
@@ -196,6 +197,7 @@ function normalizeAbsolute(word) {
 //   Git の記録（.git という名前のもの）とその下（.github/ や .gitignore は、別の名前なので当たらない）、
 //   守りのファイルを置くフォルダ（.claude）とその下、
 //   作業のフォルダか、それを含む上のフォルダを、省略なしの場所の指定で指したもの
+// .git と .claude は、* ? [ ] を使って、その名前に当たりうる書き方（.git* など）も当てる。
 // 作業のフォルダの中の小さなフォルダ（dir や dir/*、省略なしの場所の指定で指したものも）は、ふつうの削除として通す。
 function isDangerousTarget(word) {
   let t = word.replace(/\\/g, '/').toLowerCase();
@@ -215,8 +217,8 @@ function isDangerousTarget(word) {
   if (home.has(t)) return true;
   const parts = t.split('/').filter((p) => p !== '');
   if (parts.length > 0 && parts.every((p) => p === '.' || p === '..')) return true; // 今と上のフォルダ
-  if (parts.includes('.git')) return true; // Git の記録とその下
-  if (parts.includes('.claude')) return true; // 守りのファイルを置くフォルダとその下
+  if (parts.some((p) => mayMatchName(p, '.git'))) return true; // Git の記録とその下
+  if (parts.some((p) => mayMatchName(p, '.claude'))) return true; // 守りのファイルを置くフォルダとその下
   // 作業のフォルダそのものか、それを含む上のフォルダ（作業のフォルダがその下にある場所）。
   const absolute = normalizeAbsolute(word);
   if (absolute !== null && WORKSPACE !== null) {
@@ -235,7 +237,9 @@ function isRecursiveDelete(words, at) {
 function isBulkDelete(words, at) {
   if (!isRecursiveDelete(words, at)) return false;
   // 指定（- で始まる語）でないものを、消し先とみなす。"--" は、指定の終わりの印なので外す。
-  return words.slice(at + 1).filter((w) => w !== '--' && !w.startsWith('-')).some(isDangerousTarget);
+  // 1つの語で、いくつかの場所を指す形（{a,b} や、PowerShell の a,b）は、1つずつに分けた形でも見る。
+  return words.slice(at + 1).filter((w) => w !== '--' && !w.startsWith('-'))
+    .some((w) => isDangerousTarget(w) || pathsInWord(w).some(isDangerousTarget));
 }
 
 // 1つのかたまりが、ディスクを書きつぶす、作り直す命令かを調べる（mkfs.ext4 のような形も）。
@@ -303,11 +307,18 @@ function isWholeTreePathspec(word) {
   return t === '.' || t === '*' || t === ':' || t === ':*';
 }
 
-// git clean の指定に、試すだけの指定（-n、--dry-run）があるかを調べる。
+// 指定（full。--dry-run など）を打ち消す指定（--no-dry-run など。略記も）があるかを調べる。
+// 打ち消しは後ろにあるほうが効くが、順番は見ずに、あれば打ち消されたものとみなす（止める側に寄せる）。
+function isNegated(args, full) {
+  return args.some((w) => isLongOption(w, '--no-' + full.slice(2)));
+}
+
+// git clean の指定に、試すだけの指定（-n、--dry-run）があるかを調べる。打ち消されていれば、ないものとする。
 // -nfd のようにまとめた短い指定の中の n も拾う。-e（除外の型）の値は、指定として見ない
 // （git clean -fd -e -n の -n は型の値で、試すだけの指定ではない）。
 // まとめた短い指定の中で e が出たら、その後ろの文字はすべて型の値になる（-fen の n は値）。
 function isCleanDryRun(args) {
+  if (isNegated(args, '--dry-run')) return false;
   for (let i = 0; i < args.length; i++) {
     const w = args[i];
     if (w === '--') return false; // ここから後ろは場所の指定
@@ -360,7 +371,7 @@ function discardsChanges(sub, args) {
       return flags.includes('--discard-changes') || flags.includes('--force') || hasShort('f');
     case 'restore': {
       if (!wholeTree) return false;
-      const staged = flags.includes('--staged') || hasShort('S');
+      const staged = (flags.includes('--staged') || hasShort('S')) && !isNegated(flags, '--staged');
       const worktree = flags.includes('--worktree') || hasShort('W');
       return !staged || worktree;
     }
@@ -398,7 +409,7 @@ function judgeGit(sub, args, isAgent) {
   const has = (letters, ...names) => [...letters].some((letter) => shorts.has(letter))
     || names.some((full) => longs.some((name) => isLongOption(name, full)));
   const force = has('f', '--force');
-  const dryRun = shorts.has('n') || longs.includes('--dry-run');
+  const dryRun = (shorts.has('n') || longs.includes('--dry-run')) && !isNegated(longs, '--dry-run');
   const when = (found, kind) => (found ? kind : null);
 
   switch (sub) {
@@ -419,7 +430,7 @@ function judgeGit(sub, args, isAgent) {
     case 'reset': // --hard の略記と --merge（--hard そのものは、上の discardsChanges が当てる）
       return when(has('', '--hard', '--merge'), 'git');
     case 'rm':
-      return when(force && !has('', '--cached') && rest.some(isWholeTreePathspec), 'git');
+      return when(force && (!has('', '--cached') || isNegated(longs, '--cached')) && rest.some(isWholeTreePathspec), 'git');
     case 'push': {
       if (isAgent) return 'anyPush';
       // --force-with-lease は、--force で始まる名前としてまとめて当てる。+枝 は強制の上書き、:枝 は削除。
@@ -531,13 +542,25 @@ function classifyGhApi(args, command) {
   return sendsValues ? 'other' : 'read';
 }
 
+// コマンドの文面の中の、Git と gh の呼び出しを1つずつ渡す（function* と yield* の説明は、command-calls.js にある）。
+function* gitAndGhCalls(command, shell, isAgent) {
+  yield* findCalls(command, new Set(['git', 'gh']), shell);
+  // 役の操作では、Git だけ、広い見方も使う（役の守りが前からしていた見方を、引き継ぐため）。
+  if (isAgent) yield* findCallsAnywhere(command, new Set(['git']), shell);
+}
+
 // コマンドの文面の中の、Git と gh の呼び出しを調べて、確認の要る操作の種類を confirm に入れる。マージは、その場で止める。
 function checkGitAndGh(command, shell, isAgent, confirm) {
-  const calls = [...findCalls(command, new Set(['git', 'gh']), shell)];
-  // 役の操作では、Git だけ、広い見方も使う（役の守りが前からしていた見方を、引き継ぐため）。
-  if (isAgent) calls.push(...findCallsAnywhere(command, new Set(['git']), shell));
-  for (const call of calls) {
-    if (call.tool === null || call.broken) confirm.add('unreadable');
+  for (const call of gitAndGhCalls(command, shell, isAgent)) {
+    // 読めない印が出たら、そこで調べるのをやめる（続けると、時間がかかりすぎて、守りが時間切れになるため）。
+    // マージだけは、確認の画面にせずに止める決まりなので、語に分けただけの見方で探しておく。
+    if (call.tool === null) {
+      confirm.add('unreadable');
+      const named = looseSegments(command).flatMap((words) => [...everyCall(words, new Set(['gh']))]);
+      if (named.some(({ args }) => classifyGh(args, command) === 'merge')) block(MERGE_REASON);
+      return;
+    }
+    if (call.broken) confirm.add('unreadable');
     if (call.tool === 'git') {
       const git = readGitCall(call.args);
       const kind = git === null ? null : judgeGit(git.sub, git.args, isAgent);

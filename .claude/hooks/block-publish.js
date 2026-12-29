@@ -48,7 +48,8 @@ process.on('unhandledRejection', failClosed);
 const guardPaths = require('./guard-paths.js');
 // コマンドの文面の分け方と、Git の呼び出しの読み方。会話全体の守り（destructive-guard.js）と同じものを使う。
 const {
-  everySegment, everyCall, commandOf, readGitCall, readOptions, isLongOption, commitMessageIndexes,
+  everySegment, everyCall, commandOf, pathsInWord, mayMatchName,
+  readGitCall, readOptions, isLongOption, commitMessageIndexes,
 } = require('./command-calls.js');
 
 // 登録で渡された役の名前と、止める理由の文に出す呼び名。
@@ -216,6 +217,7 @@ function checkProtectedInCommand(command) {
 // ---------------------------------------------------------------
 const GIT_RECORD_REASON = 'Git の記録と設定（.git の中、利用者ごとの Git の設定）は、実行役では直接扱いません';
 const GIT_CONFIG_REASON = 'Git の設定と、つなぎ先（git config、git remote）は、実行役では読むだけです';
+const GIT_PLACE_REASON = 'Git の記録の場所を、ほかの命令に渡す形（git rev-parse --git-dir などの結果を、そのまま使う形）は、実行役では使えません';
 const GIT_ADD_REASON = '記録に入れないファイルを、強制でコミットの候補に入れる操作（git add -f）は、実行役では行いません';
 const IGNORE_LIST_REASON = '記録に入れないものの一覧（.gitignore）は、実行役では、Edit か Write で行を足すことだけができます';
 
@@ -238,17 +240,31 @@ function writtenAndReal(p) {
   return [pathNames(p), pathNames(guardPaths.resolveRealPath(guardPaths.toAbsolute(roleCwd, p)))];
 }
 
+// 名前の比べ方。下の2つの判定に渡す。
+//   isSameName: 書かれたとおりの名前で比べる。
+//   mayExpandTo: シェルが * ? [ ] を名前に展開したときに、当たりうるかを見る。
+//     Bash は、. で始まる名前には、書き方も . で始まるときだけ展開する（*.java などを、.git に当てない）。
+const isSameName = (name, target) => name === target;
+const mayExpandTo = (name, target) => (name.startsWith('.') || !target.startsWith('.')) && mayMatchName(name, target);
+
 // Git の記録か、利用者ごとの Git の設定か。
 //   .git という名前のもの（フォルダでも、分けた作業フォルダにあるファイルでも）とその中、.gitconfig、.config/git とその中。
 //   名前の全体で比べるので、.gitignore、.gitattributes、.github には当たらない。
-function isGitRecord(p) {
-  return writtenAndReal(p).some((names) => names.includes('.git') || names.includes('.gitconfig')
-    || names.some((name, i) => name === 'git' && names[i - 1] === '.config'));
+function isGitRecord(p, matches = isSameName) {
+  return writtenAndReal(p).some((names) => names.some((name, i) => matches(name, '.git') || matches(name, '.gitconfig')
+    || (i > 0 && matches(name, 'git') && matches(names[i - 1], '.config'))));
 }
 
 // 記録に入れないものの一覧か（最後の名前が .gitignore）。
-function isIgnoreList(p) {
-  return writtenAndReal(p).some((names) => names[names.length - 1] === '.gitignore');
+function isIgnoreList(p, matches = isSameName) {
+  return writtenAndReal(p).some((names) => names.length > 0 && matches(names[names.length - 1], '.gitignore'));
+}
+
+// 語の、文面に書かれたままの形（source）から、シェルが名前に展開するところだけを残す。
+//   引用符の中と、\ の後ろの記号は展開されないので、_ に置き換える（grep ".*" のような、検索の言葉に当てないため）。
+function shellPattern(source) {
+  return source.replace(/"((?:\\[\s\S]|[^"\\])*)"|'([^']*)'|\\([\s\S])/g,
+    (_, double = '', single = '', escaped = '') => (double + single + escaped).replace(/[*?[\]{},]/g, '_'));
 }
 
 // 文面を行に分ける。空の行は意味を持たないので除く。改行の書き方の違いは、そろえてから比べる。
@@ -311,10 +327,13 @@ function mayMentionIgnoreList(words) {
 // 実行役の Bash のコマンドに、Git の記録と設定を直接扱う形がないかを調べる（読むだけでも止める）。
 //   シェルに渡す文字列の中と、置き換えて実行されるところも、同じに見る。
 function checkGitRecordsInCommand(command) {
-  for (const { words, targets } of everySegment(command, 'bash')) {
+  for (const { words, spans, targets, sources, text, substituted } of everySegment(command, 'bash')) {
     for (const call of everyCall(words, new Set(['git']))) {
       const git = readGitCall(call.args);
       if (git === null) continue;
+      // 記録の場所を Git に言わせて、その結果を置き換え（$( … ) など）で使う形。単独で場所を見る形は通す。
+      if (substituted && git.sub === 'rev-parse'
+        && git.args.some((arg) => /^--(?:git-dir|absolute-git-dir|git-common-dir|git-path)(?:=|$)/.test(arg))) block(GIT_PLACE_REASON);
       if (git.sub === 'config' && !isConfigRead(git.args)) block(GIT_CONFIG_REASON);
       if (git.sub === 'remote' && !isRemoteRead(git.args)) block(GIT_CONFIG_REASON);
       if (git.sub === 'add' || git.sub === 'stage') {
@@ -326,10 +345,24 @@ function checkGitRecordsInCommand(command) {
     const messages = commitMessageIndexes(words);
     // --opt=パス や、文字列の中の書き出し（>パス）の形も見るため、= < > で分け、それぞれの全体を1つのパスとして読む。
     const partsOf = (list) => list.flatMap((word) => word.split(/[=<>]/)).filter((part) => part !== '');
-    const read = partsOf(words.filter((_, n) => !messages.has(n)));
+    const seen = words.filter((_, n) => !messages.has(n));
+    // 文字列の中の書き出しは、記号の後ろの空白を除いた、初めの語も1つのパスとして読む（su -c '… > パス' のような形のため）。
+    //   matchAll は、当たったところをすべて順に渡す。[, name] は、初めのかっこに当たった部分だけを取り出す書き方。
+    const inText = seen.flatMap((word) => [...word.matchAll(/>[|&]?\s*["']?([^\s<>;&|()"'`]+)/g)].map(([, name]) => name));
+    const read = [...partsOf([...seen, ...sources]), ...inText];
     const written = partsOf(targets);
-    if ([...read, ...written].some(isGitRecord)) block(GIT_RECORD_REASON);
-    if (written.some(isIgnoreList) || (read.some(isIgnoreList) && !mayMentionIgnoreList(words))) block(IGNORE_LIST_REASON);
+    // シェルが名前に展開する形（.git* や {a,b}）は、展開したあとに当たりうるかで見る。引用符などが閉じていない文面では、語をそのまま使う。
+    const expanded = (list) => partsOf(list.filter((source) => /[*?[{,]/.test(source)).flatMap(pathsInWord));
+    const readPatterns = expanded([...sources, ...words
+      .map((word, n) => (spans[n] === undefined ? word : shellPattern(text.slice(...spans[n]))))
+      .filter((_, n) => !messages.has(n))]);
+    const writtenPatterns = expanded(targets);
+
+    if ([...read, ...written].some((p) => isGitRecord(p))
+      || [...readPatterns, ...writtenPatterns].some((p) => isGitRecord(p, mayExpandTo))) block(GIT_RECORD_REASON);
+    const readsList = read.some((p) => isIgnoreList(p)) || readPatterns.some((p) => isIgnoreList(p, mayExpandTo));
+    const writesList = written.some((p) => isIgnoreList(p)) || writtenPatterns.some((p) => isIgnoreList(p, mayExpandTo));
+    if (writesList || (readsList && !mayMentionIgnoreList(words))) block(IGNORE_LIST_REASON);
   }
 }
 

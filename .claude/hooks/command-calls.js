@@ -34,6 +34,9 @@ const SHELL_KINDS = new Map([
 // コマンドの前に置けて、次の語がコマンドになる語。
 const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', 'time', '--']);
 
+// PowerShell だけの、後ろの語がコマンドになる語（細かい読み方だけで使う）。
+const POWERSHELL_KEYWORDS = new Set(['return', 'throw', 'exit']);
+
 // 受け取った文字を、命令として動かさないと分かっている命令。
 // echo などの結果をパイプ（|）で渡す先が、これだけなら、渡した文字は文章のまま扱う。
 const TEXT_FILTERS = new Set([
@@ -43,6 +46,22 @@ const TEXT_FILTERS = new Set([
 // 引用符の中を文章とみなす命令（役の操作の広い見方で使う）。
 const PRINTERS = new Set(['echo', 'printf']);
 const SEARCHERS = new Set(['grep', 'rg']);
+
+// ファイルの中身を、命令として動かさないと分かっている命令。
+// ファイルに書き出す文面で、ほかの命令がこれだけなら、書き出した文字は文章のまま扱う。
+// ここにないもの（書き出したファイルそのもの、node、npm、make など）が1つでもあれば、書き出した文字も命令として調べる。
+const INERT_COMMANDS = new Set([
+  ...TEXT_FILTERS, ...PRINTERS,
+  'ls', 'cd', 'pwd', 'mkdir', 'touch', 'cp', 'mv', 'rm', 'chmod', 'stat', 'file', 'cmp', 'du', 'date', 'sleep',
+  'basename', 'dirname', 'sha256sum', 'md5sum', 'test', '[', '[[', 'true', 'false', ':',
+  'for', 'done', 'fi', 'read', 'set', 'export', 'exit',
+  'write-output', 'write-host', 'get-content', 'select-string', 'get-childitem', 'set-location', 'test-path',
+]);
+// 上と同じ扱いにする Git の操作。ほかの命令を動かす指定を持つもの（rebase、bisect など）は入れない。
+const INERT_GIT = new Set([
+  'add', 'commit', 'status', 'diff', 'log', 'show', 'mv', 'rm', 'ls-files', 'rev-parse', 'branch', 'switch',
+  'check-ignore', 'blame', 'grep',
+]);
 
 // 入れ子をたどる深さの上限。超えたら、安全な側（呼び出しがある）とみなす。
 const MAX_DEPTH = 10;
@@ -151,6 +170,8 @@ function looseSegments(text) {
 
 // 書き出し（> など）の記号と、1つの語として読む波かっこ（${x}、{}、{a,b}、stash@{0} の {0}）。
 const REDIRECT = /&>>?|>>|>\||>&|>/y;
+// 読み込み（<）の記号。<<（ヒアドキュメント）の後ろの語は、本文の終わりの印。<<< は、文字列を1つ渡す書き方。
+const READ_FROM = /<<<|<<-?|<&|<>|</y;
 const BRACES = /\$\{[^}]*\}|\{[^\s{}]*\}/y;
 
 // コマンドの文面を、区切り（; & | 改行 ( ) { } `）で「区間」に分ける。
@@ -161,6 +182,7 @@ const BRACES = /\$\{[^}]*\}|\{[^\s{}]*\}/y;
 //   words: 語の並び
 //   spans: それぞれの語が、文面のどこにあるか（[始まり, 終わり]）
 //   targets: 書き出し先（> の後ろの語）。細かい読み方では、words に混ぜない
+//   sources: 読み込み元（< の後ろの語）。targets と同じ。<<< の後ろの文字列は、シェルに渡すと命令になるので、words に残す
 //   piped: 前の命令の結果を、パイプ（|）で受け取る区間か
 function splitSegments(command, shell = null) {
   const detail = shell !== null;
@@ -171,11 +193,12 @@ function splitSegments(command, shell = null) {
   let words = [];
   let spans = [];
   let targets = [];
+  let sources = [];
   let word = null; // 読んでいる途中の語。語の途中でなければ null。
   let start = 0; // その語の始まりの位置。
   let quote = null; // いま中にいる引用符。外なら null。"$'" は、Bash の $'…'。
   let piped = false;
-  let toFile = false; // 次の語が、書き出し先か。
+  let fileFor = null; // 次の語が、書き出し先なら '>'、読み込み元なら '<'。どちらでもなければ null。
   let broken = false;
 
   const add = (text, at) => {
@@ -187,25 +210,32 @@ function splitSegments(command, shell = null) {
   };
   const endWord = (at) => {
     if (word === null) return;
-    if (toFile) {
+    if (fileFor === '>') {
       targets.push(word);
+    } else if (fileFor === '<') {
+      sources.push(word);
     } else {
       words.push(word);
       spans.push([start, at]);
     }
-    toFile = false;
+    fileFor = null;
     word = null;
   };
   const endSegment = (at) => {
     endWord(at);
-    toFile = false;
-    if (words.length > 0 || targets.length > 0) {
-      segments.push({ words, spans, targets, piped });
+    fileFor = null;
+    if (words.length > 0 || targets.length > 0 || sources.length > 0) {
+      segments.push({ words, spans, targets, sources, piped });
       piped = false;
     }
     words = [];
     spans = [];
     targets = [];
+    sources = [];
+  };
+  // 2> の 2 のような、流れの番号（PowerShell では、すべてを指す * も）は、語に数えない。
+  const dropStreamNumber = () => {
+    if (word !== null && (powershell ? /^[\d*]$/ : /^\d$/).test(word)) word = null;
   };
   // 置き換えて実行されるところの中身を subs に入れ、その終わりの位置を返す。
   const takeParen = (from) => {
@@ -269,11 +299,18 @@ function splitSegments(command, shell = null) {
       return end;
     }
     if (c === '>' || (c === '&' && next === '>')) {
-      // 2> の 2 のような、書き出す流れの番号（PowerShell では、すべてを指す * も）は、語に数えない。
-      if (word !== null && (powershell ? /^[\d*]$/ : /^\d$/).test(word)) word = null;
+      dropStreamNumber();
       endWord(i);
-      toFile = true;
+      fileFor = '>';
       return i + matchAt(REDIRECT, command, i).length - 1;
+    }
+    if (c === '<' && !powershell) {
+      dropStreamNumber();
+      endWord(i);
+      const sign = matchAt(READ_FROM, command, i);
+      if (sign === '<>') fileFor = '>'; // 読み書きの両方で開く形は、書き出し先とみなす
+      else if (sign !== '<<<') fileFor = '<';
+      return i + sign.length - 1;
     }
     return -1;
   };
@@ -335,7 +372,7 @@ function splitSegments(command, shell = null) {
   endSegment(command.length);
 
   // 引用符などが閉じていないときは、引用符を無視した分け方でも調べる（見落とさないため）。
-  const plain = (list) => ({ words: list, spans: [], targets: [], piped: false });
+  const plain = (list) => ({ words: list, spans: [], targets: [], sources: [], piped: false });
   if (detail) {
     broken = broken || quote !== null;
     if (broken) segments.push(...looseSegments(command).map(plain));
@@ -364,10 +401,22 @@ function* callsInSegment(words, tools, shell, depth) {
     return;
   }
 
+  const powershell = shell === 'powershell';
+  // 細かい読み方では、time は、指定（-p など）を付けられるので、if などの仲間ではなく、前に置くもの（WRAPPERS）として扱う。
+  const isTime = (word) => shell !== null && baseName(word) === 'time';
+
   // 先頭の、変数の代入（X=1）、PowerShell の代入（$x = …）、if などの語を読み飛ばす。
   let i = 0;
   while (i < words.length) {
-    if (/^[A-Za-z_]\w*\+?=/.test(words[i]) || KEYWORDS.has(words[i])) i += 1;
+    const assigned = powershell ? powershellAssignment(words, i) : null;
+    if (assigned !== null) {
+      if (assigned.right !== '') {
+        yield* callsInSegment([assigned.right, ...words.slice(assigned.next)], tools, shell, depth + 1);
+        return;
+      }
+      i = assigned.next;
+    } else if (/^[A-Za-z_]\w*\+?=/.test(words[i]) || (KEYWORDS.has(words[i]) && !isTime(words[i]))) i += 1;
+    else if (powershell && POWERSHELL_KEYWORDS.has(words[i].toLowerCase())) i += 1;
     else if (words[i].startsWith('$') && words[i + 1] === '=') i += 2;
     else if (/^\$[\w:]+=/.test(words[i])) {
       // $x=gcloud のように詰めて書いた形は、= の右側をコマンドとして見る。
@@ -388,7 +437,7 @@ function* callsInSegment(words, tools, shell, depth) {
   // command -v gcloud は、場所を調べるだけで、呼び出さない。
   if (name === 'command' && /^-[vV]$/.test(rest[0] || '')) return;
 
-  if (WRAPPERS.has(name)) {
+  if (WRAPPERS.has(name) || isTime(name)) {
     for (let j = 0; j < rest.length; j++) yield* callsInSegment(rest.slice(j), tools, shell, depth + 1);
     return;
   }
@@ -412,7 +461,44 @@ function* callsInSegment(words, tools, shell, depth) {
   }
 }
 
+// PowerShell の代入の左側（$x、[string]$x、$a, $b など）を読み飛ばす。代入でなければ null。
+//   = のほかに、+= なども見る。戻り値の next は右側が始まる位置、right は = に詰めて書いた右側の初めの語（なければ空）。
+function powershellAssignment(words, from) {
+  for (let j = from; j < words.length; j++) {
+    if (/^(?:[-+*/%]|\?\?)?=$/.test(words[j])) return { right: '', next: j + 1 };
+    if (!/^[$[,]/.test(words[j])) return null;
+    const at = words[j].indexOf('=');
+    if (at >= 0) return { right: words[j].slice(at + 1), next: j + 1 };
+  }
+  return null;
+}
+
+// n 番目の区間が、パイプで受け取った文字を命令として動かすシェルなら、渡される文字列を { text, inner } の形で1つずつ渡す。
+//   inner は、その文字列の読み方。パイプでつながった前の区間を、さかのぼって見る（間に cat や tee が入る形のため）。
+//   中身が文面に書かれていないもの（cat a.sh | bash など）は、分からないので対象にしない。
+function* textsIntoShell(segments, n, shell) {
+  if (!segments[n].piped) return;
+  const names = segments[n].words.map(baseName);
+  const first = commandOf(segments[n].words);
+  const receiver = SHELLS.has(first) ? first : WRAPPERS.has(first) && names.find((name) => SHELLS.has(name));
+  if (!receiver) return;
+  const inner = SHELL_KINDS.get(receiver) || shell;
+  for (let j = n - 1; j >= 0; j--) {
+    const { words, piped } = segments[j];
+    // 命令の名前と指定（echo -n など）の後ろをつないだ形と、空白を含む1つの語（引用符で囲んだ文字列）。
+    const at = words.findIndex((w, k) => k > 0 && !w.startsWith('-'));
+    const texts = new Set([...(at < 0 ? [] : [words.slice(at).join(' ')]), ...words.filter((w) => /\s/.test(w))]);
+    for (const text of texts) {
+      yield { text, inner };
+      // printf などが改行にする \n は、改行に直した形でも見る。
+      if (/\\[nr]/.test(text)) yield { text: text.replace(/\\[nr]/g, '\n'), inner };
+    }
+    if (!piped) return;
+  }
+}
+
 // コマンドの文面の中の、道具の呼び出しを1つずつ渡す。名前が文章やパスに出てくるだけでは、当たらない。
+//   細かい読み方では、シェルにパイプで渡す文字列も、命令として調べる。
 //   細かい読み方で、引用符などが閉じていない文面から見つけたものには、broken の印を付ける。
 function* findCalls(command, tools, shell = null, depth = 0) {
   if (depth > MAX_DEPTH) {
@@ -426,8 +512,12 @@ function* findCalls(command, tools, shell = null, depth = 0) {
   if (shell !== null) nested.push(...bodies.filter((b) => !b.quoted || b.toShell).map((b) => b.text));
   // { ...call, broken: true } は、call の中身を写して、broken を足した新しいものを作る書き方。
   const mark = (call) => (broken ? { ...call, broken: true } : call);
-  for (const { words } of segments) {
-    for (const call of callsInSegment(words, tools, shell, depth)) yield mark(call);
+  for (let n = 0; n < segments.length; n++) {
+    for (const call of callsInSegment(segments[n].words, tools, shell, depth)) yield mark(call);
+    if (shell === null) continue;
+    for (const { text: given, inner } of textsIntoShell(segments, n, shell)) {
+      for (const call of findCalls(given, tools, inner, depth + 1)) yield mark(call);
+    }
   }
   for (const inner of nested) {
     for (const call of findCalls(inner, tools, shell, depth + 1)) yield mark(call);
@@ -458,7 +548,7 @@ function* findCallsAnywhere(command, tools, shell, depth = 0) {
   let visible = text;
   let shownBodies = bodies;
   if (depth === 0 && !split.broken) {
-    const prose = findProse(text, split.segments);
+    const prose = findProse(text, split.segments, () => runsOnlyInert(command, shell));
     visible = maskSpans(text, prose.spans);
     shownBodies = bodies.filter((body) => !isProseBody(body, prose));
   }
@@ -472,17 +562,49 @@ function* findCallsAnywhere(command, tools, shell, depth = 0) {
 // 文章だと分かるところ
 // ---------------------------------------------------------------
 
-// 区間の命令の名前（前に付く代入と if などを除いた、初めの語）。
+// 区間の命令の位置（前に付く代入と if などを除いた、初めの語）。なければ -1。
+function commandIndex(words) {
+  return words.findIndex((w) => !/^[A-Za-z_]\w*\+?=/.test(w) && !KEYWORDS.has(w));
+}
+
+// 区間の命令の名前。なければ空の文字列。
 function commandOf(words) {
-  const first = words.find((w) => !/^[A-Za-z_]\w*\+?=/.test(w) && !KEYWORDS.has(w));
-  return first === undefined ? '' : baseName(first);
+  const at = commandIndex(words);
+  return at < 0 ? '' : baseName(words[at]);
+}
+
+// 区間の命令が、ファイルの中身を動かさないと分かっているものか。
+//   ./cat のように場所を付けて呼ぶものは、書き出したファイルかもしれないので、元からある場所のほかは当てない。
+function isInert(words) {
+  const at = commandIndex(words);
+  if (at < 0) return true;
+  if (/[\\/]/.test(words[at]) && !/^\/(?:usr\/)?bin\/[^\\/]+$/.test(words[at])) return false;
+  const name = baseName(words[at]);
+  if (name !== 'git') return INERT_COMMANDS.has(name);
+  const git = readGitCall(words.slice(at + 1));
+  return git === null || INERT_GIT.has(git.sub);
+}
+
+// 文面のすべての区間（置き換えて実行されるところも含む）が、ファイルの中身を動かさないと分かっているものか。
+function runsOnlyInert(command, shell) {
+  for (const { words } of everySegment(command, shell)) if (!isInert(words)) return false;
+  return true;
+}
+
+// 区間が、ファイルに書き出すか。2>&1 の 1 や、捨て先（/dev/null など）は数えない。
+function writesFile({ words, targets }) {
+  return targets.some((target) => !/^(?:\d|-|\/dev\/null|\$null|nul)$/i.test(target))
+    || words.some((w) => baseName(w) === 'tee');
 }
 
 // 引用符の中のうち、文章だと分かるところを探す。戻り値は次の3つ。
 //   spans: 文章だと分かる語の、文面での場所
 //   message: git commit の文面を、文章とみなしてよいか（結果を、知らない命令に渡していない）
-//   output: 検索の言葉、echo・printf の文字列、書き出す本文を、文章とみなしてよいか（加えて、シェルを使っていない）
-function findProse(text, segments) {
+//   output: 検索の言葉、echo・printf の文字列、書き出す本文を、文章とみなしてよいか
+//     （加えて、シェルを使っていない。ファイルに書き出すなら、ほかの命令も、中身を動かさないものだけ。
+//     書き出したものを、同じ文面の中で動かす形を見落とさないため）
+// onlyInert は、ほかの命令が中身を動かさないものだけかを調べる関数。書き出すときだけ呼ぶ。
+function findProse(text, segments, onlyInert) {
   const intoCommand = /[<>]\(/.test(text)
     || segments.some((s) => s.piped && !TEXT_FILTERS.has(commandOf(s.words)));
   const usesShell = segments.some(({ words }) => {
@@ -492,7 +614,7 @@ function findProse(text, segments) {
     return words.some((w) => SHELLS.has(baseName(w)));
   });
   const message = !intoCommand;
-  const output = message && !usesShell;
+  const output = message && !usesShell && (!segments.some(writesFile) || onlyInert());
   const spans = segments.flatMap((segment) => {
     const name = commandOf(segment.words);
     const messages = commitMessageIndexes(segment.words);
@@ -543,25 +665,70 @@ function isProseBody(body, prose) {
 // 文面の中のすべての区間を、シェルに渡す文字列の中と、置き換えて実行されるところも含めて、1つずつ渡す（細かい読み方）。
 //   存在理由: 命令の名前にかかわらず、コマンドに出てくるパスを調べる守り（block-publish.js）のため。
 //   引用符のないヒアドキュメントの本文は、文章なので、置き換えて実行されるところだけを見る。
-function* everySegment(command, shell, depth = 0) {
+//   区間には、次の2つを足して渡す。text: spans の位置が指す文面。substituted: 結果が、ほかの命令の語に置き換わるところか。
+function* everySegment(command, shell, depth = 0, substituted = false) {
   if (depth > MAX_DEPTH) throw new Error('コマンドの入れ子が深すぎて、読み取れません');
   const { text, bodies } = takeHeredocs(command, shell);
   const { segments, subs } = splitSegments(text, shell);
   for (const segment of segments) {
-    yield segment;
+    yield { ...segment, text, substituted };
     const at = segment.words.findIndex((w) => SHELLS.has(baseName(w)));
     if (at < 0) continue;
     const inner = SHELL_KINDS.get(baseName(segment.words[at])) || shell;
     for (const word of segment.words.slice(at + 1)) {
-      if (/\s/.test(word)) yield* everySegment(word, inner, depth + 1);
+      if (/\s/.test(word)) yield* everySegment(word, inner, depth + 1, substituted);
     }
   }
   for (const body of bodies) {
-    if (body.toShell) yield* everySegment(body.text, shell, depth + 1);
+    if (body.toShell) yield* everySegment(body.text, shell, depth + 1, substituted);
     // 本文を1つの二重引用符の文字列とみなすと、置き換えて実行されるところだけを取り出せる。
     else if (!body.quoted) subs.push(...splitSegments('"' + body.text.replace(/"/g, '') + '"', shell).subs);
   }
-  for (const sub of subs) yield* everySegment(sub, shell, depth + 1);
+  for (const sub of subs) yield* everySegment(sub, shell, depth + 1, true);
+}
+
+// ---------------------------------------------------------------
+// 名前をまとめて指す書き方
+// ---------------------------------------------------------------
+
+// 1つの語が指す場所を、1つずつに分ける。a{b,c}d は abd と acd に、PowerShell の並び（a,b）は a と b にする。
+//   語の端の波かっこが取り除かれていること（destructive-guard.js の分け方）もあるので、足りない分を補ってから分ける。
+//   組み合わせが多すぎるときは、例外にして止める側に倒す。
+function pathsInWord(word) {
+  const lacking = word.split('{').length - word.split('}').length;
+  const list = ['{'.repeat(Math.max(0, -lacking)) + word + '}'.repeat(Math.max(0, lacking))];
+  for (let i = 0; i < list.length;) {
+    // 中に波かっこがなく、, のある波かっこを1つ探す。
+    const found = /^([\s\S]*)\{([^{}]*,[^{}]*)\}([\s\S]*)$/.exec(list[i]);
+    if (found === null) {
+      i++;
+      continue;
+    }
+    list.splice(i, 1, ...found[2].split(',').map((middle) => found[1] + middle + found[3]));
+    if (list.length > 1000) throw new Error('まとめて指す名前の組み合わせが多すぎて、読み取れません');
+  }
+  // 引用符と、PowerShell の並びのかっこ（@( … )）は、名前に含めない。
+  return list.flatMap((text) => text.split(','))
+    .map((text) => text.replace(/["'`]/g, '').replace(/^@?\(+|\)+$/g, ''))
+    .filter((text) => text !== '');
+}
+
+// 名前の書き方（pattern。* ? [ ] を含んでよい）が、name に当たりうるか。記号がなければ、同じ名前かを見るのと同じ。
+//   [ ] は、中を読まずに、どの1文字にも当たるとみなす（止める側に倒す）。
+//   * だけの書き方は当てない（扱いは、呼ぶ側が決める）。
+//   reached は、name の何文字目までを読み終えられるかの一覧。書き方を1つ読むごとに進める。
+function mayMatchName(pattern, name) {
+  if (/^\*+$/.test(pattern)) return false;
+  let reached = new Set([0]);
+  for (const [token] of pattern.matchAll(/\*+|\[[^\]]+\]|[\s\S]/g)) {
+    const next = new Set();
+    for (const at of reached) {
+      if (token[0] === '*') for (let k = at; k <= name.length; k++) next.add(k);
+      else if (at < name.length && (token === '?' || token.length > 1 || token === name[at])) next.add(at + 1);
+    }
+    reached = next;
+  }
+  return reached.has(name.length);
 }
 
 // ---------------------------------------------------------------
@@ -646,6 +813,7 @@ function commitMessageIndexes(words) {
 }
 
 module.exports = {
-  findCalls, findCallsAnywhere, everyCall, everySegment, commandOf,
+  findCalls, findCallsAnywhere, everyCall, everySegment, looseSegments, commandOf,
+  pathsInWord, mayMatchName,
   readGitCall, readOptions, isLongOption, commitMessageIndexes,
 };
