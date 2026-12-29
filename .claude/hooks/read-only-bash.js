@@ -3,6 +3,9 @@
 // 標準入力に JSON が渡され、コマンドの文面は tool_input.command にある。
 // 終了コード 2 で終わると、そのコマンドは実行されず、標準エラーの文が理由として伝わる。
 // このスクリプトは、コマンドを実行しない。文面を調べて、通すか止めるかを決めるだけである。
+// 壊す役の守り（breaker-guard.js）と守りの実装役の守り（block-publish.js）も、読むだけのコマンドの判定に、このスクリプトを使う。
+// gcloud がログインの情報を保存するフォルダを読む操作は、ここでは見ない。
+// 会話全体に掛けた守り（gcloud-guard.js）が、どの役の操作でも止める。
 
 // 捕まえていない例外や、処理されなかった Promise の失敗で、止める側に倒すための受け皿。
 // Claude Code は、終了コードが 2 のときだけコマンドを止める。
@@ -15,9 +18,6 @@ function failClosed(error) {
 }
 process.on('uncaughtException', failClosed);
 process.on('unhandledRejection', failClosed);
-
-// gcloud がログインの情報を保存するフォルダの見分け方。読み込みに失敗しても止まるように、受け皿のあとで読み込む。
-const { mentionsCredentialFolder } = require('./gcloud-detect.js');
 
 // 止める理由を標準エラーに書いて、終了コード 2 で終わる。
 function block(reason) {
@@ -243,11 +243,8 @@ process.stdin.on('end', () => {
     block('hook の入力を読めませんでした');
   }
 
-  // gcloud がログインの情報を保存するフォルダは、読むだけのコマンドでも読ませない。
-  // 文面そのものを調べる（\ を使った Windows のパスは、下の語の分け方では \ が消えるため）。
-  if (mentionsCredentialFolder(command)) {
-    block('gcloud がログインの情報を保存するフォルダは読めません');
-  }
+  // 文字列でないものは、下の調べ方では中身がないように見えて通ってしまうので、ここで止める。
+  if (typeof command !== 'string') block('hook の入力を読めませんでした');
 
   // 改行（\n と \r）は、次の行を別のコマンドとして実行させられるので、引用符の中も含めて許さない。
   if (/[\r\n]/.test(command)) {
