@@ -7,6 +7,7 @@ package com.example.expense.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.when;
 
 import com.example.expense.mail.SendResult;
@@ -151,7 +152,10 @@ class NotificationFlowIT {
         return jdbc.queryForObject("SELECT status FROM applications WHERE id = ?", String.class, id);
     }
 
-    /** 承認と却下で知らせが1件できて送られ、記録にメールアドレスと内容が出ないことを確かめる。 */
+    /**
+     * 承認と却下で知らせが1件できて送られ、本文に申請と人の番号があり、記録にも同じ番号が出て、
+     * 表示の名前、メールアドレス、内容が出ないことを確かめる。
+     */
     @Test
     void approveAndRejectSendNotification(CapturedOutput output) throws Exception {
         Browser me = person(true, false);
@@ -166,7 +170,19 @@ class NotificationFlowIT {
             assertEquals(1, count(id));
             assertEquals("SENT", notification(id).get("status"));
             assertEquals(1, mail.sent().size());
+            Map<String, Object> people = jdbc.queryForMap(
+                    "SELECT applicant_id, handled_by FROM applications WHERE id = ?", id);
+            String text = mail.sent().get(0).text();
+            assertTrue(text.contains("\n申請の番号: " + id + "\n申請者: 表示の名前 "), text);
+            assertTrue(text.contains("（番号 " + people.get("applicant_id") + "）\n金額: 1円\n"), text);
+            assertTrue(text.contains("（番号 " + people.get("handled_by") + "）\n扱った日時: 2030-03-01 09:03"), text);
+            assertTrue(output.getAll().contains("操作=知らせを送れた 利用する人=" + people.get("handled_by")
+                    + " 申請=" + id + " 申請者=" + people.get("applicant_id")
+                    + " 扱った承認者=" + people.get("handled_by")
+                    + " 結果=" + (action.equals("approve") ? "承認" : "却下")
+                    + " 扱った日時=2030-03-01 09:03"));
         }
+        assertFalse(output.getAll().contains("表示の名前"));
         assertFalse(output.getAll().contains("secret-content"));
         assertFalse(output.getAll().contains("@example.com"));
     }

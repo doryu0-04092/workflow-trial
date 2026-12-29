@@ -4,7 +4,7 @@
  */
 package com.example.expense.mail;
 
-/** メールを1通送る。 */
+/** メールを1通送る。宛先は、呼ぶ側でなく、送る部品が持つ。 */
 public interface MailSender {
 
     /**

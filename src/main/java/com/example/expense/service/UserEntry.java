@@ -13,7 +13,7 @@ import java.util.List;
  * @param loginName ログインの名前
  * @param displayName 表示の名前
  * @param roles 役割の名前
- * @param email 知らせの送り先
+ * @param email メールアドレス(知らせの送信には使わない)
  * @param passwordHash パスワードのハッシュ
  */
 // @Email は、Jakarta Bean Validation の「メールアドレスの形か」を確かめる印

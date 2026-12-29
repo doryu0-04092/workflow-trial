@@ -4,13 +4,16 @@
  * 本番と同じ、サーバーのない型で、守りの設定などが起動を妨げないことを確かめる。
  * 存在理由: 要求を受けるサーバーを立てずに、知らせを送り、期限が切れた状態を消し、利用する人を登録しないことを確かめるため。
  * 利用する人の一覧を渡した形で起動する。
+ * あわせて、本物の送信を有効にしたのに宛先の形が違うと、ジョブも起動しないことを確かめる。
  */
 package com.example.expense.startup;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.example.expense.ExpenseApplication;
 import com.example.expense.support.FakeMailSender;
 import com.example.expense.support.TestUsers;
 import com.example.expense.support.UseFakeMail;
@@ -24,8 +27,12 @@ import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -34,6 +41,7 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.json.JsonMapper;
 
 /** ジョブの起動。 */
+@ExtendWith(OutputCaptureExtension.class)
 @UseFakeMail
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, args = "--spring.profiles.active=test,job")
 class JobStartupIntegrationTest {
@@ -89,6 +97,25 @@ class JobStartupIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    /** 本番と同じ指定のジョブでも、宛先が空か形が違うと起動せず、記録に値が出ないことを確かめる。 */
+    @Test
+    void jobDoesNotStartWithoutSingleDestination(CapturedOutput output) {
+        for (String to : new String[] {"", "marker-job-destination.example.com"}) {
+            // ほかのテストと分けた空のデータベースを使う(起動してしまっても、送る知らせはない)
+            Exception error = assertThrows(Exception.class,
+                    () -> new SpringApplicationBuilder(ExpenseApplication.class)
+                            .run("--spring.profiles.active=job",
+                                    "--spring.datasource.url=jdbc:h2:mem:jobdest;MODE=PostgreSQL;"
+                                            + "DATABASE_TO_LOWER=TRUE",
+                                    "--app.mail.enabled=true", "--app.mail.api-key=dummy-key-for-test",
+                                    "--app.mail.to=" + to));
+            // ほかの理由で起動に失敗しても通らないように、宛先の確かめで止まったことを確かめる
+            assertTrue(error.getMessage().contains("APP_MAIL_TO"), error.getMessage());
+        }
+
+        assertFalse(output.getAll().contains("marker-job-destination"));
+    }
 
     /** サーバーを立てない指定が読まれ、知らせをすべて送り、期限が切れた状態だけを中身ごと消し、登録をしないことを確かめる。 */
     @Test

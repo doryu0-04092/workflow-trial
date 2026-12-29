@@ -1,11 +1,15 @@
 /*
  * 役割: 操作の記録を書く部品。
  * 存在理由: だれが、何をしたかを同じ書き方で残し、書かないと決めた値(打ち込まれた名前、パスワードなど)が
- * 入り込まないように、受け取るものを番号と決まった言葉に絞るため。日時は、記録の仕組みが各行に付ける。
+ * 入り込まないように、受け取るものを番号と決まった言葉と日時に絞るため。
+ * 行の日時は、記録の仕組みが各行に付ける。
  */
 package com.example.expense.log;
 
 import com.example.expense.domain.Decision;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -15,6 +19,23 @@ import org.springframework.stereotype.Component;
 public class OperationLog {
 
     private static final Logger LOG = LoggerFactory.getLogger(OperationLog.class);
+
+    /** 扱った日時の書き方(日本時間)。 */
+    private static final DateTimeFormatter HANDLED_AT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.of("Asia/Tokyo"));
+
+    /**
+     * 知らせの記録に書く、知らせた申請の項目。人は番号で持ち、表示の名前、金額、内容は持たない。
+     *
+     * @param applicationId 申請の番号
+     * @param applicantId 申請者の番号
+     * @param approverId 扱った承認者の番号
+     * @param decision 結果(承認か却下か)
+     * @param handledAt 扱った日時
+     */
+    public record Notification(
+            long applicationId, long applicantId, long approverId, Decision decision, Instant handledAt) {
+    }
 
     /** ログインの成功。 */
     public void loginSucceeded(long userId) {
@@ -63,22 +84,22 @@ public class OperationLog {
     }
 
     /** 知らせを送れた。ジョブが送ったときは、userId に null を渡す。 */
-    public void notificationSent(Long userId, long applicationId) {
-        LOG.info("操作=知らせを送れた 利用する人={}{}", sender(userId), application(applicationId));
+    public void notificationSent(Long userId, Notification notified) {
+        LOG.info("操作=知らせを送れた 利用する人={}{}", sender(userId), notification(notified));
     }
 
     /**
      * 知らせを送れなかった。状態コードと種類だけを書き、送信のサービスが返す文は書かない。
      * ジョブが送ったときは、userId に null を渡す。
      */
-    public void notificationNotSent(Long userId, long applicationId, Integer statusCode, String errorType) {
+    public void notificationNotSent(Long userId, Notification notified, Integer statusCode, String errorType) {
         LOG.info("操作=知らせを送れなかった 利用する人={}{} 状態コード={} 種類={}",
-                sender(userId), application(applicationId), statusCode == null ? "なし" : statusCode, errorType);
+                sender(userId), notification(notified), statusCode == null ? "なし" : statusCode, errorType);
     }
 
     /** 回数の上限に達したので、知らせを「送れない」にした。 */
-    public void notificationGivenUp(Long userId, long applicationId) {
-        LOG.info("操作=知らせを送れないにした 利用する人={}{}", sender(userId), application(applicationId));
+    public void notificationGivenUp(Long userId, Notification notified) {
+        LOG.info("操作=知らせを送れないにした 利用する人={}{}", sender(userId), notification(notified));
     }
 
     /**
@@ -128,6 +149,15 @@ public class OperationLog {
     /** 記録の「どの申請か」の部分を作る。申請に関わらないときは、何も書かない。 */
     private static String application(Long applicationId) {
         return applicationId == null ? "" : " 申請=" + applicationId;
+    }
+
+    /** 知らせの記録の「どの申請の、だれの、どんな扱いか」の部分を作る。 */
+    private static String notification(Notification notified) {
+        return application(notified.applicationId())
+                + " 申請者=" + notified.applicantId()
+                + " 扱った承認者=" + notified.approverId()
+                + " 結果=" + notified.decision().operation()
+                + " 扱った日時=" + HANDLED_AT.format(notified.handledAt());
     }
 
     /** 知らせの記録の「だれが」。番号がないのは、ジョブが送ったとき。 */

@@ -1,5 +1,5 @@
 /*
- * 役割: 知らせの業務ルール(記録、本文の組み立て、送る順と数、送った結果の扱い)。
+ * 役割: 知らせの業務ルール(記録、本文の組み立て、送る順と数、送った結果の扱い)。宛先は送る部品が持つ。
  * 存在理由: 承認と却下のときと、ジョブとで、同じ送り方と結果の扱いを使うため。
  */
 package com.example.expense.service;
@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 
@@ -39,6 +40,12 @@ public class NotificationService {
     /** 本文の日時の形(日本時間)。 */
     private static final DateTimeFormatter DATE_TIME =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.of("Asia/Tokyo"));
+
+    /**
+     * 本文で1行にまとめるときに空白にする文字。制御文字(改行、タブ、U+0085 を含む)と、
+     * 行の区切り(U+2028)、段落の区切り(U+2029)。
+     */
+    private static final Pattern LINE_BREAKING = Pattern.compile("[\\p{Cc}\\u2028\\u2029]");
 
     private final NotificationRepository notifications;
 
@@ -73,7 +80,8 @@ public class NotificationService {
      * 承認か却下が確定したあとに、その知らせを1回送り、次に送る時刻が来たほかの知らせも5件まで送る。
      * 送ることや記録が失敗しても、例外を上げない(承認と却下は成立しているため)。
      *
-     * @param approverId 扱った承認者の番号(記録に使う)
+     * @param approverId 今の操作をした承認者の番号(記録の「利用する人」に使う。一緒に送るほかの知らせの
+     *     扱った承認者とは違うことがある)
      */
     void sendAfterDecision(long approverId, long applicationId) {
         try {
@@ -110,16 +118,18 @@ public class NotificationService {
         } catch (RuntimeException e) {
             result = SendResult.failure(null, e.getClass().getSimpleName());
         }
+        OperationLog.Notification notified = new OperationLog.Notification(
+                row.applicationId(), row.applicantId(), row.approverId(), decision(row), row.handledAt());
         if (result.sent()) {
-            operationLog.notificationSent(userId, row.applicationId());
+            operationLog.notificationSent(userId, notified);
         } else {
-            operationLog.notificationNotSent(userId, row.applicationId(), result.statusCode(), result.errorType());
+            operationLog.notificationNotSent(userId, notified, result.statusCode(), result.errorType());
         }
         try {
             if (result.sent()) {
                 notifications.markSent(row.applicationId());
             } else if (markNotSent(row.applicationId(), attemptedAt)) {
-                operationLog.notificationGivenUp(userId, row.applicationId());
+                operationLog.notificationGivenUp(userId, notified);
             }
         } catch (RuntimeException e) {
             errorRecorder.record(e);
@@ -144,21 +154,29 @@ public class NotificationService {
         return Instant.ofEpochSecond((Math.floorDiv(after.getEpochSecond(), STEP_SECONDS) + 1) * STEP_SECONDS);
     }
 
-    /** 申請者に送るメールを組み立てる。 */
+    /** 読み出した状態(APPROVED、REJECTED)を、承認か却下かにする。 */
+    private static Decision decision(NotificationRow row) {
+        return Decision.APPROVE.status().equals(row.result()) ? Decision.APPROVE : Decision.REJECT;
+    }
+
+    /**
+     * 知らせのメールを組み立てる。宛先の人が記録の行と照らし合わせられるように、申請と人の番号も書く。
+     * 申請の内容は、ほかの項目の行とまぎれないように1行にする(保存した値と画面の表示は変えない)。
+     */
     private static Mail mail(NotificationRow row) {
         String text = """
                 経費の申請の結果をお知らせします。
 
+                申請の番号: %d
+                申請者: %s（番号 %d）
                 金額: %d円
                 内容: %s
                 結果: %s
-                扱った承認者: %s
+                扱った承認者: %s（番号 %d）
                 扱った日時: %s（日本時間）
-                """.formatted(row.amount(), row.content(),
-                Decision.APPROVE.status().equals(row.result())
-                        ? Decision.APPROVE.operation()
-                        : Decision.REJECT.operation(),
-                row.approverName(), DATE_TIME.format(row.handledAt()));
-        return new Mail(row.recipientEmail(), SUBJECT, text);
+                """.formatted(row.applicationId(), row.applicantName(), row.applicantId(), row.amount(),
+                LINE_BREAKING.matcher(row.content()).replaceAll(" "), decision(row).operation(),
+                row.approverName(), row.approverId(), DATE_TIME.format(row.handledAt()));
+        return new Mail(SUBJECT, text);
     }
 }

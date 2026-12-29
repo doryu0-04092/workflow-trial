@@ -6,11 +6,11 @@ package com.example.expense.mail;
 
 /**
  * 文字だけの形式のメール。
- * 宛先と申請の内容を含むので、このまま記録に書かない。
+ * 申請の内容と表示の名前を含むので、このまま記録に書かない。
+ * 宛先は持たない(決めた1つの宛先を送る部品が持つので、呼ぶ側が宛先を渡し間違えることがない)。
  *
- * @param to 宛先のメールアドレス(1件)
  * @param subject 件名
  * @param text 本文(文字だけ)
  */
-public record Mail(String to, String subject, String text) {
+public record Mail(String subject, String text) {
 }

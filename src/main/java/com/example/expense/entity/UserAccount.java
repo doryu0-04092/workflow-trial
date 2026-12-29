@@ -12,7 +12,7 @@ import java.time.Instant;
  * @param id 番号(入れる前は null)
  * @param loginName ログインの名前
  * @param displayName 表示の名前
- * @param email 知らせの送り先
+ * @param email メールアドレス(知らせの送信には使わない)
  * @param passwordHash パスワードのハッシュ
  * @param isApplicant 申請者の役割を持つか
  * @param isApprover 承認者の役割を持つか
