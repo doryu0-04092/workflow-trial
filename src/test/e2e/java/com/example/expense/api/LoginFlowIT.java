@@ -14,6 +14,7 @@ import com.example.expense.entity.UserAccount;
 import com.example.expense.repository.UserRepository;
 import com.example.expense.service.UserListException;
 import com.example.expense.service.UserRegistrationService;
+import com.example.expense.support.SerializedProbe;
 import com.example.expense.support.TestUsers;
 import com.example.expense.support.UseFakeMail;
 import com.jayway.jsonpath.JsonPath;
@@ -229,6 +230,37 @@ class LoginFlowIT {
                 30L * 60 * 1000, browser.sessionId());
 
         assertEquals(401, browser.get("/api/me").statusCode());
+    }
+
+    /**
+     * 本物の PostgreSQL で、ログインした人の値を直列化した部品に書き換えても組み立てず、ログインしていない人と
+     * 同じになり、同じ Cookie のままログインし直せることを確かめる。
+     */
+    @Test
+    void rewrittenStateIsNotBuiltAndCanLoginAgain() throws Exception {
+        String password = TestUsers.newPassword();
+        String name = register(password);
+        Browser browser = new Browser();
+        browser.login(name, password);
+        String cookie = browser.cookie;
+        byte[] probe = SerializedProbe.resetAndSerialize();
+        assertEquals(1, jdbc.update("UPDATE spring_session_attributes SET attribute_bytes = ?"
+                + " WHERE attribute_name = 'SPRING_SECURITY_CONTEXT' AND session_primary_id ="
+                + " (SELECT primary_id FROM spring_session WHERE session_id = ?)", probe, browser.sessionId()));
+
+        HttpResponse<String> refused = browser.get("/api/me");
+
+        assertEquals(401, refused.statusCode());
+        assertEquals("E-2", JsonPath.read(refused.body(), "$.code"));
+        assertTrue(!SerializedProbe.built());
+        browser.fetchToken();
+        assertEquals(cookie, browser.cookie);
+        assertEquals(200, browser.login(name, password).statusCode());
+        assertEquals(200, browser.get("/api/me").statusCode());
+        assertTrue(!SerializedProbe.built());
+        // 同じ値を Java の初めの読み方で読めば印が立つので、このテストは危険を見つけられる
+        SerializedProbe.readWithJavaDefault(probe);
+        assertTrue(SerializedProbe.built());
     }
 
     /** 合言葉のない送信で、何も変わらないことを確かめる。 */

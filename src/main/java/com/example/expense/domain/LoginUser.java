@@ -4,7 +4,6 @@
  */
 package com.example.expense.domain;
 
-import java.io.Serializable;
 import java.security.Principal;
 import java.util.List;
 
@@ -16,9 +15,9 @@ import java.util.List;
  * @param displayName 表示の名前
  * @param roles 役割
  */
-// Principal は「認証された人」を表す Java の約束。Spring Session は getName の値を PRINCIPAL_NAME の列に入れる
+// Principal は「認証された人」を表す Java の約束。getName の値は、ログインの状態の PRINCIPAL_NAME の列に入る
 public record LoginUser(long id, String loginName, String displayName, List<Role> roles)
-        implements Principal, Serializable {
+        implements Principal {
 
     /** 認証された人の名前として、ログインの名前を返す。 */
     @Override

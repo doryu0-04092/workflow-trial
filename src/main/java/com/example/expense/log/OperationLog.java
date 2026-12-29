@@ -40,6 +40,14 @@ public class OperationLog {
         LOG.info("操作=ログアウト 利用する人={}", userId);
     }
 
+    /**
+     * ログインの状態の値を読めなかった(決まった形でないか、入れ替わっていた)。だれの状態かは分からないので、
+     * 番号は書かない。値を受け取らない。
+     */
+    public void sessionUnreadable() {
+        LOG.info("操作=ログインの状態を読めなかった 利用する人=番号なし(読めない)");
+    }
+
     /** 申請した。 */
     public void applied(long userId, long applicationId) {
         LOG.info("操作=申請 利用する人={}{}", userId, application(applicationId));
