@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.example.expense.mail.Mail;
 import com.example.expense.mail.SendResult;
@@ -129,7 +130,7 @@ class NotificationFlowIntegrationTest {
                 OffsetDateTime.class, id).toInstant();
     }
 
-    /** 承認と却下で知らせが1件でき、決めた中身が、確定したあと(トランザクションの外)で申請者に送られる。 */
+    /** 承認と却下で知らせが1件でき、決めた中身が、確定したあと(トランザクションの外)で送られる。 */
     @Test
     void approveAndRejectSendOneNotificationEach() throws Exception {
         Person me = person(true, false);
@@ -152,10 +153,11 @@ class NotificationFlowIntegrationTest {
             assertNull(notification(id).get("next_send_at"));
             Mail sent = mail.sent().get(0);
             assertEquals(1, mail.sent().size());
-            assertEquals(me.name() + "@example.com", sent.to());
             assertEquals("経費の申請の結果", sent.subject());
-            assertEquals("経費の申請の結果をお知らせします。\n\n金額: 4321円\n内容: 交通費 <b>\n結果: " + action[1]
-                    + "\n扱った承認者: 表示の名前 " + approver.name()
+            assertEquals("経費の申請の結果をお知らせします。\n\n申請の番号: " + id
+                    + "\n申請者: 表示の名前 " + me.name() + "（番号 " + me.id() + "）"
+                    + "\n金額: 4321円\n内容: 交通費 <b>\n結果: " + action[1]
+                    + "\n扱った承認者: 表示の名前 " + approver.name() + "（番号 " + approver.id() + "）"
                     + "\n扱った日時: 2030-03-01 09:03（日本時間）\n", sent.text());
             assertEquals(List.of(false), mail.inTransaction());
             assertEquals(1, seen.size());
@@ -166,6 +168,29 @@ class NotificationFlowIntegrationTest {
             assertEquals(1, count(id));
             assertEquals(1, mail.sent().size());
         }
+    }
+
+    /**
+     * 申請の内容の改行などは、知らせの本文では空白になって1行になり、保存した内容と詳細の応答は変わらないことを確かめる。
+     */
+    @Test
+    void contentBreaksBecomeSpacesOnlyInMail() throws Exception {
+        Person me = person(true, false);
+        Person approver = person(false, true);
+        // 送る JSON の中の書き方(\n など)なので、バックスラッシュを2つ重ねる
+        long id = apply(me, "a\\r\\n結果: 却下\\u0085b\\u2028c\\u2029d");
+        String content = "a\r\n結果: 却下\u0085b\u2028c\u2029d";
+
+        assertEquals(200, handle(approver, id, "approve").getResponse().getStatus());
+
+        List<String> lines = List.of(mail.sent().get(0).text().split("\\R"));
+        assertEquals(9, lines.size());
+        assertEquals("内容: a  結果: 却下 b c d", lines.get(5));
+        assertEquals("結果: 承認", lines.get(6));
+        assertEquals(content,
+                jdbc.queryForObject("SELECT content FROM applications WHERE id = ?", String.class, id));
+        MvcResult detail = me.client().send(get("/api/applications/" + id));
+        assertEquals(content, JsonPath.read(body(detail), "$.content"));
     }
 
     /** 送れなくても、例外でも、承認は成立して 200 になり、知らせは次の区切りで未送信のまま残る。 */
@@ -270,7 +295,10 @@ class NotificationFlowIntegrationTest {
         assertEquals(7, notification(id).get("send_count"));
     }
 
-    /** 記録に、結果と申請の番号が残り、メールアドレスと申請の内容と例外の文が出ないことを確かめる。 */
+    /**
+     * 送れた、送れなかった、送れないにした、の記録に、申請と人の番号、結果、扱った日時が残り、
+     * 表示の名前、メールアドレス、金額、申請の内容、例外の文が出ないことを確かめる。
+     */
     @Test
     void logsResultsWithoutAddressOrContent(CapturedOutput output) throws Exception {
         Person me = person(true, false);
@@ -279,7 +307,7 @@ class NotificationFlowIntegrationTest {
         handle(approver, good, "approve");
         long bad = apply(me, "secret-content");
         mail.respondWith(sent -> {
-            throw new IllegalStateException("失敗 " + sent.to() + " secret-content");
+            throw new IllegalStateException("失敗 " + me.name() + "@example.com secret-content");
         });
         handle(approver, bad, "approve");
         long record = apply(me, "secret-content");
@@ -292,13 +320,25 @@ class NotificationFlowIntegrationTest {
         job.run();
 
         String log = output.getOut();
-        assertTrue(log.contains("操作=知らせを送れた 利用する人=" + approver.id() + " 申請=" + good));
-        assertTrue(log.contains("操作=知らせを送れなかった 利用する人=" + approver.id() + " 申請=" + bad));
-        assertTrue(log.contains("操作=知らせを送れなかった 利用する人=番号なし(ジョブ) 申請=" + bad));
-        assertTrue(log.contains("操作=知らせを送れないにした 利用する人=番号なし(ジョブ) 申請=" + bad));
+        String people = " 申請者=" + me.id() + " 扱った承認者=" + approver.id();
+        String at = " 扱った日時=2030-03-01 09:03";
+        String approved = people + " 結果=承認" + at;
+        assertTrue(log.contains("操作=知らせを送れた 利用する人=" + approver.id() + " 申請=" + good + approved));
+        assertTrue(log.contains("操作=知らせを送れなかった 利用する人=" + approver.id() + " 申請=" + bad + approved
+                + " 状態コード=なし 種類=IllegalStateException"));
+        assertTrue(log.contains("操作=知らせを送れなかった 利用する人=" + approver.id() + " 申請=" + record
+                + people + " 結果=却下" + at));
+        assertTrue(log.contains("操作=知らせを送れなかった 利用する人=番号なし(ジョブ) 申請=" + bad + approved));
+        assertTrue(log.contains("操作=知らせを送れないにした 利用する人=番号なし(ジョブ) 申請=" + bad + approved));
         assertTrue(log.contains("予期しないエラー"));
-        for (String secret : List.of("@example.com", "secret-content", "4321円")) {
+        // 表示の名前には、ログインの名前が入っている
+        for (String secret : List.of("表示の名前", me.name(), approver.name(), "@example.com", "secret-content",
+                "4321円")) {
             assertFalse(output.getAll().contains(secret), secret);
         }
+        // 金額は「円」を付けない形でも、知らせの記録の行に出ない
+        // 行の頭の時刻やプロセスの番号は、数に入れない
+        assertTrue(log.lines().filter(line -> line.contains("操作=知らせを"))
+                .noneMatch(line -> line.substring(line.indexOf("操作=")).contains("4321")));
     }
 }

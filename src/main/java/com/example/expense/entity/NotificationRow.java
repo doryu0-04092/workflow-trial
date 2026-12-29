@@ -13,7 +13,9 @@ import java.time.Instant;
  * @param amount 金額(円)
  * @param content 内容
  * @param result 結果(APPROVED、REJECTED)
- * @param recipientEmail 申請者のメールアドレス
+ * @param applicantId 申請者の番号
+ * @param applicantName 申請者の表示の名前
+ * @param approverId 扱った承認者の番号
  * @param approverName 扱った承認者の表示の名前
  * @param handledAt 扱った日時
  */
@@ -22,7 +24,9 @@ public record NotificationRow(
         int amount,
         String content,
         String result,
-        String recipientEmail,
+        long applicantId,
+        String applicantName,
+        long approverId,
         String approverName,
         Instant handledAt) {
 }

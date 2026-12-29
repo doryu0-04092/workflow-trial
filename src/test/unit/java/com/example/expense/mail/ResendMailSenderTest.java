@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -33,7 +34,7 @@ import org.mockito.ArgumentCaptor;
 /** Resend を呼ぶ部品。 */
 class ResendMailSenderTest {
 
-    private static final Mail MAIL = new Mail("to@example.com", "件名", "本文\n2行目");
+    private static final Mail MAIL = new Mail("件名", "本文\n2行目");
 
     private final Resend resend = mock(Resend.class);
 
@@ -43,7 +44,7 @@ class ResendMailSenderTest {
 
     ResendMailSenderTest() {
         when(resend.emails()).thenReturn(emails);
-        sender = new ResendMailSender(resend, "from@example.com");
+        sender = new ResendMailSender(resend, "from@example.com", "to@example.com");
     }
 
     /** 送信元、宛先1件、件名、本文を渡し、飾りの付く形式は使わないことを確かめる。 */
@@ -58,6 +59,21 @@ class ResendMailSenderTest {
         assertEquals("件名", options.getValue().getSubject());
         assertEquals("本文\n2行目", options.getValue().getText());
         assertNull(options.getValue().getHtml());
+    }
+
+    /** どのメールでも、宛先が、受け取った宛先の1件だけになることを確かめる。写しの宛先も付けない。 */
+    @Test
+    void everyMailGoesOnlyToTheGivenAddress() throws ResendException {
+        sender.send(new Mail("件名", "申請者: a@example.com"));
+        sender.send(new Mail("別の件名", "別の本文"));
+
+        ArgumentCaptor<CreateEmailOptions> options = ArgumentCaptor.forClass(CreateEmailOptions.class);
+        verify(emails, times(2)).send(options.capture());
+        for (CreateEmailOptions each : options.getAllValues()) {
+            assertEquals(List.of("to@example.com"), each.getTo());
+            assertNull(each.getCc());
+            assertNull(each.getBcc());
+        }
     }
 
     /** 拒まれた応答は、状態コードと種類だけの「送れなかった」になることを確かめる。数の上限(429)も同じ。 */
@@ -122,7 +138,7 @@ class ResendMailSenderTest {
                     .build();
             long started = System.nanoTime();
 
-            SendResult result = new ResendMailSender(local, "from@example.com").send(MAIL);
+            SendResult result = new ResendMailSender(local, "from@example.com", "to@example.com").send(MAIL);
 
             Duration took = Duration.ofNanos(System.nanoTime() - started);
             assertEquals(false, result.sent());

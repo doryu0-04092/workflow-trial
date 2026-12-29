@@ -23,15 +23,19 @@ public class ResendMailSender implements MailSender {
 
     private final String from;
 
-    /** API の鍵と送信元を受け取る。 */
-    ResendMailSender(String apiKey, String from) {
-        this(builder(apiKey).build(), from);
+    /** 知らせの宛先(1件)。どのメールも、ここに送る。 */
+    private final String to;
+
+    /** API の鍵、送信元、宛先を受け取る。 */
+    ResendMailSender(String apiKey, String from, String to) {
+        this(builder(apiKey).build(), from, to);
     }
 
-    /** 組み立て済みの Resend の部品と送信元を受け取る(テストで差し替える)。 */
-    ResendMailSender(Resend resend, String from) {
+    /** 組み立て済みの Resend の部品、送信元、宛先を受け取る(テストで差し替える)。 */
+    ResendMailSender(Resend resend, String from, String to) {
         this.resend = resend;
         this.from = from;
+        this.to = to;
     }
 
     /** 鍵と時間の上限を指定した組み立て役。やり直しは、部品の初めの値(しない)のまま。 */
@@ -44,7 +48,7 @@ public class ResendMailSender implements MailSender {
     public SendResult send(Mail mail) {
         CreateEmailOptions options = CreateEmailOptions.builder()
                 .from(from)
-                .to(mail.to())
+                .to(to)
                 .subject(mail.subject())
                 .text(mail.text())
                 .build();

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.expense.domain.Decision;
+import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -112,25 +113,44 @@ class OperationLogTest {
         assertFalse(text.contains("typed"));
     }
 
-    /** 知らせの記録は、だれが(ジョブは番号なし)、どの申請か、状態コードと種類を書くことを確かめる。 */
+    /**
+     * 知らせの記録は、だれが(ジョブは番号なし)、どの申請か、申請者と扱った承認者の番号、結果、扱った日時、
+     * 状態コードと種類を書くことを確かめる。扱った日時は、UTC と日本時間で日付が変わる時刻で、日本時間で書く。
+     */
     @Test
     void writesNotificationOperations(CapturedOutput output) {
-        log.notificationSent(1L, 200);
-        log.notificationSent(null, 201);
-        log.notificationNotSent(2L, 202, 429, "rate_limit_exceeded");
-        log.notificationNotSent(null, 203, null, "SocketTimeoutException");
-        log.notificationGivenUp(3L, 204);
-        log.notificationGivenUp(null, 205);
+        log.notificationSent(5L, notified(12, 3, 5, Decision.APPROVE, "2030-01-02T15:04:05Z"));
+        log.notificationNotSent(null, notified(13, 4, 5, Decision.REJECT, "2030-01-02T15:10:00Z"),
+                429, "rate_limit_exceeded");
+        log.notificationGivenUp(null, notified(14, 3, 6, Decision.APPROVE, "2030-01-02T15:20:59Z"));
+        log.notificationSent(null, notified(15, 3, 6, Decision.REJECT, "2030-01-02T14:59:59Z"));
+        log.notificationNotSent(2L, notified(16, 3, 6, Decision.APPROVE, "2030-01-02T15:00:00Z"),
+                null, "SocketTimeoutException");
+        log.notificationGivenUp(7L, notified(17, 8, 9, Decision.REJECT, "2030-01-02T15:00:00Z"));
 
         String text = output.getOut();
-        assertTrue(text.contains("操作=知らせを送れた 利用する人=1 申請=200"));
-        assertTrue(text.contains("操作=知らせを送れた 利用する人=番号なし(ジョブ) 申請=201"));
-        assertTrue(text.contains(
-                "操作=知らせを送れなかった 利用する人=2 申請=202 状態コード=429 種類=rate_limit_exceeded"));
-        assertTrue(text.contains("操作=知らせを送れなかった 利用する人=番号なし(ジョブ) 申請=203 状態コード=なし"
-                + " 種類=SocketTimeoutException"));
-        assertTrue(text.contains("操作=知らせを送れないにした 利用する人=3 申請=204"));
-        assertTrue(text.contains("操作=知らせを送れないにした 利用する人=番号なし(ジョブ) 申請=205"));
+        for (String expected : new String[] {
+            "操作=知らせを送れた 利用する人=5 申請=12 申請者=3 扱った承認者=5 結果=承認 扱った日時=2030-01-03 00:04",
+            "操作=知らせを送れなかった 利用する人=番号なし(ジョブ) 申請=13 申請者=4 扱った承認者=5 結果=却下"
+                    + " 扱った日時=2030-01-03 00:10 状態コード=429 種類=rate_limit_exceeded",
+            "操作=知らせを送れないにした 利用する人=番号なし(ジョブ) 申請=14 申請者=3 扱った承認者=6 結果=承認"
+                    + " 扱った日時=2030-01-03 00:20",
+            "操作=知らせを送れた 利用する人=番号なし(ジョブ) 申請=15 申請者=3 扱った承認者=6 結果=却下"
+                    + " 扱った日時=2030-01-02 23:59",
+            "操作=知らせを送れなかった 利用する人=2 申請=16 申請者=3 扱った承認者=6 結果=承認"
+                    + " 扱った日時=2030-01-03 00:00 状態コード=なし 種類=SocketTimeoutException",
+            "操作=知らせを送れないにした 利用する人=7 申請=17 申請者=8 扱った承認者=9 結果=却下"
+                    + " 扱った日時=2030-01-03 00:00"
+        }) {
+            assertTrue(text.lines().anyMatch(line -> line.endsWith(expected)), expected);
+        }
+    }
+
+    /** 知らせの記録に渡す項目を作る。 */
+    private static OperationLog.Notification notified(
+            long applicationId, long applicantId, long approverId, Decision decision, String handledAt) {
+        return new OperationLog.Notification(
+                applicationId, applicantId, approverId, decision, Instant.parse(handledAt));
     }
 
     /** 大きすぎる要求の記録は、決めた入口の名前と、読める申請の番号だけを書くことを確かめる。 */
