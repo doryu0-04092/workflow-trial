@@ -108,10 +108,10 @@ class NotificationRepositoryIT {
         assertEquals(500, row.amount());
         assertEquals("内容", row.content());
         assertEquals("APPROVED", row.result());
-        assertEquals(jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, applicant),
-                row.recipientEmail());
-        assertEquals(jdbc.queryForObject("SELECT display_name FROM users WHERE id = ?", String.class, approver),
-                row.approverName());
+        assertEquals(applicant, row.applicantId());
+        assertEquals(displayName(applicant), row.applicantName());
+        assertEquals(approver, row.approverId());
+        assertEquals(displayName(approver), row.approverName());
         assertEquals(NOW.minusSeconds(60), row.handledAt());
     }
 
@@ -128,34 +128,42 @@ class NotificationRepositoryIT {
         assertEquals(List.of(early, sameSecond), ids(notifications.findDueExcept(NOW, sameFirst, 2)));
     }
 
-    /** 指定した申請者の申請を扱い済みにして、未送信の知らせを入れ、読み出されるはずの1行を返す。 */
-    private NotificationRow unsentOf(long applicantId, int amount, String content, String result, Instant handledAt) {
-        Application application = new Application(applicantId, amount, content);
-        applications.insert(application);
-        applications.handle(application.getId(), approver, result, handledAt);
-        notifications.insert(application.getId(), NOW);
-        return new NotificationRow(application.getId(), amount, content, result,
-                jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, applicantId),
-                jdbc.queryForObject("SELECT display_name FROM users WHERE id = ?", String.class, approver),
-                handledAt);
+    /** 指定した人の表示の名前を読む。 */
+    private String displayName(long userId) {
+        return jdbc.queryForObject("SELECT display_name FROM users WHERE id = ?", String.class, userId);
     }
 
-    /** 一緒に送る、ほかの未送信の知らせを読むと、それぞれの申請者の宛先と、その申請の中身になることを確かめる。 */
+    /** 指定した申請者の申請を指定した承認者が扱った形にして、未送信の知らせを入れ、読み出されるはずの1行を返す。 */
+    private NotificationRow unsentOf(long applicantId, long approverId, int amount, String content, String result,
+            Instant handledAt) {
+        Application application = new Application(applicantId, amount, content);
+        applications.insert(application);
+        applications.handle(application.getId(), approverId, result, handledAt);
+        notifications.insert(application.getId(), NOW);
+        return new NotificationRow(application.getId(), amount, content, result, applicantId,
+                displayName(applicantId), approverId, displayName(approverId), handledAt);
+    }
+
+    /** 一緒に送る、ほかの未送信の知らせを読むと、それぞれの申請者と扱った承認者、その申請の中身になることを確かめる。 */
     @Test
     void otherUnsentNotificationsKeepEachApplicantAndContent() {
-        NotificationRow first = unsentOf(applicant, 500, "一人目の内容", "APPROVED", NOW.minusSeconds(30));
-        NotificationRow second = unsentOf(newUser(), 700, "二人目の内容", "REJECTED", NOW.minusSeconds(20));
+        NotificationRow first =
+                unsentOf(applicant, approver, 500, "一人目の内容", "APPROVED", NOW.minusSeconds(30));
+        NotificationRow second =
+                unsentOf(newUser(), newUser(), 700, "二人目の内容", "REJECTED", NOW.minusSeconds(20));
         // 今扱った申請の知らせは、この読み出しからは除かれる
         long current = unsent(NOW.minusSeconds(10), NOW);
 
         assertEquals(List.of(first, second), notifications.findDueExcept(NOW, current, 5));
     }
 
-    /** ジョブが読む知らせが、それぞれの申請者の宛先と、その申請の中身になることを確かめる。 */
+    /** ジョブが読む知らせが、それぞれの申請者と扱った承認者、その申請の中身になることを確かめる。 */
     @Test
     void jobNotificationsKeepEachApplicantAndContent() {
-        NotificationRow first = unsentOf(applicant, 500, "一人目の内容", "APPROVED", NOW.minusSeconds(30));
-        NotificationRow second = unsentOf(newUser(), 700, "二人目の内容", "REJECTED", NOW.minusSeconds(20));
+        NotificationRow first =
+                unsentOf(applicant, approver, 500, "一人目の内容", "APPROVED", NOW.minusSeconds(30));
+        NotificationRow second =
+                unsentOf(newUser(), newUser(), 700, "二人目の内容", "REJECTED", NOW.minusSeconds(20));
 
         assertEquals(List.of(first, second), notifications.findAllDue(NOW));
     }

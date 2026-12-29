@@ -122,10 +122,11 @@ jdbc:postgresql:///<データベースの名前>?socketFactory=com.google.cloud.
 |---|---|---|
 | メール送信の API の鍵 | 渡す | 渡す |
 | データベースのパスワード | 渡す | 渡す |
-| 利用する人の一覧（送り先のメールアドレスとパスワードのハッシュを含む） | 渡す | 渡さない（知らせの送り先は、データベースから読む） |
+| 利用する人の一覧（メールアドレスとパスワードのハッシュを含む） | 渡す | 渡さない（ジョブは、利用する人の登録をしない） |
+| 知らせの宛先（`APP_MAIL_TO`。知らせを送る1つのメールアドレス） | 渡す | 渡す |
 
 - [Cloud Run の秘密の手引き](https://docs.cloud.google.com/run/docs/configuring/services/secrets)は、"Google recommends storing this sensitive information in a secret you create in Secret Manager." とし、環境変数で渡すときは "Environment variables are resolved at instance startup time, so if you use this method, Google recommends that you pin the secret to a particular version" としている。
-- 料金: [Secret Manager の料金](https://cloud.google.com/secret-manager/pricing)の無料の量は、請求アカウントごとに月 "Active secret versions | 6 versions"、"Access operations | 10,000 operations" である。秘密は3つである。古い版は消す（"Destroyed secret versions | Free"。無効にしただけの版は数えられる）。Cloud Run が環境変数として読むときに、読み出しの回数に数えられるかは、料金の資料に書かれていない。
+- 料金: [Secret Manager の料金](https://cloud.google.com/secret-manager/pricing)の無料の量は、請求アカウントごとに月 "Active secret versions | 6 versions"、"Access operations | 10,000 operations" である。秘密は4つである。古い版は消す（"Destroyed secret versions | Free"。無効にしただけの版は数えられる）。Cloud Run が環境変数として読むときに、読み出しの回数に数えられるかは、料金の資料に書かれていない。
 
 ## 外へのつなぎ
 

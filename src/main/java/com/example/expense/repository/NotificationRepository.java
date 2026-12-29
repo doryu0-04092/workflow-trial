@@ -27,7 +27,8 @@ public interface NotificationRepository {
 
     /** 番号の合う未送信の知らせを読む。 */
     @Select("""
-            SELECT n.application_id, a.amount, a.content, a.status AS result, u.email AS recipient_email,
+            SELECT n.application_id, a.amount, a.content, a.status AS result, a.applicant_id,
+                   u.display_name AS applicant_name, a.handled_by AS approver_id,
                    h.display_name AS approver_name, a.handled_at
             FROM notifications n
             JOIN applications a ON a.id = n.application_id
@@ -42,7 +43,8 @@ public interface NotificationRepository {
      * から、指定の件数まで読む。指定の申請の知らせは除く。
      */
     @Select("""
-            SELECT n.application_id, a.amount, a.content, a.status AS result, u.email AS recipient_email,
+            SELECT n.application_id, a.amount, a.content, a.status AS result, a.applicant_id,
+                   u.display_name AS applicant_name, a.handled_by AS approver_id,
                    h.display_name AS approver_name, a.handled_at
             FROM notifications n
             JOIN applications a ON a.id = n.application_id
@@ -57,7 +59,8 @@ public interface NotificationRepository {
 
     /** 次に送る時刻が指定の時刻以前の未送信の知らせを、古いものから順に、すべて読む。 */
     @Select("""
-            SELECT n.application_id, a.amount, a.content, a.status AS result, u.email AS recipient_email,
+            SELECT n.application_id, a.amount, a.content, a.status AS result, a.applicant_id,
+                   u.display_name AS applicant_name, a.handled_by AS approver_id,
                    h.display_name AS approver_name, a.handled_at
             FROM notifications n
             JOIN applications a ON a.id = n.application_id
