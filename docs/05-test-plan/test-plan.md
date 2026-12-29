@@ -195,10 +195,10 @@ Cloud Run に載せないと確かめられないことと、責任者が画面�
 | 確かめること | 境目の前後 |
 |---|---|
 | 続けて失敗してログインできない15分 | 14分59秒ではログインできず、15分00秒でできる |
-| しばらく操作しないときの30分 | 29分59秒ではログインの状態が残り、30分00秒で消える |
+| しばらく操作しないときの30分 | 29分59秒ではログインの状態が使え、30分00秒で使えなくなる |
 | 知らせ直し | 前の状態を残したまま、時計だけを10分ずつ進める（10分の区切り）。1回目から7回目まで毎回正しく動き、7回目のあとに「送れない」になる |
 
-- 本当の時間での確かめは、完成の前に1回通して行う（知らせ直しは、下の公開の前の確認の 2 で、Cloud Run の上に1時間ほど置いて確かめる）。
+- 本当の時間での確かめは、完成の前に1回行う（知らせ直しは、下の公開の前の確認の 2 で、Cloud Run の上で送り直しを1回見る。合計7回のあとに「送れない」になることは、時計を進めるテストで確かめる）。
 - 時計を進める作りが、部品（Spring Session）が持つ30分の期限にも効くかは、実装のときに確かめる。
 
 ### W-2: ログインの照合にかかる時間
@@ -305,9 +305,11 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 ### 確認すること
 
 1. **画面で通す。** 責任者が、画面で「申請 → 承認 → メールが届く」を通す。決めた宛先（試験用のアドレスにする）に届くことと、本文でだれの申請かが分かることを確かめる（試運転の終わりの条件）。「だれでも呼べる」を切った状態で、責任者が画面に入る方法は、下の「切った状態のアプリへの入り方」による。
-2. **送れなかった知らせが「送れない」になる。** 届けられない宛先（example.com のアドレス。説明の例に使うために予約されたドメイン）を持つ利用する人を1人入れ、その人の申請を承認する。メール送信のサービスが拒むので、知らせ直しが行われ、合計7回のあとに「送れない」になることを、記録で確かめる。承認そのものは成立している。本当の時間で通して確かめるので、1時間ほど置く。
-   - この利用する人の最初のパスワードは、ほかの人と同じく、推測しにくい人ごとに違う値にする。役割は申請者だけにする。
-   - 次のことは受け入れる。この利用する人は、データベースから消せない（人を消す手段を作らないため）。7回送り終えるまで約1時間かかる。試運転の終わりに、Google Cloud のものはまとめて消す。
+2. **届かなかった知らせを送り直す。** 次の順で、送り直しを1回見る。
+   - 画面のサービスの側の知らせの宛先だけを、一時的に、形は正しいが届けられないアドレス（説明の例に使うために予約された `example.com` のアドレス）にする。ジョブの側の宛先は変えない。
+   - 申請を1件承認し、知らせを1回失敗させる。承認そのものは成立する。知らせを送れなかったことは、記録で確かめる。
+   - 宛先を戻し、戻ったことを、設定の読み戻しで確かめる。見るのは、秘密の名前と版だけで、値は見ない。
+   - 宛先が戻ったことを確かめてから、失敗させた時刻の次の10分の区切りを過ぎたあとに、Cloud Scheduler（ジョブを起こす仕組み）の予定を手で実行して、ジョブを起こす。知らせが、決めた宛先に届くことを確かめる。Cloud Scheduler がジョブを起こせることの確かめを兼ねる。
 3. **守りの確認。** 相談役が行って、報告する。
    - 応答のヘッダー（応答に付く指定）。HSTS、Content-Security-Policy、ログインの状態の Cookie の Secure・HttpOnly・SameSite=Lax が付いていること。確かめ方は、下の「応答のヘッダーの確かめ方」による。
    - 暗号化していないアドレス（`http://`）で開いても、暗号化したアドレス（`https://`）に移ること。確かめ方は、下の「応答のヘッダーの確かめ方」による。
@@ -315,25 +317,31 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
    - 記録が Cloud Logging（記録をためるサービス）に残ること。
    - ジョブを、だれでも起こせる状態でないこと。
    - Google Cloud の守りの設定。設定を読み戻して、次の3つを確かめる（値は[構成図](../04-design/architecture.md)のとおり）。
-     - Cloud SQL（データベース）の許可するネットワーク（データベースの外からつないでよいネットワーク）が、1つも登録されていないこと。
-     - 3つのアカウント（アプリ用、ジョブ用、Scheduler 用）の役割が、構成図の「アカウントと役割」の表のとおりであること。アプリ用とジョブ用のアカウントに、ジョブを起こす権限がないことも確かめる。
+     - 2つのアカウント（アプリ用、Scheduler 用）の役割が、構成図の「アカウントと役割」の表のとおりであること。アプリ用のアカウントにジョブを起こす権限がないことと、Scheduler 用のアカウントの権限がこのジョブ1つを起こすものだけであること（プロジェクトの全体に付いていないこと）も確かめる。
      - サービスとジョブに渡す秘密が、Secret Manager（秘密を預かるサービス）の版を固定した参照で、それぞれに要るものだけであること。
+     - 知らせの宛先の秘密が、サービスとジョブの両方に渡っていること。
 4. **載せ方の確認。** 資料と手元で分かったことは、[構成図](../04-design/architecture.md)の「公開の前に確かめること」にある。Cloud Run の上では、次を確かめる。
    - ジョブが、サービスと同じアプリのまとまり（コンテナのイメージ。アプリを動かすのに要るものをひとまとめにしたもの）で実行でき、終わること。
-   - サービスとジョブが、Cloud SQL につながること。
+   - サービスとジョブが、Neon（データベース）につながること。
    - ジョブの実際の料金のかかり方（請求の画面）。
    - 設定を読み戻して、次を確かめる（値は[構成図](../04-design/architecture.md)のとおり）。
      - サービスの台の数の上限が、1台になっていること。
      - サービスとジョブが、同じイメージを使っていること。
      - 接続の数の上限が、サービスは 5、ジョブは 2 であること。
-     - 接続先の指定に、`cloudSqlRefreshStrategy=lazy` があること。
-     - データベースの大きさが、`db-f1-micro` であること。
-     - データベースのバックアップを取らない設定であること。
+     - サービスとジョブの接続先の指定が、直接の接続先で、`sslmode=verify-full` と `sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory` を含み、利用者とパスワードを含まないこと。読み戻した接続先の値は、Issue、プルリクエスト、資料、作業の記録に写さない。
+     - サービス、ジョブ、Cloud Scheduler の予定、Artifact Registry（コンテナのイメージの置き場所）の地域が、シンガポールであること。
+     - Cloud Scheduler の予定が1つで、時間帯が日本時間、時刻が1日1回の午前4時で、やり直しが0回であること。
+     - ジョブのやり直しの回数が3回、1回の実行の時間の上限が10分であること。
+   - Neon の側の設定は、責任者が画面で確かめる。
+     - 地域がシンガポールで、版が PostgreSQL 18 であること。
+     - プロジェクトに入れる人が、責任者だけであること。
+     - 責任者のアカウントで、2段階の確認が有効なこと。
+   - しばらく置いてデータベースが眠ったあと（無料プランは、5分使わないと眠る）の、最初の操作がエラーにならないことを確かめる。あわせて、サービスが接続を開いたままのときに、データベースが眠るかを見る。ジョブも、しばらく置いたあとに起こして、終わりの番号 0 で終わることを確かめる。
 5. **画面ごとの表示の決まり。**
    - 先に、手元で `./mvnw verify -Pscreen` を実行し、画面の自動テスト（T-4）を E2E テストと一緒に流す。手元で PostgreSQL を立て、T-4 の手順で取ったブラウザーを使う。これは、責任者が画面で触る（上の 1 と、この 5）より前に行う。失敗が1つでもあれば、公開に進まない。
    - 次に、責任者が、S-1〜S-5 の表示の決まり（例: 両方の役割を持つ人に、自分の申請の承認の操作を出さない）を、画面で触って確かめる。
 
-本物のメールは、この確認で決めた宛先（試験用のアドレス）へ送るときと、公開のあとに決めた宛先へ送るときだけ使う。一度失敗してあとで送れる流れは、本物では起こしにくいので、T-3 で確かめる（メール送信の偽の部品で、1回目を失敗させる）。
+本物のメールは、この確認で決めた宛先（試験用のアドレス）へ送るときと、公開のあとに決めた宛先へ送るときだけ使う（上の 2 の失敗させる1回は、メール送信のサービスが拒むので、届かない）。一度失敗してあとで送れる流れは、本物では上の 2 で1回見る。送り直しの細かい動き（回数、次に送る時刻、「送れない」になること）は、テスト（T-1、T-1b、T-3）で、メール送信の偽の部品を使って確かめる。
 
 ### 切った状態のアプリへの入り方
 
@@ -389,7 +397,7 @@ T-1 には、H2 を使う結合のテストも含めて書いている。画面�
 | 番号 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
 | N-1 | ログインした人だけが使える | T-1、T-3、T-4 | `AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`AuthFlowIntegrationTest.unlistedUrlsAreDenied`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape`、`ApplicationFlowIntegrationTest.forgedThenLoginThenRole`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`ApplicationFlowIntegrationTest.approverEntriesCheckForgedThenLoginThenRole`、`ApplicationFlowIT.forgedAndAnonymousDecisionsChangeNothing`、`ScreenFileIntegrationTest.unlistedFilesAreDenied`、`AccessScreenIT.anonymousMovesToLogin`、`AccessScreenIT.expiredSessionMovesToLogin` |
-| N-2 | やり取りの中身を暗号化する | T-5 | |
+| N-2 | やり取りの中身を暗号化する。データベースへの通信はインターネットを通るので、接続先の指定の暗号化も読み戻して確かめる | T-5 | |
 | N-3 | 知らせ直しを、決まった間隔で行う | T-1、T-3、T-5 | `NotificationServiceTest.nextSendAtIsFirstBoundaryStrictlyAfter`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationFlowIT.failsOnceThenSentByJob` |
 | N-4 | 続けて失敗するとログインできない。ログアウトと操作しないときに、ログインの状態を消す | T-1、T-3 | `LoginAttemptServiceTest.fifthFailureLocksAndResetsCount`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`SessionExpiryIntegrationTest.expiresAt30Minutes`、`AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.repeatedFailuresLockWithSameResponse`、`LoginFlowIT.sessionUnusedFor30MinutesIsNotAccepted`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 
@@ -435,7 +443,7 @@ T-1 には、H2 を使う結合のテストも含めて書いている。画面�
 | G-3 | ほかのサイトに応答を読ませない | T-1 | `AuthFlowIntegrationTest.securityHeadersAndNoCors` |
 | G-4 | 予期しないエラーで内部の情報を出さない | T-1、T-3 | `ErrorRecorderTest.writesTypeAndPlaceButNotMessage`、`LoginTimeIntegrationTest.failureToUpdateCountIsUnexpectedErrorAndMakesNoSession`、`ApplicationFlowIntegrationTest.handleFailureReturnsOnlyInquiryNumber`、`ApplicationFlowIT.handleFailureReturnsOnlyInquiryNumber` |
 | G-5 | 扱った承認者と日時を残す | T-1、T-1b、T-3 | `ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
-| G-6 | ログインの前の状態を大量に作られることは受け入れる（受け入れる理由である、中身が合言葉だけで、操作しなければ消えることを確かめる） | T-1 | `SessionExpiryIntegrationTest.stateBeforeLoginAlsoExpiresAndHoldsOnlyToken` |
+| G-6 | ログインの前の状態を大量に作られることは受け入れる（受け入れる理由のうち、中身が合言葉だけで、操作しなければ使えなくなることを確かめる） | T-1 | `SessionExpiryIntegrationTest.stateBeforeLoginAlsoExpiresAndHoldsOnlyToken` |
 | G-7 | わざと失敗を重ねてログインできなくする嫌がらせは受け入れる（ログインできない間の失敗で期限が延びず、期限のあとはログインできることを確かめる） | T-1、T-3 | `LoginAttemptServiceTest.lockedDoesNotChangeAnything`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`LoginFlowIT.repeatedFailuresLockWithSameResponse` |
 | G-8 | 操作の記録を残す。記録に書かないもの（パスワード、合言葉、ログインの状態の番号、API の鍵、メールアドレス、申請の内容、打ち込まれたログインの名前、起動を止めるときの利用する人の一覧の中身）が記録に出ないことは、記録を捕まえて確かめる。知らせの記録に、表示の名前と金額が出ないことも確かめる | T-1、T-3、T-5 | `OperationLogTest.writesUserNumberAndOperation`、`AuthFlowIntegrationTest.operationsAreRecordedWithoutSecrets`、`StartupIntegrationTest.brokenItemStopsStartupWithoutLoggingContent`、`StartupIntegrationTest.unreadableListStopsStartupWithoutLoggingContent`、`OperationLogTest.writesApplicationOperations`、`SecurityErrorHandlersTest.unreadableNumberIsNotWritten`、`ApplicationFlowIntegrationTest.operationsAreRecordedWithoutContentOrTypedText`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIT.deniedRequestsChangeNothing`、`OperationLogTest.writesDecisionOperations`、`ApplicationFlowIntegrationTest.decisionOperationsAreRecorded`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationFlowIT.forgedAndAnonymousDecisionsChangeNothing`、`OperationLogTest.writesNotificationOperations`、`NotificationFlowIntegrationTest.logsResultsWithoutAddressOrContent`、`NotificationFlowIT.approveAndRejectSendNotification`、`MailSwitchIntegrationTest.keyValueIsNotLogged`、`OperationLogTest.writesOversizedOperations`、`RequestSizeLimitFilterTest.declaredOverLimitIsRefusedWithoutReading`、`ApplicationFlowIT.applicationBodyLimit` |
 
@@ -444,8 +452,8 @@ T-1 には、H2 を使う結合のテストも含めて書いている。画面�
 | 決めること | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
 | ログインの失敗 | 続けて5回で15分ログインできない。成功で回数が0に戻る。ログインできない間の失敗は数えない | T-1、T-3 | `LoginAttemptServiceTest.fourthFailureCounts`、`LoginAttemptServiceTest.fifthFailureLocksAndResetsCount`、`LoginAttemptServiceTest.lockedDoesNotChangeAnything`、`LoginAttemptServiceTest.deadlineItselfIsNotLocked`、`LoginTimeIntegrationTest.locksForFifteenMinutesAfterFiveFailures`、`LoginTimeIntegrationTest.successResetsFailureCount`、`LoginFlowIT.repeatedFailuresLockWithSameResponse`、`LoginFlowIT.concurrentFailuresAreCountedOneByOne` |
-| しばらく操作しないとき | 30分でログインの状態が消える。画面のファイルの読み込みでは延びず、API の呼び出しで延びる | T-1、T-3 | `SessionExpiryIntegrationTest.remainsAt29Minutes59Seconds`、`SessionExpiryIntegrationTest.expiresAt30Minutes`、`LoginFlowIT.sessionUnusedFor30MinutesIsNotAccepted`、`ScreenFileIT.loggedInReadingScreenFilesDoesNotTouchSession` |
-| 知らせ直し | 10分ごと、6回まで（合計7回） | T-1、T-1b、T-5 | `NotificationServiceTest.failureWritesNextTimeAndRecordsGivingUp`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationRepositoryIT.writesResults` |
+| しばらく操作しないとき | 30分でログインの状態が使えなくなる。画面のファイルの読み込みでは延びず、API の呼び出しで延びる | T-1、T-3 | `SessionExpiryIntegrationTest.remainsAt29Minutes59Seconds`、`SessionExpiryIntegrationTest.expiresAt30Minutes`、`LoginFlowIT.sessionUnusedFor30MinutesIsNotAccepted`、`ScreenFileIT.loggedInReadingScreenFilesDoesNotTouchSession` |
+| 知らせ直し | 6回まで（合計7回）。次に送る時刻は、10分の区切り | T-1、T-1b、T-5 | `NotificationServiceTest.failureWritesNextTimeAndRecordsGivingUp`、`NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationRepositoryIT.writesResults` |
 | パスワードの照合を同時に行う数 | 4件まで。超えた分は待つ | T-1 | `LimitedPasswordEncoderTest.atMostFourRunAtOnce`、`LimitedPasswordEncoderTest.permitIsReturnedWhenMatchingThrows` |
 | Cloud Run のサービスの台の数の上限 | 1台（設定を読み戻す） | T-5 | |
 | ログインしてからの最長の時間 | 置かない。操作を続けている間は、ログインの状態が続く | T-1 | `SessionExpiryIntegrationTest.noMaximumLifetimeWhileUsed` |
@@ -453,14 +461,16 @@ T-1 には、H2 を使う結合のテストも含めて書いている。画面�
 | 内容の長さの上限 | 200文字は受け付け、超えると E-7 | T-1、T-1b、T-3 | `ApplicationServiceTest.acceptsBoundaries`、`ApplicationSchemaIT.rejectsInvalidValues`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationFlowIntegrationTest.rejectsInvalidInput` |
 | アプリが一緒に送る数の上限 | 5件まで。残りは捨てない。ジョブはすべて送る | T-1、T-1b | `NotificationServiceTest.sendsNewOneFirstThenOthers`、`NotificationServiceTest.jobSendsEveryDueOnceAndContinuesAfterFailure`、`NotificationFlowIntegrationTest.sendsUpToFiveOldestDueWithNewOne`、`NotificationRepositoryIT.readsDueInOrder` |
 | 要求の本文の上限 | 5,120 バイトは通し、5,121 バイトから E-9。バイトの数で数える。大きさを知らせない送り方も同じ境目。ログインと申請は、上限ちょうどの大きさなら断られない。承認と却下は、上限の中の本文を無視する | T-1、T-3 | `RequestSizeLimitFilterTest.declaredWithinLimitPassesAsIs`、`RequestSizeLimitFilterTest.unknownLengthWithinLimitIsPassedOn`、`LoginFlowIT.onlyDeclaredLengthReachesTheApplication`、`ApplicationFlowIntegrationTest.bodyWithoutLengthIsSavedAsSent`、`LoginFlowIT.loginBodyLimitIsCountedInBytes`、`ApplicationFlowIT.applicationBodyLimit`、`ApplicationFlowIT.decisionBodyLimit`、`ApplicationFlowIT.decisionIgnoresAnyBody` |
-| Cloud SQL の許可するネットワーク | 1つも登録しない（設定を読み戻す） | T-5 | |
+| 地域 | サービス、ジョブ、Cloud Scheduler の予定、Artifact Registry、Neon がシンガポール（設定の読み戻しと、Neon の画面） | T-5 | |
+| ジョブを起こす時刻 | 予定は1つで、1日1回、日本時間の午前4時。時間帯は日本時間（設定を読み戻す） | T-5 | |
+| ジョブのやり直しの回数と時間の上限 | やり直しは3回、1回の実行は10分まで。Cloud Scheduler の側のやり直しは0回（設定を読み戻す） | T-5 | |
 | サービスとジョブのイメージ | 同じイメージを使う（設定を読み戻す） | T-5 | |
 | データベースの接続の数の上限 | サービスは 5、ジョブは 2（設定を読み戻す） | T-5 | |
-| 接続先の指定 | `cloudSqlRefreshStrategy=lazy` がある（設定を読み戻す） | T-5 | |
-| データベースの大きさ | `db-f1-micro`（設定を読み戻す） | T-5 | |
-| データベースのバックアップ | 取らない（設定を読み戻す） | T-5 | |
-| アカウントと役割 | 3つのアカウントの役割が、構成図の表のとおり。アプリ用とジョブ用には、ジョブを起こす権限がない（設定を読み戻す） | T-5 | |
-| 秘密の渡し方 | サービスとジョブに、要る秘密だけを、Secret Manager の版を固定した参照で渡す（設定を読み戻す） | T-5 | |
+| 接続先の指定 | 直接の接続先で、`sslmode=verify-full` と `sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory` があり、利用者とパスワードがない（設定を読み戻す） | T-5 | |
+| データベースの版 | PostgreSQL 18（Neon の画面） | T-5 | |
+| Neon に入れる人 | プロジェクトに入れる人は責任者だけで、責任者のアカウントの2段階の確認が有効（Neon の画面） | T-5 | |
+| アカウントと役割 | 2つのアカウントの役割が、構成図の表のとおり。アプリ用には、ジョブを起こす権限がない。Scheduler 用の権限は、このジョブ1つを起こすものだけ（設定を読み戻す） | T-5 | |
+| 秘密の渡し方 | サービスとジョブに、要る秘密だけを、Secret Manager の版を固定した参照で渡す。知らせの宛先は、両方に渡す（設定を読み戻す） | T-5 | |
 
 ### 状態の移り方
 

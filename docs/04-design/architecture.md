@@ -9,21 +9,24 @@
 flowchart TB
     Browser["利用する人のブラウザー"]
 
-    subgraph GCP["Google Cloud（地域は東京）"]
+    subgraph GCP["Google Cloud（地域はシンガポール）"]
         Service["Cloud Run のサービス（画面と API）<br>だれでも呼べる、台の数の上限は1台<br>アプリ用のアカウントで動く"]
-        Scheduler["Cloud Scheduler（10分ごと）<br>Scheduler 用のアカウントで起こす"]
-        Job["Cloud Run のジョブ（知らせ直しと片付け）<br>ジョブ用のアカウントで動く"]
-        SQL[("Cloud SQL<br>PostgreSQL 18（Enterprise）<br>許可するネットワークは登録しない")]
+        Scheduler["Cloud Scheduler（1日1回、日本時間の午前4時）<br>Scheduler 用のアカウントで起こす"]
+        Job["Cloud Run のジョブ（知らせ直しと片付け）<br>アプリ用のアカウントで動く"]
+        Registry["Artifact Registry（コンテナのイメージの置き場所）"]
         Secret["Secret Manager（秘密の置き場所）"]
         Logging["Cloud Logging（記録をためる）"]
     end
 
+    Neon[("Neon（地域はシンガポール）<br>PostgreSQL 18、無料プラン<br>インターネットから届く場所にある")]
     Resend["Resend（メール送信のサービス）"]
 
     Browser -->|"HTTPS"| Service
     Scheduler -->|"ジョブを起こす"| Job
-    Service -->|"Cloud SQL Java Connector"| SQL
-    Job -->|"Cloud SQL Java Connector"| SQL
+    Registry -->|"コンテナのイメージ"| Service
+    Registry -->|"コンテナのイメージ"| Job
+    Service -->|"直接の接続先へ、暗号化した接続"| Neon
+    Job -->|"直接の接続先へ、暗号化した接続"| Neon
     Secret -->|"環境変数（版を固定）"| Service
     Secret -->|"環境変数（版を固定）"| Job
     Service -->|"HTTPS の API"| Resend
@@ -38,8 +41,9 @@ flowchart TB
 |---|---|
 | Cloud Run のサービス | 画面（HTML・CSS・JavaScript）と API を、サービス1つで配る。だれでも呼べる設定にする。システムを使えるのがログインした人だけであることは、アプリが確かめる。 |
 | Cloud Run のジョブ | 知らせ直しと、期限が切れたログインの状態の片付けだけをして終わる。 |
-| Cloud Scheduler | 10分ごと（毎時0分、10分、20分、30分、40分、50分）に、ジョブを起こす。 |
-| Cloud SQL | データベース。PostgreSQL 18、Enterprise。 |
+| Cloud Scheduler | 1日1回、日本時間の午前4時に、ジョブを起こす（下の「ジョブの起こし方とやり直し」）。 |
+| Neon | データベース（PostgreSQL を借りられる、Google Cloud の外のサービス）。PostgreSQL 18、無料プラン。[決定の記録 0006](../adr/0006-database.md) に、選んだ理由を書く。 |
+| Artifact Registry | コンテナのイメージの置き場所。 |
 | Secret Manager | 秘密を預かる。 |
 | Resend | 知らせのメールを送る。[決定の記録 0002](../adr/0002-mail-service.md) に、選んだ理由を書く。 |
 | Cloud Logging | アプリの記録をためる。 |
@@ -62,9 +66,11 @@ CI では、イメージが組み立てられることを確かめる（[テス�
 
 ## 地域
 
-Cloud Run のサービスとジョブ、Cloud Scheduler、Cloud SQL は、東京に置く。根拠は、利用する人が日本にいることだけである。
+Cloud Run のサービスとジョブ、Cloud Scheduler、Artifact Registry は、シンガポール（`asia-southeast1`）に置く。データベース（Neon）も、Neon のシンガポールの地域に置く。サービスとジョブをデータベースと同じ地域に置き、行き来の時間を短くするためである。
 
-PostgreSQL 18 は、Cloud SQL の既定の版である（[Cloud SQL の版の一覧](https://docs.cloud.google.com/sql/docs/db-versions)で、PostgreSQL 18 に "(default)" が付いている）。
+- Neon の地域の一覧（[Neon の地域](https://neon.com/docs/introduction/regions)）に、"AWS Asia Pacific (Singapore): aws-ap-southeast-1" がある。
+- Cloud Scheduler は、`asia-southeast1` で使える（[Cloud Scheduler の使える地域](https://docs.cloud.google.com/scheduler/docs/locations)）。[ジョブを決まった時刻に起こす手引き](https://docs.cloud.google.com/run/docs/execute/jobs-on-schedule)には、Scheduler の地域について "It does not need to match the region used for the Cloud Run job." とあるが、そろえて置く。
+- データベースは PostgreSQL 18 にする。テストで使う版（[決定の記録 0005](../adr/0005-test-database.md)）と同じである。[Neon の版の方針](https://neon.com/docs/postgresql/postgres-version-policy)には、"Neon currently supports Postgres 14, 15, 16, 17, 18, and 19." とある。
 
 ## サービスの台の数の上限
 
@@ -72,46 +78,67 @@ Cloud Run のサービスの台の数の上限は、1台にする（根拠なし
 
 ## データベースへのつなぎ方
 
-- アプリのサービスとジョブは、Cloud SQL Java Connector（Java から Cloud SQL につなぐ部品）でつなぐ。[Cloud Run から Cloud SQL につなぐ手引き](https://docs.cloud.google.com/sql/docs/postgres/connect-run)には、"Unix sockets are not natively supported in Java, so it is necessary to use the Cloud SQL Java Connector to connect." とある。
-- 内部だけの IP アドレスは、専用のネットワークの準備が要るので使わない。
-- データベースの外からつないでよいネットワーク（許可するネットワーク）は、1つも登録しない。
-- つなげるのは、Cloud SQL につなぐ役割（Cloud SQL Client）を付けたアカウント（アプリのサービスのアカウントと、ジョブのアカウント）だけとし、この部品を通してつなぐ。
-- つなぐ部品は、`postgres-socket-factory` を、版を固定して `pom.xml` に置く。接続先の指定に `socketFactory` がないとき（手元と CI）は働かないので、ふつうの PostgreSQL につなぐ形は変わらない。
+- アプリのサービスとジョブは、PostgreSQL につなぐドライバーで、Neon の直接の接続先（接続をまとめる中継を通さない接続先）につなぐ。専用のつなぐ部品は使わない。
+- [Neon の接続の説明](https://neon.com/docs/connect/connection-pooling)には、"Direct connections are typically used for schema migrations" とある。このアプリは、起動のときに表を作る道具（Flyway）を動かし、持つ接続の数も少ないので、直接の接続先を使う。
+- 通信は暗号化し、サーバーの証明書を確かめる（下の「接続先の指定の形」）。
+- データベースのパスワードは、Secret Manager に置く。
+- 手元と CI は、ふつうの PostgreSQL につなぐ。
 
 ### 接続先の指定の形
 
-接続先は、アプリやイメージに書かず、起動する環境から `SPRING_DATASOURCE_URL` で渡す。形は、[つなぐ部品の公式の説明](https://github.com/GoogleCloudPlatform/cloud-sql-jdbc-socket-factory/blob/main/docs/jdbc.md)のとおりで、次のようになる（`<…>` は、作ったものの名前に置き換える）。利用者とパスワードは、`SPRING_DATASOURCE_USERNAME` と `SPRING_DATASOURCE_PASSWORD` で渡す。
+接続先は、アプリやイメージに書かず、起動する側の設定 `SPRING_DATASOURCE_URL` で渡す。接続先の値は、Issue、プルリクエスト、資料、作業の記録には書かない。形は次のとおりである（`<…>` は置き換える）。利用者とパスワードは、`SPRING_DATASOURCE_USERNAME` と `SPRING_DATASOURCE_PASSWORD` で渡し、接続先の指定には含めない。
 
 ```text
-jdbc:postgresql:///<データベースの名前>?socketFactory=com.google.cloud.sql.postgres.SocketFactory&cloudSqlInstance=<接続名>&cloudSqlRefreshStrategy=lazy
+jdbc:postgresql://<直接の接続先>/<データベースの名前>?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory
 ```
 
-- `cloudSqlRefreshStrategy=lazy` は、同じ説明の "When the connector runs in Cloud Run, App Engine Standard, or Cloud Functions, the connector should be configured to use the `lazy` refresh strategy instead of the default `background` strategy." による。
+- `sslmode=verify-full` は、暗号化してつなぎ、サーバーの証明書と名前を確かめる指定である。[PostgreSQL の JDBC ドライバーの説明](https://jdbc.postgresql.org/documentation/ssl/)には、"the server host name will be verified to make sure it matches the name stored in the server certificate." とある。
+- `sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory` は、証明書の確かめに使う部品の指定である。同じ説明には、"uses the default java SSLFactory." とある。
+- [Neon の安全なつなぎ方の説明](https://neon.com/docs/connect/connect-securely)には、"Neon recommends that you always use verify-full mode"、"Neon rejects connections that do not use SSL/TLS" とある。
+- この指定でつながることは、手元で確かめた。
+- 起動の記録（Cloud Logging）には、データベースの準備をする部品（Flyway）が接続先を出すことがある。利用者とパスワードは接続先に含めないので、受け入れる。
 
 ### 接続の数
 
 接続の部品（HikariCP）が持つ接続の数の上限は、環境変数 `SPRING_DATASOURCE_HIKARI_MAXIMUMPOOLSIZE` で、サービスを 5、ジョブを 2 にする（根拠なし。試運転の値）。
 
-- データベース（`db-f1-micro`）が受け付ける接続の数の初めの値は 25 である（[Cloud SQL のフラグ](https://docs.cloud.google.com/sql/docs/postgres/flags)の `max_connections` の表 "tiny (~0.5) | 25"）。
-- PostgreSQL は、そのうち 3 を管理者用に残すのが初めの値である（[接続の設定](https://www.postgresql.org/docs/18/runtime-config-connection.html)の `superuser_reserved_connections` "The default value is three connections."）。Cloud SQL 自身が使う接続の数は、確かめていない。
-- 接続の部品の上限の初めの値は、1台で 10 である（[HikariCP の説明](https://github.com/brettwooldridge/HikariCP)の `maximumPoolSize` "Default: 10"）。新しい版への切り替えでサービスの台が重なると、初めの値のままでは足りなくなりうる。上の値なら、サービスが2台重なり、ジョブが1つ動いていても、12 である。
+- 接続の部品の上限の初めの値は、1台で 10 である（[HikariCP の説明](https://github.com/brettwooldridge/HikariCP)の `maximumPoolSize` "Default: 10"）。上の値なら、新しい版への切り替えでサービスが2台重なり、ジョブが1つ動いていても、12 である。
+- Neon が受け付ける数に収まる。[Neon の接続の説明](https://neon.com/docs/connect/connection-pooling)には、"On a 0.25 CU compute (112 max_connections), your application can open about 105 direct connections." とある（CU は、Neon の計算の大きさの単位）。
+
+### データベースの守り
+
+- Neon は、インターネットから届く場所にある。接続先と利用者とパスワードを知っていればつなげて、中身を読み書きできる。利用する人の情報、役割、ログインの状態も含むので、ほかの人になりすますこともできる。
+- 接続元を絞る機能は、無料プランでは使えない（[Neon の IP Allow の説明](https://neon.com/docs/introduction/ip-allow) "IP Allow is a Neon Scale plan feature"）。これを受け入れる。
+- データベースのパスワードは、Secret Manager と、責任者の手元のほかには置かない。
+- 保存するときの暗号化について、[Neon の守りの説明](https://neon.com/docs/security/compliance)には、"All customer and sensitive data is encrypted using AES-256 encryption at rest." とある。
+- Neon のプロジェクトに入れる人は、責任者だけにする。責任者のアカウントは、2段階の確認を有効にする（アカウントの設定で有効にできる。[Neon の守りの確認の一覧](https://neon.com/docs/security/security-checklist)）。
 
 ### データベースの大きさと利用者の権限
 
-- データベースの大きさは、いちばん小さい構成（`db-f1-micro`）にする。[インスタンスの設定](https://docs.cloud.google.com/sql/docs/postgres/instance-settings)には、`db-f1-micro` と `db-g1-small` は SLA（止まらないことの約束）の対象でなく、試験と開発向けである旨がある。作る前に、費用と一緒にもう一度確かめる。
-- データベースの利用者の権限は、作ったときのままにする。[利用者の説明](https://docs.cloud.google.com/sql/docs/postgres/users)には、"When you create a built-in PostgreSQL user in Cloud SQL for PostgreSQL and don't assign any database roles, the user is granted the cloudsqlsuperuser role automatically." とある。
+Neon の無料プランを使う。量の上限は次のとおりである（引用は、[Neon のプランの説明](https://neon.com/docs/introduction/plans)）。
+
+| もの | 上限 | 使い切ったとき |
+|---|---|---|
+| 計算の時間 | "Free: 100 CU-hours/project/month (enough to run a 0.25 CU compute in a project for 400 hours/month)." | 次の期間か、有料にするまで、データベースにつなげない（"that project's compute is suspended until the next billing period or until you upgrade."） |
+| 保存の量 | "1 GB/project" | 場所の要る操作が失敗し、書き込みができない（"operations that need more space, such as inserts, updates, and index builds, fail"）。消す操作はでき、データは消えない |
+| 転送の量 | "Free: 5 GB per project per month" | 次の期間か、有料にするまで、データベースにつなげない（[転送の量の説明](https://neon.com/docs/introduction/network-transfer) "its compute is suspended"） |
+
+- 保存の量の上限が、プロジェクトごとかブランチ（Neon の中の、データベースの分かれた版）ごとかは、ページの中で書き方が分かれている。
+- 使わない時間が続くと、データベースは眠る（"Free: 5 min inactivity; cannot disable"）。起きるときの遅れは、[Neon のつなぐ時間の説明](https://neon.com/docs/connect/connection-latency)に "typically takes a few hundred milliseconds" とある。眠るときに、開いたままの接続がどうなるかは、確かめていない（公開の前の確認で見る）。
+- データベースの利用者は、Neon が初めに作るものを使う。そのプロジェクトのデータベースの全体を扱える強い権限を持つ（試運転では、標準のまま使う）。[Neon の利用者の説明](https://neon.com/docs/manage/roles)には、画面や API で作った利用者は `neon_superuser` の一員になり、"they inherit the privileges assigned to this role." とある。
 
 ## アカウントと役割
 
-アカウントは3つに分け、それぞれに最小の役割だけを付ける。
+アカウントは2つにし、それぞれに最小の役割だけを付ける。
 
 | アカウント | 使うもの | 付ける役割 |
 |---|---|---|
-| アプリ用 | Cloud Run のサービス | Cloud SQL Client。読む秘密に対する Secret Manager Secret Accessor |
-| ジョブ用 | Cloud Run のジョブ | Cloud SQL Client。読む秘密に対する Secret Manager Secret Accessor |
-| Scheduler 用 | Cloud Scheduler | ジョブを起こす権限だけ |
+| アプリ用 | Cloud Run のサービスとジョブ（共用） | 読む秘密に対する Secret Manager Secret Accessor |
+| Scheduler 用 | Cloud Scheduler | このジョブ1つを起こす権限だけ（プロジェクトの全体には付けない） |
 
-- ジョブを起こせるのは、Scheduler 用のアカウントだけとする。だれでも起こせる設定にしない。アプリ用とジョブ用のアカウントには、ジョブを起こす権限を付けない（Google Cloud のプロジェクトを管理する人の権限は、この決まりの外である）。
+- ジョブを起こせるのは、Scheduler 用のアカウントだけとする。だれでも起こせる設定にしない。アプリ用のアカウントには、ジョブを起こす権限を付けない（Google Cloud のプロジェクトを管理する人の権限は、この決まりの外である）。
+- アプリ用のアカウントは共用にするので、ジョブの側も、利用する人の一覧の秘密を読める権限を持つ。これを受け入れる。渡す秘密は、下の「秘密の置き場所と渡し方」のとおり、要るものだけにする。
+- データベースへは利用者とパスワードでつなぐので、データベースにつなぐための役割は付けない。
 - 画面のサービスは、だれでも呼べる設定にする。
 
 ## 秘密の置き場所と渡し方
@@ -130,12 +157,23 @@ jdbc:postgresql:///<データベースの名前>?socketFactory=com.google.cloud.
 
 ## 外へのつなぎ
 
-Cloud Run は、特別な設定がなくても外のインターネットに出られる（[固定の送信元アドレスの手引き](https://docs.cloud.google.com/run/docs/configuring/static-outbound-ip) "By default, Cloud Run workloads connect to external endpoints on the internet using a regional pool of dynamic IP addresses"）。
+Cloud Run は、特別な設定がなくても外のインターネットに出られる（[固定の送信元アドレスの手引き](https://docs.cloud.google.com/run/docs/configuring/static-outbound-ip) "By default, Cloud Run workloads connect to external endpoints on the internet using a regional pool of dynamic IP addresses"）。データベース（Neon）にも、インターネットを通ってつなぐ。
 
 ## 公開の期間とデータ
 
-- 公開は、期間を区切る。試し終わったら、データベースを含めて、Google Cloud のものを消す。
-- データベースのバックアップは取らない。
+- 公開の期間は決めない。確かめが終わったら閉じて、Google Cloud と Neon のものを消す。
+- データベースのバックアップは、こちらでは取らない。Neon の側に過去の版が残る範囲は、[Neon のプランの説明](https://neon.com/docs/introduction/plans)に "Free: 6 hours, up to 1 GB of changes" とある。
+
+## ジョブの起こし方とやり直し
+
+- Cloud Scheduler の予定は1つだけ使い、シンガポールに置く。ジョブを、1日1回、日本時間の午前4時に起こす（時刻に根拠はない）。
+- 予定の時間帯には、日本時間（`Asia/Tokyo`）を指定する。[予定の指定の説明](https://docs.cloud.google.com/scheduler/docs/configuring/cron-job-schedules)には、"The default time zone is UTC." とある。
+- ジョブのやり直しは3回、1回の実行の時間の上限は10分にする。どちらも Cloud Run の初めの値だが、はっきり指定する。
+  - [やり直しの回数の説明](https://docs.cloud.google.com/run/docs/configuring/max-retries): 初めの値は3で、0〜10を指定できる。"This setting applies per-task, not per-job."
+  - [時間の上限の説明](https://docs.cloud.google.com/run/docs/configuring/task-timeout): "By default, each task runs for a maximum of 10 minutes"（上限は、やり直しの1回ごとに当たる）。
+- Cloud Scheduler の側では、やり直さない（0回）。[やり直しの説明](https://docs.cloud.google.com/scheduler/docs/configuring/retry-jobs)には、"Default is 0." とある。
+- ジョブの側でやり直すのは、1日1回なので、データベースに一度つなげなかっただけで、次の日まで何もされないことを防ぐためである。
+- やり直しても、送れたことを書けた知らせは、もう一度送らない。送れたことを書けなかった知らせは、もう一度送り、2通以上届くことがある。届くのは決めた宛先だけなので、これを受け入れる（[決定の記録 0003](../adr/0003-notification-retry.md)）。
 
 ## ジョブの料金
 
@@ -143,17 +181,23 @@ Cloud Run は、特別な設定がなくても外のインターネットに出�
 
 - ジョブは、起こした台が動いていた時間の全体に料金がかかり、1回の実行は最低1分で数えられる（"Cloud Run jobs are billed at the Instance-based billing rate, for the entire lifetime of any instance started, with a minimum of 1 minute."）。
 - ジョブの無料の量は、月 240,000 vCPU 秒と 450,000 GiB 秒である（us-central1 の料金を基準にし、請求アカウントごとに合算する）。
-- CPU が 1 で、10分ごとに起こし、毎回1分以内に終わる場合、30日では 4,320回で 259,200 vCPU 秒となり、無料の量を少し超える。14日では 2,016回で 120,960 vCPU 秒となり、収まる。ジョブに割り当てる CPU とメモリーの量は、公開の手順で決める。
+- CPU が 1 で、1日1回起こし、毎回1分以内に終わる場合、30日では 1,800 vCPU 秒となり、無料の量の1%未満である。ただし、シンガポールは "Tier 2 pricing" の地域で、無料の量は "applied as a spending based discount using Tier 1 pricing." とされるので、秒数のままの換算にはならない。ジョブに割り当てる CPU とメモリーの量は、公開の手順で決める。
+- やり直した分の料金がどうなるかは、確かめていない。
+
+Cloud Scheduler の料金は、[Cloud Scheduler の料金](https://cloud.google.com/scheduler/pricing)に "Each Google billing account gets 3 jobs per month free."、"A job is not billed for individual executions." とある。使う予定は1つである。
 
 ## 公開の前に確かめること
 
 資料と手元で分かったことは、次のとおりである。
 
 - 同じイメージから、サービスも、ジョブ（要求を受けるサーバーを立てず、処理をして終わる）も起こせる。ジョブは、処理ができたら終了の番号 0、データベースにつなげないときは 0 でない番号で終わる（手元の Docker と、使い捨ての PostgreSQL で確かめた）。
+- 上の接続先の指定の形で、Neon につながること（手元で確かめた）。
 - ジョブの料金のかかり方（上の「ジョブの料金」。料金の資料による）。
 
 Cloud Run の上で、まだ確かめることは、次のとおりである。
 
 - ジョブが、サービスと同じイメージで実行でき、終わること。
-- サービスとジョブが、上の接続先の指定で Cloud SQL につながること（手元では確かめられない）。
+- サービスとジョブが、上の接続先の指定で Neon につながること。
+- Cloud Scheduler が、ジョブを起こせること。
+- データベースが眠ったあとの最初の操作が、エラーにならないこと。サービスが接続を開いたままのときに、データベースが眠るか。
 - ジョブの実際の料金（請求の画面）。
