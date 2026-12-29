@@ -1,15 +1,18 @@
-// 実行役（executor）と守りの実装役（guard-editor）の道具の呼び出しのうち、次の5種類を止める hook のスクリプト。
+// 実行役（executor）と守りの実装役（guard-editor）の道具の呼び出しのうち、次の3種類を止める hook のスクリプト。
 //   1. 外に出す操作（git push、gh）
-//   2. 作業やコミットを消す git の操作（git clean、git reset --hard など）
-//   3. 守りの仕組みのファイル（権限の設定、hook のスクリプト、各役の定義、役を順番に動かす手順のプログラム）と、
+//   2. 守りの仕組みのファイル（権限の設定、hook のスクリプト、各役の定義、役を順番に動かす手順のプログラム）と、
 //      その上のフォルダ、Git が無視するファイル（公開しないファイル）の書き込みや参照
 //      （外に出す前の検査や権限の設定、役自身を止める仕組みを、作業の途中で弱めないため）
-//   4. Google Cloud の道具（gcloud、bq、gsutil）の呼び出しと、そのログインの情報のフォルダの参照
-//   5. 実行役だけ: Git の記録と設定（.git の中、利用者ごとの Git の設定）を直接書き換える操作と、
+//   3. 実行役だけ: Git の記録と設定（.git の中、利用者ごとの Git の設定）を直接書き換える操作と、
 //      記録に入れないものの一覧（.gitignore）から、行を減らしたり守りを外したりする書き換え
 //      （Git の hook や設定から、外のプログラムを動かしたり、公開しないファイルを記録に入れたりしないため）
+// ここで見ないもの: 次の2つは、会話全体に掛けた守りが、どの役の操作でも止める（同じ見分けを2か所に置かないため）。
+//   作業やコミットを消す Git の操作（git clean、枝の強制削除など）: destructive-guard.js
+//   Google Cloud の道具の呼び出しと、そのログインの情報のフォルダの参照: gcloud-guard.js
+//   1 の「外に出す操作」は、destructive-guard.js も見るが、わざとここにも残す
+//   （あちらが役に通す、見るだけの gh の操作も、この2つの役には使わせないため）。
 // どの役かは、役の定義で hook を登録するときに、引数で渡す（executor か guard-editor）。渡されないときと、知らない値は止める。
-//   守りの実装役は、エージェントの仕組みを直すときだけに使う役なので、3 の扱いが実行役と違う:
+//   守りの実装役は、エージェントの仕組みを直すときだけに使う役なので、2 の扱いが実行役と違う:
 //   書けるのは、自分が動いている、分けた作業フォルダ（git worktree で作ったもの）の、守りの仕組みのファイルと、
 //   エージェントの動き方を決めるほかのファイル（CLAUDE.md と、Issue とプルリクエストの雛形）だけで、
 //   Bash は、通すと決めた形だけを通す。本来の作業フォルダの守りは、確かめる前の直しが全部の役に効くので、直させない。
@@ -40,9 +43,8 @@ function failClosed(error) {
 process.on('uncaughtException', failClosed);
 process.on('unhandledRejection', failClosed);
 
-// Google Cloud の道具の見分け方。読み込みに失敗しても止まるように、上の受け皿のあとで読み込む。
-const { findCloudCall, mentionsCredentialFolder } = require('./gcloud-detect.js');
 // 作業フォルダとパスの見分け方。壊す役の守りと同じものを使う。
+// 部品は、読み込みに失敗しても止まるように、上の受け皿のあとで読み込む。
 const guardPaths = require('./guard-paths.js');
 // コマンドの文面の分け方と、Git の呼び出しの読み方。会話全体の守り（destructive-guard.js）と同じものを使う。
 const {
@@ -66,10 +68,11 @@ function block(reason) {
 // コマンドの文面を、区間と語に分ける
 // ---------------------------------------------------------------
 // 区間の区切り（; & | 改行 ( ) `）で分け、区間ごとに、空白で分けた語の並びにして返す。
-// respectQuotes が true のときは、引用符の中の区切りと空白では分けない（-C "a b" のため）。
-// どちらの場合も、引用符そのものは語から取り除く（re''set が reset になる）。
+// 引用符の中の区切りと空白では分けない（"a b/c" のような、空白のあるパスのため）。引用符そのものは語から取り除く。
 // \ は Windows のパスの区切りなので、ここでは残す。
-function splitCommand(command, respectQuotes) {
+// 使うのは「2. 守りの仕組みのファイル」の判定だけ。前からの判定を変えないため、共通の部品（command-calls.js）の
+// 分け方には替えていない。
+function splitCommand(command) {
   const segments = [];
   let words = [];
   let cur = '';
@@ -88,11 +91,11 @@ function splitCommand(command, respectQuotes) {
   };
 
   for (const ch of command) {
-    if (respectQuotes && quote) {
+    if (quote) {
       if (ch === quote) quote = null;
       else cur += ch;
     } else if (ch === '"' || ch === "'") {
-      if (respectQuotes) quote = ch;
+      quote = ch;
       inWord = true; // 引用符は取り除く
     } else if (/[;&|\n()`]/.test(ch)) {
       flushSegment();
@@ -118,92 +121,7 @@ const publishRules = [
 ];
 
 // ---------------------------------------------------------------
-// 2. 作業やコミットを消す git の操作
-// ---------------------------------------------------------------
-const DESTRUCTIVE_REASON = '作業やコミットを消す操作は、' + ROLE_LABEL + 'では行いません';
-
-// 長いオプション（--force など）は、git では先頭の何文字かだけでも通る（--forc など）。
-// token が full の先頭部分で、min 文字以上なら、そのオプションとみなす。
-function isLong(token, full, min) {
-  return token.length >= min && full.startsWith(token);
-}
-
-// 短いオプションの並び（-df のように1つにまとめた形も含む）に、文字 ch が入っているか。
-// 「-」で始まり「--」で始まらない token だけを見る。
-function hasShort(token, ch) {
-  return /^-[^-]/.test(token) && token.includes(ch);
-}
-
-// 語が git の実行ファイルか。パス付き（/usr/bin/git、...\git.exe）でも、
-// 最後の名前が git か git.exe なら当たる。
-function isGitWord(word) {
-  const base = word.split(/[\\/]/).pop().toLowerCase();
-  return base === 'git' || base === 'git.exe';
-}
-
-// 1区間の語の並びから、git の呼び出しを探し、サブコマンドと、その後ろの引数に分けて返す。
-// git でなければ null。
-// git と サブコマンドの間の指定（-C フォルダ、-c 設定、--git-dir=… など）は読み飛ばす。
-function parseGit(words) {
-  const gi = words.findIndex(isGitWord);
-  if (gi < 0) return null;
-  // 語の中の \ は取り除いて比べる（re\set のような形のため）。
-  const tokens = words.slice(gi + 1).map((t) => t.replace(/\\/g, ''));
-  let i = 0;
-  while (i < tokens.length && tokens[i].startsWith('-')) {
-    // 値を次の token にとるオプション。--git-dir=x のように = でつなぐ形は1つの token なので読み飛ばすだけでよい。
-    if (/^(-C|-c|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--config-env)$/.test(tokens[i])) {
-      i += 2;
-    } else {
-      i += 1;
-    }
-  }
-  if (i >= tokens.length) return null;
-  return { sub: tokens[i].toLowerCase(), args: tokens.slice(i + 1) };
-}
-
-// git のサブコマンドと引数から、作業やコミットを消す操作かを判定する。
-function isDestructiveGit(sub, args) {
-  switch (sub) {
-    case 'clean':
-      // 追跡していないファイルを消す。-n（試しのみ）でも使わせない。
-      return true;
-    case 'reset':
-      return args.some((a) => isLong(a, '--hard', 4));
-    case 'update-ref':
-      // 参照（ブランチなど）の削除。-d / --delete
-      return args.some((a) => hasShort(a, 'd') || isLong(a, '--delete', 3));
-    case 'reflog':
-      return args.includes('expire');
-    case 'gc':
-      // --prune と --prune=… の両方。--no-prune は先頭が違うので当たらない。
-      return args.some((a) => a.startsWith('--prune'));
-    case 'branch': {
-      const remove = args.some((a) => hasShort(a, 'd') || hasShort(a, 'D') || isLong(a, '--delete', 3));
-      // -D は「-d --force」と同じ意味。
-      const force = args.some((a) => hasShort(a, 'f') || hasShort(a, 'D') || isLong(a, '--force', 6));
-      const forceDelete = args.some((a) => hasShort(a, 'D'));
-      return forceDelete || (remove && force);
-    }
-    default:
-      return false;
-  }
-}
-
-function checkDestructiveGit(command) {
-  // 引用符を守る見方と、守らない見方の両方で見る。
-  // 守る見方は -C "a b" のような空白入りの指定のため、守らない見方は "…$(git clean)…" のような
-  // 引用符の中に入った呼び出しのため。
-  for (const respectQuotes of [true, false]) {
-    for (const words of splitCommand(command, respectQuotes)) {
-      const g = parseGit(words);
-      if (g && isDestructiveGit(g.sub, g.args)) block(DESTRUCTIVE_REASON);
-    }
-  }
-}
-
-// ---------------------------------------------------------------
-// 3. 守りの仕組みのファイルと、Git が無視するファイル（公開しないファイル）
+// 2. 守りの仕組みのファイルと、Git が無視するファイル（公開しないファイル）
 // ---------------------------------------------------------------
 const PROTECTED_REASON = '守りの仕組みのファイルと、公開しないファイルは、実行役では変えません';
 const IGNORED_REASON = '公開しないファイルは、守りの実装役では扱いません';
@@ -280,7 +198,7 @@ function looksLikePath(word) {
 function checkProtectedInCommand(command) {
   if (!IS_GUARD_EDITOR && PROTECTED_NAME_TEXT.test(command)) block(PROTECTED_REASON);
   const seen = new Set();
-  for (const words of splitCommand(command, true)) {
+  for (const words of splitCommand(command)) {
     for (const word of words) {
       // --opt=パス や リダイレクト（>パス）の形も見るため、= < > でも分ける。
       for (const part of word.split(/[=<>]/)) {
@@ -294,7 +212,7 @@ function checkProtectedInCommand(command) {
 }
 
 // ---------------------------------------------------------------
-// 5. 実行役だけの決まり: Git の記録と設定、記録に入れないものの一覧
+// 3. 実行役だけの決まり: Git の記録と設定、記録に入れないものの一覧
 // ---------------------------------------------------------------
 const GIT_RECORD_REASON = 'Git の記録と設定（.git の中、利用者ごとの Git の設定）は、実行役では直接扱いません';
 const GIT_CONFIG_REASON = 'Git の設定と、つなぎ先（git config、git remote）は、実行役では読むだけです';
@@ -564,13 +482,8 @@ process.stdin.on('end', () => {
     for (const rule of publishRules) {
       if (rule.pattern.test(command) || rule.pattern.test(stripped)) block(rule.reason);
     }
-    checkDestructiveGit(command);
     checkProtectedInCommand(command);
     if (!IS_GUARD_EDITOR) checkGitRecordsInCommand(command);
-    // 4. Google Cloud の道具（見るだけの操作も含む）と、ログインの情報のフォルダ。
-    //    道具は呼び出しだけを止める（ブランチ名やコミットの文面に名前があるだけでは止めない）。
-    if (mentionsCredentialFolder(command)) block('gcloud がログインの情報を保存するフォルダは、' + ROLE_LABEL + 'では読みません');
-    if (findCloudCall(command)) block('Google Cloud の道具（gcloud、bq、gsutil）は、' + ROLE_LABEL + 'では使いません');
     if (IS_GUARD_EDITOR) checkGuardEditorCommand(input, command);
     process.exit(0);
   }
