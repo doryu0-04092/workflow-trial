@@ -1,10 +1,13 @@
-// 実行役（executor）と守りの実装役（guard-editor）の道具の呼び出しのうち、次の4種類を止める hook のスクリプト。
+// 実行役（executor）と守りの実装役（guard-editor）の道具の呼び出しのうち、次の5種類を止める hook のスクリプト。
 //   1. 外に出す操作（git push、gh）
 //   2. 作業やコミットを消す git の操作（git clean、git reset --hard など）
 //   3. 守りの仕組みのファイル（権限の設定、hook のスクリプト、各役の定義、役を順番に動かす手順のプログラム）と、
 //      その上のフォルダ、Git が無視するファイル（公開しないファイル）の書き込みや参照
 //      （外に出す前の検査や権限の設定、役自身を止める仕組みを、作業の途中で弱めないため）
 //   4. Google Cloud の道具（gcloud、bq、gsutil）の呼び出しと、そのログインの情報のフォルダの参照
+//   5. 実行役だけ: Git の記録と設定（.git の中、利用者ごとの Git の設定）を直接書き換える操作と、
+//      記録に入れないものの一覧（.gitignore）から、行を減らしたり守りを外したりする書き換え
+//      （Git の hook や設定から、外のプログラムを動かしたり、公開しないファイルを記録に入れたりしないため）
 // どの役かは、役の定義で hook を登録するときに、引数で渡す（executor か guard-editor）。渡されないときと、知らない値は止める。
 //   守りの実装役は、エージェントの仕組みを直すときだけに使う役なので、3 の扱いが実行役と違う:
 //   書けるのは、自分が動いている、分けた作業フォルダ（git worktree で作ったもの）の、守りの仕組みのファイルと、
@@ -41,6 +44,10 @@ process.on('unhandledRejection', failClosed);
 const { findCloudCall, mentionsCredentialFolder } = require('./gcloud-detect.js');
 // 作業フォルダとパスの見分け方。壊す役の守りと同じものを使う。
 const guardPaths = require('./guard-paths.js');
+// コマンドの文面の分け方と、Git の呼び出しの読み方。会話全体の守り（destructive-guard.js）と同じものを使う。
+const {
+  everySegment, everyCall, commandOf, readGitCall, readOptions, isLongOption, commitMessageIndexes,
+} = require('./command-calls.js');
 
 // 登録で渡された役の名前と、止める理由の文に出す呼び名。
 // Object.create(null) は、toString などの元からある名前を持たない入れ物（知らない値が、たまたま当たらないようにする）。
@@ -287,6 +294,128 @@ function checkProtectedInCommand(command) {
 }
 
 // ---------------------------------------------------------------
+// 5. 実行役だけの決まり: Git の記録と設定、記録に入れないものの一覧
+// ---------------------------------------------------------------
+const GIT_RECORD_REASON = 'Git の記録と設定（.git の中、利用者ごとの Git の設定）は、実行役では直接扱いません';
+const GIT_CONFIG_REASON = 'Git の設定と、つなぎ先（git config、git remote）は、実行役では読むだけです';
+const GIT_ADD_REASON = '記録に入れないファイルを、強制でコミットの候補に入れる操作（git add -f）は、実行役では行いません';
+const IGNORE_LIST_REASON = '記録に入れないものの一覧（.gitignore）は、実行役では、Edit か Write で行を足すことだけができます';
+
+// .gitignore の名前が出てきてもよい Git の操作（読むだけのものと、コミットの候補に入れるもの）。
+const IGNORE_LIST_GIT = new Set([
+  'diff', 'log', 'show', 'status', 'ls-files', 'rev-parse', 'blame', 'grep', 'check-ignore', 'ls-tree', 'cat-file',
+  'add', 'stage',
+]);
+
+// パスを、区切った名前の並びにする。小文字にし、Windows が無視する終わりの . と空白、: の後ろ（別のデータの流れ）を落とす。
+function pathNames(p) {
+  return p.replace(/\\/g, '/').toLowerCase().split('/')
+    .map((name) => name.split(':')[0].replace(/[. ]+$/, ''))
+    .filter((name) => name !== '');
+}
+
+// パスを、書かれたままの名前の並びと、つなぎをたどった本当の場所の名前の並びにして返す。
+//   相対の書き方は、役が動いているフォルダを基準に読む。
+function writtenAndReal(p) {
+  return [pathNames(p), pathNames(guardPaths.resolveRealPath(guardPaths.toAbsolute(roleCwd, p)))];
+}
+
+// Git の記録か、利用者ごとの Git の設定か。
+//   .git という名前のもの（フォルダでも、分けた作業フォルダにあるファイルでも）とその中、.gitconfig、.config/git とその中。
+//   名前の全体で比べるので、.gitignore、.gitattributes、.github には当たらない。
+function isGitRecord(p) {
+  return writtenAndReal(p).some((names) => names.includes('.git') || names.includes('.gitconfig')
+    || names.some((name, i) => name === 'git' && names[i - 1] === '.config'));
+}
+
+// 記録に入れないものの一覧か（最後の名前が .gitignore）。
+function isIgnoreList(p) {
+  return writtenAndReal(p).some((names) => names[names.length - 1] === '.gitignore');
+}
+
+// 文面を行に分ける。空の行は意味を持たないので除く。改行の書き方の違いは、そろえてから比べる。
+function meaningfulLines(text) {
+  return text.replace(/\r\n/g, '\n').split('\n').filter((line) => line.trim() !== '');
+}
+
+// .gitignore への Edit・Write が、行を足すだけかを確かめる。ちがうときと、比べられないときは block する。
+//   ! で始まる行は、無視する決まりを取り消す行なので、増やさせない。
+function checkIgnoreListEdit(toolName, toolInput, filePath) {
+  const place = guardPaths.resolveRealPath(guardPaths.toAbsolute(roleCwd, filePath));
+  // 読めないときの例外は、受け皿が止める側に倒す。
+  const before = fs.existsSync(place) ? fs.readFileSync(place, 'utf8').replace(/\r\n/g, '\n') : '';
+  let after = null; // 書いたあとの中身。求められなければ null。
+  if (toolName === 'Write' && typeof toolInput.content === 'string') after = toolInput.content;
+  if (toolName === 'Edit' && typeof toolInput.old_string === 'string' && typeof toolInput.new_string === 'string') {
+    const oldText = toolInput.old_string.replace(/\r\n/g, '\n');
+    const newText = toolInput.new_string.replace(/\r\n/g, '\n');
+    const pieces = oldText === '' ? [] : before.split(oldText);
+    if (oldText === '' && before === '') after = newText; // 新しく作る形
+    // 置き換える文字が1か所だけか、すべて置き換える指定があるとき。
+    else if (pieces.length === 2 || (pieces.length > 2 && toolInput.replace_all === true)) after = pieces.join(newText);
+  }
+  if (after === null) block(IGNORE_LIST_REASON + '。書いたあとの中身を求められませんでした');
+
+  const beforeLines = meaningfulLines(before);
+  const afterLines = meaningfulLines(after);
+  // 前の行が、すべて同じ順番で残っているか。後ろの行を順に見て、前の行と同じなら、次の前の行に進む。
+  let kept = 0;
+  for (const line of afterLines) if (line === beforeLines[kept]) kept++;
+  const negations = (lines) => lines.filter((line) => line.startsWith('!')).length;
+  if (kept < beforeLines.length || negations(afterLines) > negations(beforeLines)) block(IGNORE_LIST_REASON);
+}
+
+// git config が、読むだけの形か。
+//   get と list は、操作のすぐ後ろにあるときだけ、読む形とみなす（ほかの場所では、設定の名前や値かもしれないため）。
+function isConfigRead(args) {
+  const { shorts, longs } = readOptions(args, 'f', ['--file', '--blob', '--type', '--default', '--comment', '--value', '--url']);
+  if (longs.some((name) => /^--(?:add|unset|replace|rename|remove|edit)/.test(name)) || shorts.has('e')) return false;
+  return args[0] === 'get' || args[0] === 'list' || shorts.has('l')
+    || longs.some((name) => ['--get', '--get-all', '--get-regexp', '--list'].includes(name));
+}
+
+// git remote が、読むだけの形か（一覧、-v、show、get-url）。
+function isRemoteRead(args) {
+  const { shorts, longs, rest } = readOptions(args);
+  if (rest.length > 0) return rest[0] === 'show' || rest[0] === 'get-url';
+  return [...shorts].every((letter) => letter === 'v') && longs.every((name) => name === '--verbose');
+}
+
+// 1区間の語に .gitignore が出るとき、その区間が、出てきてもよい Git の操作か。
+//   --output（結果をファイルに書き出す指定）が付いた形は、読むだけではない。
+function mayMentionIgnoreList(words) {
+  if (commandOf(words) !== 'git') return false;
+  const [call] = everyCall(words, new Set(['git']));
+  const git = readGitCall(call.args);
+  return git !== null && IGNORE_LIST_GIT.has(git.sub) && !git.args.some((arg) => arg.startsWith('--out'));
+}
+
+// 実行役の Bash のコマンドに、Git の記録と設定を直接扱う形がないかを調べる（読むだけでも止める）。
+//   シェルに渡す文字列の中と、置き換えて実行されるところも、同じに見る。
+function checkGitRecordsInCommand(command) {
+  for (const { words, targets } of everySegment(command, 'bash')) {
+    for (const call of everyCall(words, new Set(['git']))) {
+      const git = readGitCall(call.args);
+      if (git === null) continue;
+      if (git.sub === 'config' && !isConfigRead(git.args)) block(GIT_CONFIG_REASON);
+      if (git.sub === 'remote' && !isRemoteRead(git.args)) block(GIT_CONFIG_REASON);
+      if (git.sub === 'add' || git.sub === 'stage') {
+        const { shorts, longs } = readOptions(git.args, '', ['--chmod', '--pathspec-from-file']);
+        if (shorts.has('f') || longs.some((name) => isLongOption(name, '--force'))) block(GIT_ADD_REASON);
+      }
+    }
+    // コミットの文面は、名前が出るだけで止めないように、見ない。
+    const messages = commitMessageIndexes(words);
+    // --opt=パス や、文字列の中の書き出し（>パス）の形も見るため、= < > で分け、それぞれの全体を1つのパスとして読む。
+    const partsOf = (list) => list.flatMap((word) => word.split(/[=<>]/)).filter((part) => part !== '');
+    const read = partsOf(words.filter((_, n) => !messages.has(n)));
+    const written = partsOf(targets);
+    if ([...read, ...written].some(isGitRecord)) block(GIT_RECORD_REASON);
+    if (written.some(isIgnoreList) || (read.some(isIgnoreList) && !mayMentionIgnoreList(words))) block(IGNORE_LIST_REASON);
+  }
+}
+
+// ---------------------------------------------------------------
 // 守りの実装役だけの決まり
 // ---------------------------------------------------------------
 // 書ける場所。作業フォルダの一番上から見た位置で決める（途中に同じ名前を含むだけのパスは当たらない）。
@@ -418,7 +547,11 @@ process.stdin.on('end', () => {
     const filePath = toolInput && toolInput.file_path;
     if (typeof filePath !== 'string') block('hook の入力を読めませんでした');
     if (IS_GUARD_EDITOR) checkGuardEditorTarget(filePath);
-    else checkProtectedFile(filePath);
+    else {
+      checkProtectedFile(filePath);
+      if (isGitRecord(filePath)) block(GIT_RECORD_REASON);
+      if (isIgnoreList(filePath)) checkIgnoreListEdit(toolName, toolInput, filePath);
+    }
     process.exit(0);
   }
 
@@ -433,6 +566,7 @@ process.stdin.on('end', () => {
     }
     checkDestructiveGit(command);
     checkProtectedInCommand(command);
+    if (!IS_GUARD_EDITOR) checkGitRecordsInCommand(command);
     // 4. Google Cloud の道具（見るだけの操作も含む）と、ログインの情報のフォルダ。
     //    道具は呼び出しだけを止める（ブランチ名やコミットの文面に名前があるだけでは止めない）。
     if (mentionsCredentialFolder(command)) block('gcloud がログインの情報を保存するフォルダは、' + ROLE_LABEL + 'では読みません');
