@@ -34,11 +34,13 @@ public class CheckedCsrfTokenRepository implements CsrfTokenRepository {
         repository.setSessionAttributeName(ATTRIBUTE_NAME);
     }
 
+    /** 新しい合言葉を作る。作り方を変えないために、中の部品に任せる。 */
     @Override
     public CsrfToken generateToken(HttpServletRequest request) {
         return repository.generateToken(request);
     }
 
+    /** 合言葉をログインの状態に保存する(null なら消す)。読むときの確かめは要らないので、中の部品に任せる。 */
     @Override
     public void saveToken(CsrfToken token, HttpServletRequest request, HttpServletResponse response) {
         repository.saveToken(token, request, response);

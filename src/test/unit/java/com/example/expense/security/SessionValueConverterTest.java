@@ -193,6 +193,9 @@ class SessionValueConverterTest {
             loginJson("1", "\"a\"", "null", "[\"APPLICANT\"]"),
             loginJson("1", "\"a\"", "\"\"", "[\"APPLICANT\"]"),
             loginJson("1", "\"a\"", "\"\\udc00\"", "[\"APPLICANT\"]"),
+            // 名前: U+0000(PostgreSQL の文字の列に入れられない文字)を含む
+            loginJson("1", "\"a\\u0000\"", "\"b\"", "[\"APPLICANT\"]"),
+            loginJson("1", "\"a\"", "\"b\\u0000\"", "[\"APPLICANT\"]"),
             // 役割: 並びでない、空、知らない名前、数、重なり
             loginJson("1", "\"a\"", "\"b\"", "\"APPLICANT\""),
             loginJson("1", "\"a\"", "\"b\"", "null"),

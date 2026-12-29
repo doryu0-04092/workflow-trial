@@ -43,16 +43,19 @@ public class SessionValueConverter implements ConversionService {
         this.operationLog = operationLog;
     }
 
+    /** バイトの並びにする向きと、バイトの並びから組み立てる向きだけを、変えられると答える。 */
     @Override
     public boolean canConvert(Class<?> sourceType, Class<?> targetType) {
         return targetType == byte[].class || (sourceType == byte[].class && targetType == Object.class);
     }
 
+    /** 型の説明(TypeDescriptor)で聞かれたときも、型だけを見て同じ答えにする。 */
     @Override
     public boolean canConvert(TypeDescriptor sourceType, TypeDescriptor targetType) {
         return canConvert(sourceType.getType(), targetType.getType());
     }
 
+    /** 受け取る型だけを指定して値を変える。部品が呼ぶ形(下の convert)と同じ決まりで変える。 */
     // <T> は、呼ぶ側が指定した型で返す書き方
     @Override
     @SuppressWarnings("unchecked")

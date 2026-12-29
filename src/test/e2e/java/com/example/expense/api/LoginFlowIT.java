@@ -234,7 +234,8 @@ class LoginFlowIT {
 
     /**
      * 本物の PostgreSQL で、ログインした人の値を直列化した部品に書き換えても組み立てず、ログインしていない人と
-     * 同じになり、同じ Cookie のままログインし直せることを確かめる。
+     * 同じになり、同じ Cookie のままログインし直せることを確かめる。決まった形でログインの名前に U+0000
+     * (PostgreSQL の文字の列に入れられない文字)を入れた値でも、同じになることを確かめる。
      */
     @Test
     void rewrittenStateIsNotBuiltAndCanLoginAgain() throws Exception {
@@ -242,22 +243,28 @@ class LoginFlowIT {
         String name = register(password);
         Browser browser = new Browser();
         browser.login(name, password);
-        String cookie = browser.cookie;
         byte[] probe = SerializedProbe.resetAndSerialize();
-        assertEquals(1, jdbc.update("UPDATE spring_session_attributes SET attribute_bytes = ?"
-                + " WHERE attribute_name = 'SPRING_SECURITY_CONTEXT' AND session_primary_id ="
-                + " (SELECT primary_id FROM spring_session WHERE session_id = ?)", probe, browser.sessionId()));
+        // \\u0000 は、JSON の中で U+0000 を表す書き方
+        byte[] nulName = ("{\"kind\":\"loginUser\",\"id\":1,\"loginName\":\"a\\u0000\","
+                + "\"displayName\":\"b\",\"roles\":[\"APPLICANT\"]}").getBytes(StandardCharsets.UTF_8);
 
-        HttpResponse<String> refused = browser.get("/api/me");
+        for (byte[] value : List.of(probe, nulName)) {
+            String cookie = browser.cookie;
+            assertEquals(1, jdbc.update("UPDATE spring_session_attributes SET attribute_bytes = ?"
+                    + " WHERE attribute_name = 'SPRING_SECURITY_CONTEXT' AND session_primary_id ="
+                    + " (SELECT primary_id FROM spring_session WHERE session_id = ?)", value, browser.sessionId()));
 
-        assertEquals(401, refused.statusCode());
-        assertEquals("E-2", JsonPath.read(refused.body(), "$.code"));
-        assertTrue(!SerializedProbe.built());
-        browser.fetchToken();
-        assertEquals(cookie, browser.cookie);
-        assertEquals(200, browser.login(name, password).statusCode());
-        assertEquals(200, browser.get("/api/me").statusCode());
-        assertTrue(!SerializedProbe.built());
+            HttpResponse<String> refused = browser.get("/api/me");
+
+            assertEquals(401, refused.statusCode());
+            assertEquals("E-2", JsonPath.read(refused.body(), "$.code"));
+            assertTrue(!SerializedProbe.built());
+            browser.fetchToken();
+            assertEquals(cookie, browser.cookie);
+            assertEquals(200, browser.login(name, password).statusCode());
+            assertEquals(200, browser.get("/api/me").statusCode());
+            assertTrue(!SerializedProbe.built());
+        }
         // 同じ値を Java の初めの読み方で読めば印が立つので、このテストは危険を見つけられる
         SerializedProbe.readWithJavaDefault(probe);
         assertTrue(SerializedProbe.built());

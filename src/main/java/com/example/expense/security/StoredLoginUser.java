@@ -27,8 +27,8 @@ import tools.jackson.databind.node.ObjectNode;
  * ログインした人の保存の形。パスワードもそのハッシュも、入れる項目がない。
  *
  * @param id 利用する人の番号(1以上)
- * @param loginName ログインの名前(空でなく、100文字まで)
- * @param displayName 表示の名前(空でない。登録に長さの上限がないので、長さでは断らない)
+ * @param loginName ログインの名前(空でなく、100文字まで。U+0000 を含まない)
+ * @param displayName 表示の名前(空でなく、U+0000 を含まない。登録に長さの上限がないので、長さでは断らない)
  * @param roles 役割(1つ以上で、重なりがない)
  */
 record StoredLoginUser(long id, String loginName, String displayName, List<Role> roles) {
@@ -74,10 +74,15 @@ record StoredLoginUser(long id, String loginName, String displayName, List<Role>
         return Optional.of(new StoredLoginUser(id.longValue(), loginName.get(), displayName.get(), roles.get()));
     }
 
-    /** 空でなく、文字として壊れていない文字だけを返す。 */
+    /**
+     * 空でなく、文字として壊れておらず、U+0000 を含まない文字だけを返す。U+0000 は PostgreSQL の文字の列に
+     * 入れられず、ログインの名前を PRINCIPAL_NAME の列に書く保存が失敗するためである。
+     */
     private static Optional<String> text(JsonNode node) {
-        return StoredValues.text(node)
-                .filter(value -> !value.isEmpty() && !InputRules.hasUnpairedSurrogate(value));
+        return StoredValues.text(node).filter(value -> !value.isEmpty()
+                && !InputRules.hasUnpairedSurrogate(value)
+                // '\0' は U+0000 の書き方
+                && value.indexOf('\0') < 0);
     }
 
     /** 役割の並び。Role にある名前だけで、空と重なりは認めない。 */
