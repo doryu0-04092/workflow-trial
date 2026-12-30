@@ -38,6 +38,29 @@
             "onFailure": "block"
           }
         ]
+      },
+      {
+        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/loop-gate.js\"",
+            "onFailure": "block",
+            "timeout": 600
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/loop-finish.js\"",
+            "onFailure": "block",
+            "timeout": 600
+          }
+        ]
       }
     ]
   }
