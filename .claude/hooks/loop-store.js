@@ -5,7 +5,8 @@
 // 置き場所: 作業フォルダどうしで共有する Git の記録の下の agent-loop/（手元だけ。コミットには入らない）。
 //   index.txt               作業をまたぐ記録の一覧
 //   search-program.json     検索のプログラムの登録
-//   branches/、agents/      枝と依頼票の対応、役と依頼票の結び付け
+//   branches/、agents/      枝と依頼票の対応（片付けた印も）、役と依頼票の結び付け
+//   broken/                 作り直す前の壊れた記録と、終わって片付けた作業の記録。判定には使わない
 //   <Issue番号>/            作業ごとの記録
 //     index.txt             この作業の記録の一覧（1行に、中身の指紋と名前）
 //     ticket.json           依頼票。役が最初に読む
@@ -130,13 +131,30 @@ function loadShared() {
   return written.length === 0 ? [] : loadBook(dir, '作業をまたぐもの');
 }
 
-// 枝と依頼票の対応の一覧（{ branch, issue } の並び）。
+// 枝と依頼票の対応の一覧（{ branch, issue } の並び）。片付けた印（closed）より前に書かれた対応は除く。
+//   shared は、一覧の順に並んだ記録。壊れた記録から読めた分だけを渡すこともある（loop-cli.js の repair）。
 function branchList(shared = loadShared()) {
-  return shared.filter((r) => r.name.startsWith('branches/')).map((r) => r.data);
+  const found = new Map();
+  for (const { data } of shared.filter((r) => r.name.startsWith('branches/'))) {
+    if (data.closed) found.delete(data.branch);
+    else found.set(data.branch, data);
+  }
+  return [...found.values()];
+}
+
+// 枝と依頼票の対応の、記録の名前の頭。Issue の番号も入れるのは、片付けた枝を別の Issue で使うときに、前の記録を書き直さないため
+// （書き直すと、途中で落ちたときに、一覧と中身が合わなくなる）。
+function branchRecord(branch, issue) {
+  return 'branches/' + fingerprint(branch).slice(0, 16) + '-' + issue;
 }
 
 function addBranch(branch, issue) {
-  addRecord(storeDir(), 'branches/' + fingerprint(branch).slice(0, 16) + '.json', { branch, issue });
+  addRecord(storeDir(), branchRecord(branch, issue) + '.json', { branch, issue });
+}
+
+// 枝を、対応の一覧から外す。前の記録は消さず、片付けた印を足す（1つの追記で済むので、途中で落ちても、ほかの記録は読める）。
+function closeBranch(branch, issue) {
+  addRecord(storeDir(), branchRecord(branch, issue) + '-closed-' + randomName() + '.json', { branch, issue, closed: true });
 }
 
 // 登録した検索のプログラム（{ program, files: [{ file, hash }] }）。なければ null。
@@ -168,16 +186,19 @@ function finishBinding(agentId, binding) {
   addRecord(storeDir(), 'agents/' + fingerprint(agentId).slice(0, 16) + '-' + binding.id + '-done.json', { kind: 'done', id: binding.id });
 }
 
-// 終わりの確かめを通らずに消えた壊す役（途中で落ちたものなど）の結び付けを、{ data, finish } の並びで返す。
-//   finish は、その結び付けを終わらせる関数。
-function abandonedBreakers(state, shared) {
+// この作業の、まだ終わっていない結び付けのすべてを、{ data, finish } の並びで返す。finish は、その結び付けを終わらせる関数。
+function openBindings(state, shared) {
   const done = new Set(shared.filter((r) => r.data !== null && r.data.kind === 'done').map((r) => r.data.id));
-  return shared.filter((r) => r.name.startsWith('agents/') && r.data.kind === 'bound' && !done.has(r.data.id)
-    && r.data.role === 'breaker' && r.data.issue === state.issue)
+  return shared.filter((r) => r.name.startsWith('agents/') && r.data.kind === 'bound' && !done.has(r.data.id) && r.data.issue === state.issue)
     .map((r) => ({
       data: r.data,
       finish: () => addRecord(storeDir(), r.name.replace(/\.json$/, '-done.json'), { kind: 'done', id: r.data.id }),
     }));
+}
+
+// 終わりの確かめを通らずに消えた壊す役（途中で落ちたものなど）の結び付け。
+function abandonedBreakers(state, shared) {
+  return openBindings(state, shared).filter(({ data }) => data.role === 'breaker');
 }
 
 // ---------------------------------------------------------------
@@ -280,6 +301,11 @@ function usableReports(state, commit, role) {
   return state.ofKind('reports').filter((r) => r.data.usable && isSame(state, commit, r) && (role === undefined || r.data.role === role));
 }
 
+// 「重大な欠陥: あり」の報告のうち、責任者の許可を待っているもの。
+function waitingSerious(state, commit) {
+  return usableReports(state, commit).filter((r) => r.data.serious && !isAccepted(state, commit, 'serious', r));
+}
+
 // 壊す役の前後の比べで、食い違いがあり、元に戻したことの許可もまだない報告（「使えない」報告も含む）。
 //   食い違いは、作業フォルダや Git の設定に残っているもので、コミットや依頼票が変わっても消えない。
 //   そのため、どのコミットと依頼票のときの食い違いも、許可が出るまで残す。
@@ -324,6 +350,17 @@ function runResult(state, commit, kind) {
   if (found !== undefined) return { ...found.data, pos: found.pos };
   const age = Date.now() - fs.statSync(file).mtimeMs;
   return { status: age > RUN_LIMIT + RUN_GRACE ? 'died' : 'running', pos: -1 };
+}
+
+// 手元の CI か検索が、まだ動いているか。どのコミットのときに始めたものも見る（記録を片付けたあとに、結果が書き足されないようにするため）。
+function hasRunning(state) {
+  const dir = path.join(state.dir, 'runs');
+  const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => name.endsWith('.start')) : [];
+  return names.some((name) => {
+    const run = name.replace(/\.start$/, '');
+    const isDone = ['ci', 'search'].every((kind) => state.ofKind(kind).some((r) => r.data.run === run));
+    return !isDone && Date.now() - fs.statSync(path.join(dir, name)).mtimeMs <= RUN_LIMIT + RUN_GRACE;
+  });
 }
 
 const RUN_TEXT = {
@@ -479,9 +516,9 @@ function isAncestor(folder, first, second) {
 module.exports = {
   RUN_LIMIT, RUN_TEXT, ROLE_TEXT, INDEX,
   sleep, fingerprint, randomName, storeDir, issueDir, writeWhole, addRecord, readBook, loadBook,
-  loadShared, branchList, addBranch, searchProgram, openBinding, bind, finishBinding, abandonedBreakers,
+  loadShared, branchList, addBranch, closeBranch, searchProgram, openBinding, bind, finishBinding, openBindings, abandonedBreakers,
   roleOf, readTicket, ticketId, addToIssue, writeTicket, loadIssue, countFailures,
-  isSame, isFresh, isAccepted, usableReports, openMismatches, breakerFiles, cleanBreakerReport,
-  latestStart, runResult, lackingForPass, lackingForClean, lackingForRelease,
+  isSame, isFresh, isAccepted, usableReports, waitingSerious, openMismatches, breakerFiles, cleanBreakerReport,
+  latestStart, runResult, hasRunning, lackingForPass, lackingForClean, lackingForRelease,
   readTestLine, testClass, testsToRun, writeNow, hasCommit, isAncestor,
 };

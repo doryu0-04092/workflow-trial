@@ -6,6 +6,8 @@
 //   3. 役が依頼票を読んだときに、役と依頼票を結び付ける（入口）。確かめる役は、要る結果がそろうまで待たせるか、止める。
 //   4. 依頼票を読んでいない役が、依頼票のある作業フォルダと枝に書くことと、回数の上限に達したあとに作る役が書くことを止める。
 //   5. 相談役が外に出す前（プッシュとプルリクエストの作成）に、合格の記録がそろっているかを確かめる。
+//      送り先が origin でないものは、合格の記録があっても、依頼票が1つもなくても止める。
+//      守りの仕組みのファイルか CLAUDE.md が変わる変更は、合格の記録があっても、確認の画面を出す。
 //
 // 標準入力に JSON（tool_name、tool_input、cwd、役の中なら agent_id と agent_type）が渡される。返し方は次のとおり。
 //   終了コード 2: 止める（理由は標準エラー）
@@ -34,12 +36,12 @@ process.on('unhandledRejection', failClosed);
 
 const fs = require('fs');
 const { spawnSync } = require('child_process');
-const { everySegment, findCalls, readGitCall, commandOf, commitMessageIndexes, mayMatchName } = require('./command-calls.js');
+const { everySegment, findCalls, readGitCall, isLongOption, commitMessageIndexes, mayMatchName } = require('./command-calls.js');
 const { normalizeForCompare, isInside, resolveRealPath, toAbsolute, findWorkFolder } = require('./guard-paths.js');
-const { commonDir, runGit, git, resolveCommit, headOf, leftoverTests, factsOf } = require('./loop-diff.js');
+const { commonDir, runGit, git, splitNul, resolveCommit, headOf, leftoverTests, factsOf } = require('./loop-diff.js');
 const {
-  RUN_TEXT, sleep, storeDir, loadShared, branchList, openBinding, bind, abandonedBreakers, roleOf, addToIssue, loadIssue,
-  isFresh, usableReports, openMismatches, cleanBreakerReport, latestStart, runResult, lackingForRelease, writeNow,
+  RUN_TEXT, ROLE_TEXT, sleep, storeDir, loadShared, branchList, openBinding, bind, abandonedBreakers, roleOf, addToIssue, loadIssue,
+  isFresh, usableReports, waitingSerious, openMismatches, cleanBreakerReport, latestStart, runResult, lackingForRelease, writeNow,
 } = require('./loop-store.js');
 const { takeSnapshot, compareSnapshot } = require('./loop-snapshot.js');
 const { startRun } = require('./loop-ci.js');
@@ -95,12 +97,13 @@ function isReadOnlyBash(command) {
 }
 
 // 読むだけのコマンドか（PowerShell）。決めた命令だけで、書き出し、変数、まとまりのないもの。
+//   命令は、書かれたままの名前で比べる。場所や拡張子の付いたもの（./cat.ps1 など）は、同じ名前の別のプログラムなので、読むだけとみなさない。
 const POWERSHELL_READERS = new Set([
   'get-content', 'gc', 'cat', 'type', 'get-childitem', 'gci', 'ls', 'dir', 'select-string', 'test-path',
   'get-item', 'select-object', 'measure-object', 'sort-object', 'format-list', 'format-table', 'convertfrom-json',
 ]);
 function isReadOnlyPowerShell(command, segments) {
-  return segments !== null && !/[{}$&>()`]/.test(command) && segments.every(({ words }) => POWERSHELL_READERS.has(commandOf(words)));
+  return segments !== null && !/[{}$&>()`]/.test(command) && segments.every(({ words }) => POWERSHELL_READERS.has((words[0] || '').toLowerCase()));
 }
 
 // ---------------------------------------------------------------
@@ -108,7 +111,7 @@ function isReadOnlyPowerShell(command, segments) {
 // ---------------------------------------------------------------
 
 // 語の中に、記録の置き場所の名前があるか。名前の全体が同じときだけ当てる（枝の名前などの一部に当てないため）。
-//   .git の下を、* などでまとめて指す形も当てる（inGit: 文面のどこかに、.git の名前があるか）。
+//   .git の下を、* などでまとめて指す形も当てる（inGit: 文面のどこかに .git の名前があるか、今いるフォルダが .git の中か）。
 function namesStore(word, inGit) {
   return nameParts(word).some((part) => part === 'agent-loop' || (inGit && (/^\*+$/.test(part) || mayMatchName(part, 'agent-loop'))));
 }
@@ -117,8 +120,13 @@ function nameParts(word) {
 }
 
 function checkStoreCommand(call, cwd) {
-  const inGit = call.words.some((word) => nameParts(word).includes('.git'));
-  if (!call.words.some((word) => namesStore(word, inGit)) && !isInside(storeDir(), resolveRealPath(cwd))) return;
+  const here = resolveRealPath(cwd);
+  // .git の中にいるときは、文面に .git の名前が出ない。相対の書き方で、.git の全体を指す形（. や ..）も、記録を含むので当てる。
+  const isHereInGit = isInside(commonDir(), here);
+  const pointsAtGit = (word) => word !== '' && normalizeForCompare(toAbsolute(here, word)) === normalizeForCompare(commonDir());
+  const inGit = isHereInGit || call.words.some((word) => nameParts(word).includes('.git'));
+  const isNamed = call.words.some((word) => namesStore(word, inGit) || (isHereInGit && pointsAtGit(word)));
+  if (!isNamed && !isInside(storeDir(), here)) return;
   if (!call.isReadOnly()) block('確かめの記録の置き場所（agent-loop）は、読むだけにしてください。書くのは、決めた仕組みだけです');
 }
 
@@ -143,19 +151,31 @@ const FILE_GIT = new Set(['add', 'commit', 'mv', 'rm', 'restore', 'diff', 'show'
 
 const ACCEPT_TEXT = {
   security: 'セキュリティ確認役の「問題あり」か「要確認」を、直さずに通すこと',
-  serious: '報告された「重大な欠陥」を、直さずに通すこと',
   search: '公開してはいけないものの検索で見つかり、責任者に聞くとされたものを、そのまま通すこと',
   breaker: '壊す役が決めた場所のほかを変えたものを元に戻したとして、壊す役を動かし直すこと',
 };
+
+// 「重大な欠陥」を通す許可の説明。どの役の、何回目の報告のものかを、記録から読んで入れる（何を許すのかが、画面で分かるように）。
+//   許可を待っているものがなければ、許すものがないので止める。
+function seriousText(issue) {
+  const state = loadIssue(issue);
+  const waiting = waitingSerious(state, headOf(state.ticket.folder).commit);
+  if (waiting.length === 0) block('今のコミットには、許可を待っている「重大な欠陥」の報告がありません');
+  const names = new Set(waiting.map((r) => ROLE_TEXT[r.data.role] + '（' + r.data.round + '回目）'));
+  return [...names].join('、') + 'が報告した「重大な欠陥」を、直さずに通すこと';
+}
 
 // 確認の画面を出す操作と、何を許すことになるかの説明。ほかの操作は、何も決めない。
 const CONFIRM_TEXT = {
   change: ([issue]) => '#' + issue + ' の依頼の内容（完了条件や、直してよいファイルなど）を、作業の途中で変えることを許します。変える前の結果と合格は使えなくなり、回数は引き継ぎます',
   extend: ([issue]) => '#' + issue + ' の、合格にならなかった回数の上限を1つ延ばし、AI にもう1周直させることを許します',
-  accept: ([issue, what]) => '#' + issue + ' で、' + (ACCEPT_TEXT[what] || '決めていない種類のもの（' + what + '）を通すこと') + 'を許します。' + (what === 'breaker'
+  accept: ([issue, what]) => '#' + issue + ' で、' + (what === 'serious' ? seriousText(issue)
+    : ACCEPT_TEXT[what] || '決めていない種類のもの（' + what + '）を通すこと') + 'を許します。' + (what === 'breaker'
     ? '効くのは、これまでに見つかった食い違いのすべてです（今のコミットのものに限りません。このあとに見つかるものには効きません）'
     : '効くのは、今のコミットと今の依頼の内容だけです'),
   repair: ([issue]) => (issue === 'shared' ? '作業をまたぐ' : '#' + issue + ' の') + '壊れた記録を別の場所に残して、作り直すことを許します。結果と合格は引き継がず、読めない記録があれば、回数は上限に達したものとして扱います',
+  close: ([issue, number]) => '#' + issue + ' の確かめの記録を、終わった作業として片付けることを許します。動くのは、プルリクエスト（' + number
+    + '）がマージ済みで、枝とコミットが合格したものと同じときだけです。片付けると、結果、合格、回数は引き継がれず、この作業の枝に関わる止め方もなくなります',
   'search-program': ([program, ...files]) => '公開してはいけないものを探すプログラムとして ' + program + (files.length > 0 ? '（一緒に読むファイル: ' + files.join('、') + '）' : '') + ' を登録し、これからの確かめで動かすことを許します',
 };
 
@@ -380,6 +400,90 @@ function pullRequestArgs(args) {
   return args.slice(names[1][1] + 1);
 }
 
+// 送り先が origin かの確かめ。存在理由: 別の置き場所に送ると、合格の記録と、GitHub の自動の確認が見たものと違うところに出るため。
+//   どの形の文面でも見る（ほかのコマンドとつないだ形や、読み切れない形でも、送り先が origin と分からなければ止める）。
+
+const RELEASE_FORM = '。外に出せるのは origin だけです。「git push origin 枝」か「gh pr create --head 枝 --body-file ファイル」の形で、'
+  + 'ほかのコマンドとつながずに、単独で打ってください（別のフォルダは git -C で指す）';
+const UNREADABLE_REMOTE = '送り先が origin かを、文面と設定から見分けられません' + RELEASE_FORM;
+
+// 今いるフォルダを変える命令と、フォルダを変える指定。
+const MOVE_WORD = /^(?:cd|chdir|pushd|popd|set-location|push-location|pop-location|sl|-C)$/i;
+
+// git push の指定のうち、次の語を値に取るもの（= でつなぐ形は1つの語なので、読み飛ばすだけでよい）。
+const PUSH_VALUE_OPTIONS = ['--push-option', '--receive-pack', '--exec', '--recurse-submodules'];
+
+// git push の文面に書かれた送り先（位置で書いたものと、--repo の値）を、すべて集める。書いてなければ、空の並び。
+function writtenRemotes(args) {
+  const found = [];
+  let hasPlace = false; // 位置で書いた送り先を、もう見つけたか
+  let isOnlyNames = false; // -- の後ろか
+  for (let i = 0; i < args.length; i++) {
+    const word = args[i];
+    const name = word.split('=')[0];
+    if (isOnlyNames || !/^-./.test(word)) {
+      if (!hasPlace) found.push(word);
+      hasPlace = true;
+    } else if (word === '--') {
+      isOnlyNames = true;
+    } else if (isLongOption(name, '--repo')) {
+      found.push(name === word ? args[++i] || '' : word.slice(name.length + 1));
+    } else if (/^-(?!-)[^o]*o$/.test(word) || PUSH_VALUE_OPTIONS.some((full) => isLongOption(word, full))) {
+      i++; // 次の語は値
+    }
+  }
+  return found;
+}
+
+// 送り先を書かないプッシュの、送り先を決める設定の値の並び。読めないか、origin が決めてなければ null。
+//   見るのは branch.<枝>.pushRemote、remote.pushDefault、branch.<枝>.remote（公式の資料: git-config）。どれもなければ origin になる。
+//   どれが効くかには順番があるが、1つでも origin のほかを指していれば止めるので、すべてを返す。
+function configuredRemotes(folder) {
+  if (!fs.existsSync(folder) || resolveCommit(folder, 'HEAD') === null) return null;
+  const { branch } = headOf(folder);
+  const names = ['remote.pushDefault', ...(branch === null ? [] : ['branch.' + branch + '.pushRemote', 'branch.' + branch + '.remote'])];
+  // git config --get-all は、値がなければ 1、異常なら 2 以上で終わる。
+  const [origin, ...values] = ['remote.origin.url', ...names].map((name) => {
+    const { status, stdout } = runGit(folder, ['config', '--get-all', '-z', name]);
+    return status > 1 ? null : splitNul(stdout);
+  });
+  return origin === null || origin.length === 0 || values.includes(null) ? null : values.flat();
+}
+
+// 送り先が origin でないか、見分けられないときに、止める理由を返す。origin なら null。
+//   送り先の名前や URL は、文に出さない（URL には、ログインの情報が入ることがあるため）。
+function remoteProblem({ tool, args, before }, call, cwd, isSingle) {
+  if (tool === null) return UNREADABLE_REMOTE;
+  if (tool === 'gh') {
+    // --repo は、pr の前にも後ろにも書ける。-R は、値をつなげた形と、値を取らない短い指定とまとめた形もある。
+    if ([...before, ...args].some((word) => /^(?:-[defw]*R|--repo(?:=|$))/.test(word))) {
+      return 'プルリクエストを作る先のリポジトリを、--repo（-R）で変えることはできません' + RELEASE_FORM;
+    }
+    return headNames(args).some((name) => name.includes(':'))
+      ? 'プルリクエストの --head に、「持ち主:枝」の形は使えません' + RELEASE_FORM : null;
+  }
+  // git と push の間の指定のうち、-C のほか（その場で設定を変える -c など）は、送り先も変えられる。
+  if (before.some((word, i) => i % 2 === 0 && word !== '-C')) return UNREADABLE_REMOTE;
+  let remotes = writtenRemotes(args);
+  if (remotes.length === 0) {
+    const folder = pushFolder(before, cwd);
+    if (folder === null || call.segments === null || (!isSingle && call.words.some((word) => MOVE_WORD.test(word)))) return UNREADABLE_REMOTE;
+    remotes = configuredRemotes(path.resolve(folder));
+    if (remotes === null) return UNREADABLE_REMOTE;
+  }
+  return remotes.every((remote) => remote === 'origin') ? null : 'プッシュの送り先が、origin ではありません（書いた送り先か、設定で決めた送り先）' + RELEASE_FORM;
+}
+
+// git と push の間の指定から、プッシュするフォルダを求める。-C フォルダ のほかがあるか、場所が文面から決まらなければ null。
+function pushFolder(before, cwd) {
+  let folder = cwd;
+  for (let i = 0; i < before.length; i += 2) {
+    if (before[i] !== '-C' || before[i + 1] === undefined || /[$`~*]/.test(before[i + 1])) return null;
+    folder = toAbsolute(folder, before[i + 1]);
+  }
+  return folder;
+}
+
 // 出すコミットと枝を、文面から決める。決められなければ null。
 //   戻り値の1つずつは { commit, source: 手元の枝（枝でなければ null）, branch: 送り先の枝 }。
 
@@ -408,12 +512,18 @@ function pushedItems(args, folder) {
   return items.includes(null) ? null : items;
 }
 
+// gh pr create の --head（-H）の値の並び。-d などの、値を取らない短い指定とまとめた形（-dH）も読む。
+function headNames(args) {
+  return args.flatMap((word, i) => {
+    const found = /^(?:--head(?:=([\s\S]*))?|-[defw]*H([\s\S]*))$/.exec(word);
+    return found === null ? [] : [found[1] || found[2] || args[i + 1] || ''];
+  });
+}
+
 function pullRequestItems(args, folder) {
-  let branch = headOf(folder).branch;
-  for (let i = 0; i < args.length; i++) {
-    const found = /^(?:--head(?:=([\s\S]*))?|-H([\s\S]*))$/.exec(args[i]);
-    if (found !== null) branch = (found[1] || found[2] || args[i + 1] || '').split(':').pop();
-  }
+  if (args.some((word) => /^-[defw]+H/.test(word))) return null; // まとめた形は、見分けられないものとする
+  const names = headNames(args);
+  const branch = names.length > 0 ? names.pop() : headOf(folder).branch;
   const commit = !branch || /[$`]/.test(branch) ? null : resolveCommit(folder, 'refs/heads/' + branch);
   return commit === null ? null : [{ commit, source: branch, branch }];
 }
@@ -427,34 +537,46 @@ function sharesCommits(folder, state, commit) {
   return newOnes(commit).some((id) => own.has(id));
 }
 
+// 外に出す前に、合格していても責任者の確認が要るファイル（守りの仕組みのファイルと、開発の決まり）。
+//   差分の一覧（loop-diff.js の changedFiles）は、名前の変更を、消した名前と足した名前の2つに分けるので、元と先の両方が当たる。
+//   大文字と小文字は区別しない（Windows では、同じファイルを指すため）。フォルダそのものが、つなぎなどに替わった形も当てる。
+const GUARD_FILE = /^(?:\.claude|\.claude\/(?:hooks|agents|workflows)(?:\/.*)?|\.claude\/settings\.json|CLAUDE\.md)$/i;
+
 function checkRelease(call, cwd) {
   if (!/push|\bpr\b/i.test(call.command)) return;
   const shell = call.tool === 'PowerShell' ? 'powershell' : 'bash';
   const calls = [...findCalls(call.command, new Set(['git', 'gh']), shell)];
   const releases = calls.flatMap(({ tool, args, broken }) => {
-    if (tool === null) return [{ kind: 'unknown' }];
+    if (tool === null) return [{ kind: 'unknown', tool }];
     const found = tool === 'git' ? readGitCall(args) : pullRequestArgs(args);
     if (found === null || (tool === 'git' && found.sub !== 'push')) return [];
-    return [{ kind: broken ? 'unknown' : tool, args: tool === 'git' ? found.args : found, before: tool === 'git' ? args.slice(0, found.at - 1) : [] }];
+    // before は、操作の名前（push か、pr create）の前までの語。gh では、操作の名前も含む。
+    return [{
+      kind: broken ? 'unknown' : tool, tool, args: tool === 'git' ? found.args : found,
+      before: tool === 'git' ? args.slice(0, found.at - 1) : args.slice(0, args.length - found.length),
+    }];
   });
   if (releases.length === 0) return;
+
+  // 1つの命令だけの文面で、前に付く言葉や変数の代入も、書き出し（2>&1 の 1 は除く）もないものだけを見分ける。
+  const [release] = releases;
+  const isSingle = releases.length === 1 && call.segments !== null && call.segments.length === 1
+    && call.segments[0].words[0] === release.kind && call.segments[0].targets.every((target) => /^\d$/.test(target));
+
+  // 送り先は、依頼票や合格の記録があるかにかかわらず、すべての呼び出しで見る。
+  for (const one of releases) {
+    const problem = remoteProblem(one, call, cwd, isSingle);
+    if (problem !== null) block(problem);
+  }
 
   const entries = branchList();
   const smallFix = 'この変更は、順番の確かめ（合格の記録）を通していません。小さな修正として外に出してよいか確認してください';
   const unclear = () => (entries.length === 0 ? ask(smallFix) : block('どのコミットをどの枝に送るかを、文面から見分けられません。'
     + '「git push 送り先 枝」か「gh pr create --head 枝」を、ほかのコマンドとつながずに、単独で打ってください（別のフォルダは git -C で指す）'));
 
-  // 1つの命令だけの文面で、前に付く言葉や変数の代入も、書き出し（2>&1 の 1 は除く）もないものだけを見分ける。
-  const [release] = releases;
-  const isSingle = releases.length === 1 && call.segments !== null && call.segments.length === 1
-    && call.segments[0].words[0] === release.kind && call.segments[0].targets.every((target) => /^\d$/.test(target));
   if (!isSingle) return unclear();
-  // git と push の間は、-C フォルダ だけを受け付ける。
-  let folder = cwd;
-  for (let i = 0; i < release.before.length; i += 2) {
-    if (release.before[i] !== '-C' || release.before[i + 1] === undefined || /[$`~*]/.test(release.before[i + 1])) return unclear();
-    folder = toAbsolute(folder, release.before[i + 1]);
-  }
+  const folder = release.kind === 'git' ? pushFolder(release.before, cwd) : cwd;
+  if (folder === null) return unclear();
   if (findWorkFolder(path.resolve(folder)) === null) {
     // 依頼票の作業フォルダなのに見つからないのは、Git が読めないとき。ほかは、別のリポジトリ。
     const real = resolveRealPath(path.resolve(folder));
@@ -464,6 +586,7 @@ function checkRelease(call, cwd) {
   if (items === null) return unclear();
 
   let isAllPassed = true;
+  const guardFiles = new Set(); // 出す差分で変わった、守りの仕組みのファイル
   for (const item of items) {
     const related = entries.map((entry) => loadIssue(entry.issue)).filter((state) => (
       [item.source, item.branch].includes(state.ticket.branch) || sharesCommits(folder, state, item.commit)));
@@ -471,11 +594,19 @@ function checkRelease(call, cwd) {
     for (const state of related) {
       const label = '#' + state.issue + ' の変更は、まだ外に出せません: ';
       if (item.branch !== state.ticket.branch) block(label + '送り先の枝が、依頼票の枝（' + state.ticket.branch + '）と違う');
-      const lacking = lackingForRelease(state, factsOf(folder, state.base, { commit: item.commit, branch: state.ticket.branch }));
+      // 差分を読めなければ例外になり、受け皿が止める。
+      const facts = factsOf(folder, state.base, { commit: item.commit, branch: state.ticket.branch });
+      const lacking = lackingForRelease(state, facts);
       if (lacking.length > 0) block(label + lacking.join('。'));
+      facts.files.filter((file) => GUARD_FILE.test(file)).forEach((file) => guardFiles.add(file));
     }
   }
-  return isAllPassed ? undefined : ask(smallFix);
+  const reasons = isAllPassed ? [] : [smallFix];
+  if (guardFiles.size > 0) {
+    reasons.push('守りの仕組みのファイルか、開発の決まり（CLAUDE.md）が変わる変更です。合格の記録があっても、責任者の確認が要ります。外に出してよいか確認してください。変わったファイル: '
+      + [...guardFiles].join('、'));
+  }
+  return reasons.length === 0 ? undefined : ask(reasons.join('\n'));
 }
 
 // ---------------------------------------------------------------
