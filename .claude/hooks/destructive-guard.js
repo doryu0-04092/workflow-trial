@@ -17,9 +17,12 @@
 // 1つのコマンドの文に、止める操作と確認の要る操作が一緒にあるときは、止めるほうを優先する。
 // このスクリプトは、渡されたコマンドを実行しない。
 // node が見つからない、時間切れなど、スクリプトの外の異常は、設定の onFailure: "block" で止める。
-// コマンドの文面の分け方は、2つある。
+// コマンドの文面の分け方は、見るものごとに違う。
 //   一括の削除、ディスク、Docker、公開、データベースなど: このファイルの splitSegments と tokenize（前からの分け方）。
-//     別のシェルに文字列で渡す形、$( … ) の中、パイプで消し先を渡す形までは防がない。
+//     別のシェルに文字列で渡す形は、-c で渡す一括の削除だけを見る。$( … ) の中までは防がない。
+//   一括の削除のうち、消し先をほかの命令の結果から組み立てるか受け取る形、くり返しと場合分けの中身、
+//     シェルに -c で渡す文字列: 共通の部品（command-calls.js）の everySegment。
+//     前からの分け方では見えないため（checkGivenTargets と checkNestedBulkDeletes）。
 //   Git と gh: 前からの分け方に加えて、共通の部品（command-calls.js）で、シェルに渡す文字列の中と、
 //     置き換えて実行されるところも見る。役の操作では、Git だけ、引用符の中なども広く見る。どちらかが当たれば当たりとする。
 // わざと書き方を変えてすり抜ける形までは防がない。
@@ -47,7 +50,7 @@ process.on('unhandledRejection', failClosed);
 
 // Git と gh の呼び出しの見分け方。読み込みに失敗しても止まるように、上の受け皿のあとで読み込む。
 const {
-  findCalls, findCallsAnywhere, everyCall, looseSegments, pathsInWord, mayMatchName,
+  findCalls, findCallsAnywhere, everyCall, everySegment, looseSegments, pathsInWord, mayMatchName,
   readGitCall, readOptions, isLongOption,
 } = require('./command-calls.js');
 
@@ -72,6 +75,7 @@ const CONFIRM_LABELS = {
   ghWrite: 'GitHub に書き込む操作（gh）',
   ghOther: '見るだけともふだんの操作とも判断できない GitHub の操作（gh）',
   find: 'ファイルを探す道具で、見つかったものを消す操作',
+  givenDelete: '消し先を、ほかの命令の結果から受け取って消す操作（何が消えるかが、文面から決まらないもの）',
   unreadable: '中身を読み取れない Git か GitHub の操作（引用符が閉じていない、入れ子が深すぎるなど）',
 };
 
@@ -92,8 +96,18 @@ const WRAPPERS = new Map([
   ['nohup', new Set()],
   ['time', new Set(['-f', '-o'])],
   ['env', new Set(['-u', '-C', '-S'])],
-  ['xargs', new Set(['-I', '-n', '-P', '-d', '-L', '-s', '-a', '-E'])],
+  ['xargs', new Set(['-I', '-n', '-P', '-d', '-L', '-s', '-a', '-E',
+    '--max-args', '--max-procs', '--delimiter', '--max-chars', '--arg-file', '--process-slot-var'])],
 ]);
+
+// くり返しと場合分けの中身の前に付く語。後ろの語が命令になる。
+const BODY_KEYWORDS = new Set(['do', 'then', 'else']);
+
+// -c の後ろの文字列を、命令として動かすシェルの名前。
+const SCRIPT_SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh']);
+
+// 後ろの文字を、そのまま出力する命令の名前。消す命令に渡す消し先が、文面に書いてある形を見分けるために使う。
+const PRINT_COMMANDS = new Set(['echo', 'printf', 'write-output']);
 
 // Docker で、後ろに prune を付けると使っていないものをまとめて消す対象の名前。
 const PRUNE_TARGETS = new Set(['system', 'container', 'image', 'volume', 'network', 'builder', 'buildx']);
@@ -136,10 +150,12 @@ function commandName(word) {
 }
 
 // 前に付く言葉（sudo など）、その言葉の指定（-u など）、環境変数の代入（A=b）を読み飛ばし、
-// 命令の位置（index）と、読み飛ばした言葉に sudo があったか（sudo）を返す。命令がなければ index は -1。
+// 命令の位置（index）と、読み飛ばした言葉に sudo があったか（sudo）、xargs があったか（xargs）を返す。
+// 命令がなければ index は -1。
 function findCommand(words) {
   let i = 0;
   let sudo = false;
+  let xargs = false;
   while (i < words.length) {
     const w = words[i];
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) { i++; continue; }
@@ -147,6 +163,7 @@ function findCommand(words) {
     const valueFlags = WRAPPERS.get(name);
     if (valueFlags) {
       if (name === 'sudo') sudo = true;
+      if (name === 'xargs') xargs = true;
       i++;
       while (i < words.length && words[i].startsWith('-')) {
         // 値を取る指定なら、その値も飛ばす（-u root）。-uroot のように続けて書いた形は、1語なので飛ばさない。
@@ -154,9 +171,9 @@ function findCommand(words) {
       }
       continue;
     }
-    return { index: i, sudo };
+    return { index: i, sudo, xargs };
   }
-  return { index: -1, sudo };
+  return { index: -1, sudo, xargs };
 }
 
 // 削除の指定のうち、中身ごと（再帰で）消す指定があるかを調べる。
@@ -239,7 +256,122 @@ function isBulkDelete(words, at) {
   // 指定（- で始まる語）でないものを、消し先とみなす。"--" は、指定の終わりの印なので外す。
   // 1つの語で、いくつかの場所を指す形（{a,b} や、PowerShell の a,b）は、1つずつに分けた形でも見る。
   return words.slice(at + 1).filter((w) => w !== '--' && !w.startsWith('-'))
-    .some((w) => isDangerousTarget(w) || pathsInWord(w).some(isDangerousTarget));
+    .some(pointsAtDanger);
+}
+
+// 1つの語が、まとめて消してはいけない場所を指すか。いくつかの場所を指す形は、1つずつに分けた形でも見る。
+function pointsAtDanger(word) {
+  return isDangerousTarget(word) || pathsInWord(word).some(isDangerousTarget);
+}
+
+// 語の中の、ほかの命令の結果に置き換わるところ（$( … )、` … `、PowerShell の ( … )）を、意味のない1文字に置き換える。
+// 残りの、文面に書いてあるところだけを、場所の名前として見るために使う。
+function hideSubstitutions(word) {
+  let shown = '';
+  let depth = 0; // かっこの深さ
+  let inBackticks = false;
+  for (const c of word) {
+    if (c === '`' && depth === 0) {
+      if (inBackticks) shown += '_';
+      inBackticks = !inBackticks;
+    } else if (!inBackticks && c === '(') {
+      depth++;
+    } else if (!inBackticks && c === ')' && depth > 0) {
+      depth--;
+      if (depth === 0) shown += '_';
+    } else if (!inBackticks && depth === 0) {
+      shown += c;
+    }
+  }
+  return shown;
+}
+
+// 消し先を、ほかの命令の結果から組み立てるか、受け取る形を調べる（shell は、文面の読み方。'bash' か 'powershell'）。
+//   Git の記録や守りのフォルダなど、まとめて消してはいけない場所を指すと文面から分かるものは、その場で止める。
+//   一覧を受け取って消すもの（xargs、PowerShell のパイプ）で、消し先が文面から決まらないものは、
+//   中身ごと消す指定がなくても、何が消えるか分からないので、確認の要る操作とする。
+function checkGivenTargets(command, shell, confirm) {
+  try {
+    for (const { words, piped, shell: reading, feeders } of everySegment(command, shell)) {
+      const { index: at, xargs } = findCommand(words);
+      if (at < 0 || !DELETE_COMMANDS.has(commandName(words[at]))) continue;
+      const args = words.slice(at + 1);
+      // $_ は、PowerShell で、パイプで受け取ったものを1つずつ指す名前（ForEach-Object の中など）。
+      const isGiven = xargs || (reading === 'powershell' && (piped || args.some((w) => /\$(?:_|psitem)\b/i.test(w))));
+      if (isRecursiveDelete(words, at)) {
+        // 結果に置き換わるところを除いた残りを見る。ほかの語は、前からの分け方（isBulkDelete）が見ている。
+        const assembled = args.filter((w) => !w.startsWith('-') && (isGiven || /[(`]/.test(w)));
+        if (assembled.map(hideSubstitutions).some(pointsAtDanger) || assembled.some(isGitPlace)) block(BULK_REASON);
+        if (isGiven && [...feeders()].flatMap((given) => printedWords(given.words, reading)).some(pointsAtDanger)) {
+          block(BULK_REASON);
+        }
+      }
+      if (isGiven) confirm.add('givenDelete');
+    }
+    checkNestedBulkDeletes(command, shell);
+  } catch (e) {
+    // 入れ子が深すぎるなどで読めないときは、確認の要る操作とする（block は、例外を使わずに終わるので、ここには来ない）。
+    confirm.add('unreadable');
+  }
+}
+
+// 語が、Git に言わせた場所そのものを指すか。作業フォルダの一番上なら、その全体を指す形だけを、
+// Git の記録の場所なら、その下を指す形も当てる。
+function isGitPlace(word) {
+  // 語の初めの、置き換わるところ（$( … )、` … `、PowerShell の ( … )）の中身と、その後ろ。
+  const found = /^(?:\$?\(([^()`]*)\)|`([^()`]*)`)([\s\S]*)$/.exec(word);
+  if (found === null) return false;
+  const inner = found[1] === undefined ? found[2] : found[1];
+  const words = inner.trim().split(/\s+/);
+  if (/[;&|]/.test(inner) || commandName(words[0]) !== 'git') return false;
+  const git = readGitCall(words.slice(1));
+  if (git === null || git.sub !== 'rev-parse') return false;
+  if (git.args.some((arg) => /^--(?:git-dir|absolute-git-dir|git-common-dir)$/.test(arg))) return true;
+  if (!git.args.includes('--show-toplevel')) return false;
+  // 場所の後ろを、. と .. をたたんでから見る。上のフォルダそのものも、作業フォルダを含むので当てる。
+  const rest = path.posix.normalize('./' + found[3].replace(/\\/g, '/')).replace(/\/?\*?$/, '');
+  return rest === '' || rest === '.' || rest.split('/').every((part) => part === '..');
+}
+
+// くり返しと場合分けの中身（do・then・else のすぐ後ろ）と、シェルに -c で渡した文字列の中の、まとめて消す操作を止める。
+//   前からの分け方では、do などを命令の名前と読み、渡した文字列の中を見ないため。
+//   inScript: command が、シェルに渡した文字列か。そのときは、すべての命令を見る。
+function checkNestedBulkDeletes(command, shell, inScript = false) {
+  for (const { words } of everySegment(command, shell)) {
+    const isBody = BODY_KEYWORDS.has(words[0]);
+    const body = isBody ? words.slice(1) : words;
+    const { index: at } = findCommand(body);
+    if (at < 0) continue;
+    if ((inScript || isBody) && isRecursiveDelete(body, at)
+      && (isBulkDelete(body, at) || body.slice(at + 1).some(isGitPlace))) block(BULK_REASON);
+    const script = scriptGiven(body, at);
+    if (script !== null) checkNestedBulkDeletes(script, 'bash', true);
+  }
+}
+
+// シェルを -c で呼ぶ命令なら、渡した文字列を返す。ちがえば null。
+//   -c の前は、指定（-o は、次の語が値）だけのときに限る（スクリプトの名前の後ろの -c は、シェルの指定ではないため）。
+function scriptGiven(words, at) {
+  if (!SCRIPT_SHELLS.has(commandName(words[at]))) return null;
+  const args = words.slice(at + 1);
+  const flag = args.findIndex((w) => /^-[A-Za-z]*c$/.test(w));
+  if (flag < 0 || !args.slice(0, flag).every((w, i) => /^[-+]/.test(w) || /^[-+][A-Za-z]*[oO]$/.test(args[i - 1] || ''))) return null;
+  const script = args.slice(flag + 1).find((w) => !w.startsWith('-'));
+  return script === undefined ? null : script;
+}
+
+// 区間の語が、文字をそのまま出力する命令なら、出力する語を返す。ほかは、空の並び。
+//   PowerShell では、文字列だけを書いた区間（1語か、, で並べた形）も、その文字列を出力する。
+function printedWords(words, shell) {
+  const { index: at } = findCommand(words);
+  if (at < 0) return [];
+  const name = commandName(words[at]);
+  const isPrint = PRINT_COMMANDS.has(name);
+  const isLiteral = shell === 'powershell' && (words.length === at + 1 || words[at].endsWith(','));
+  if (!isPrint && !isLiteral) return [];
+  // printf の \n などは、語の切れ目とみなす。ほかの命令では、Windows のパスの区切りかもしれないので、分けない。
+  const separator = name === 'printf' ? /\s+|\\[nrt0]/ : /\s+/;
+  return words.slice(isPrint ? at + 1 : at).flatMap((w) => w.split(separator)).filter((w) => w !== '');
 }
 
 // 1つのかたまりが、ディスクを書きつぶす、作り直す命令かを調べる（mkfs.ext4 のような形も）。
@@ -640,9 +772,11 @@ function judge(text) {
   // psql の SQL は引用符の中に ; を含むことがあり、かたまりに分けると切れるので、
   // コマンドの文の全体で DROP を探す（大文字と小文字を区別しない。\b は語の切れ目で、dropdb には当たらない）。
   if (hasPsql && /\bdrop\b/i.test(command)) confirm.add('database');
+  const shell = toolName === 'PowerShell' ? 'powershell' : 'bash';
+  checkGivenTargets(command, shell, confirm);
   // agent_id は、サブエージェントの中で呼ばれたときだけ付く（今の Google Cloud の道具の守りと同じ見分け方）。
   const isAgent = Boolean(parsed.agent_id);
-  checkGitAndGh(command, toolName === 'PowerShell' ? 'powershell' : 'bash', isAgent, confirm);
+  checkGitAndGh(command, shell, isAgent, confirm);
   if (confirm.size === 0) return; // 確認の要る操作がなければ、何も決めない
 
   // [...confirm] は、Set の中身を並び（配列）に移す書き方。
