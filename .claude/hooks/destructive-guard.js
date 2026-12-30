@@ -15,6 +15,34 @@
 //   標準出力の JSON の "ask": 確認の画面を出す（相談役の確認の要る操作）
 //   何も出さず終了コード 0: 何も決めない（それ以外のコマンド）
 // 1つのコマンドの文に、止める操作と確認の要る操作が一緒にあるときは、止めるほうを優先する。
+//
+// 相談役も含めて、だれの操作でも止めるもの:
+//   一括の削除（中身ごと消す指定の付いた rm や Remove-Item など）で、次の場所を指すもの: ルート、ホーム、ドライブ、
+//     今のフォルダと上のフォルダ、すべての指定（*）、作業のフォルダとそれを含む上のフォルダ、
+//     Git の記録のフォルダ .git とその下、守りのファイルを置くフォルダ .claude とその下
+//   管理者の権限（sudo）を付けた、中身ごとの削除（消し先は問わない）と、find で見つけたものを消す操作
+//   ディスクを書きつぶす操作と作り直す操作（dd、mkfs、Format-Volume、Clear-Disk、Initialize-Disk、diskpart）
+//   マージ（gh pr merge と、gh api の /merge・/merges と、GraphQL のマージとその予約）
+// エージェントでは止め、相談役では確認の画面を出すもの:
+//   Docker の消す操作（prune、volume rm、compose down -v、rm -v）
+//   作ったものの公開（npm・pnpm・yarn の publish、Maven の deploy、Docker の push）
+//   まだコミットしていない変更や退避した変更を、まとめて捨てる Git の操作（reset --hard、clean（試すだけの -n は除く）、stash drop・clear、
+//     作業のフォルダ全体を指す checkout・restore・rm -f、強制の checkout・switch など）
+//   Git の枝・印・操作の履歴・使われていないデータ・変更の残った作業フォルダを、消すか強制で上書きする操作
+//     （branch -D、tag -d、update-ref -d、reflog expire、gc --prune、prune、worktree remove --force など）
+//   GitHub 側の枝を強制で上書きするか消すプッシュと、まとめて送り出すプッシュ（--force、--delete、--mirror、--all、--tags、+枝、:枝 など）
+//   ログインの代わりになる文字列を出せる Git の操作（git credential）
+//   データベースの表などを丸ごと消す操作（psql に渡す DROP、dropdb）
+//   GitHub のリリースとリポジトリの削除
+//   ファイルを探す道具（find）で見つけたものを消す操作（-delete、-exec rm など）
+//   消し先を、ほかの命令の結果から受け取る削除（xargs や、PowerShell のパイプ）
+//   中身を読み取れない Git か gh の操作
+// プッシュと gh は、エージェントと相談役で、止める範囲が違う:
+//   プッシュ: エージェントのものは、すべて止める。相談役では、上の強制などの形だけ、確認の画面を出す。
+//   gh: エージェントでは、見るだけの操作（GH_READ_ONLY と、gh api で読む形）のほかを止める。
+//     相談役では、見るだけの操作と、Issue やプルリクエストのふだんの操作（GH_DAILY）のほかは、確認の画面を出す。
+//     実行役と守りの実装役の gh は、見るだけの操作も block-publish.js が止める。
+//
 // このスクリプトは、渡されたコマンドを実行しない。
 // node が見つからない、時間切れなど、スクリプトの外の異常は、設定の onFailure: "block" で止める。
 // コマンドの文面の分け方は、見るものごとに違う。

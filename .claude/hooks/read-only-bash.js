@@ -6,6 +6,17 @@
 // 壊す役の守り（breaker-guard.js）と守りの実装役の守り（block-publish.js）も、読むだけのコマンドの判定に、このスクリプトを使う。
 // gcloud がログインの情報を保存するフォルダを読む操作は、ここでは見ない。
 // 会話全体に掛けた守り（gcloud-guard.js）が、どの役の操作でも止める。
+//
+// 通すのは次のものだけで、ほかはすべて止める。
+//   git の diff・log・show・status・ls-files・rev-parse・blame・grep
+//   gh の run list・run view・pr checks（CI の結果を読むもの）
+//   grep、ls、cat、head、tail、wc、cut、diff、cd
+//   これらを ; && || | でつないだ形
+// 通すコマンドでも、次の形は止める。
+//   書き出し（>）、改行、変数（$）と置き換え（$( … )、バッククォート、<( … )）、{ … } の展開、& で後ろで動かす形、閉じていない引用符
+//   git の --output と、git grep の -O（--open-files-in-pager）
+//   gh の --web（run view と pr checks では、短い形の -w も）、--watch、--fail-fast
+//   - で始まる語に、引用符の外のワイルドカード（* ? [）が付いた形
 
 // 捕まえていない例外や、処理されなかった Promise の失敗で、止める側に倒すための受け皿。
 // Claude Code は、終了コードが 2 のときだけコマンドを止める。
