@@ -7,7 +7,7 @@
 //   4. 依頼票を読んでいない役が、依頼票のある作業フォルダと枝に書くことと、回数の上限に達したあとに作る役が書くことを止める。
 //   5. 相談役が外に出す前（プッシュとプルリクエストの作成）に、合格の記録がそろっているかを確かめる。
 //      送り先が origin でないものは、合格の記録があっても、依頼票が1つもなくても止める。
-//      守りの仕組みのファイルか CLAUDE.md が変わる変更は、合格の記録があっても、確認の画面を出す。
+//      守りの仕組みのファイル、CLAUDE.md、GitHub の CI の設定のどれかが変わる変更は、合格の記録があっても、確認の画面を出す。
 //
 // 標準入力に JSON（tool_name、tool_input、cwd、役の中なら agent_id と agent_type）が渡される。返し方は次のとおり。
 //   終了コード 2: 止める（理由は標準エラー）
@@ -537,10 +537,11 @@ function sharesCommits(folder, state, commit) {
   return newOnes(commit).some((id) => own.has(id));
 }
 
-// 外に出す前に、合格していても責任者の確認が要るファイル（守りの仕組みのファイルと、開発の決まり）。
+// 外に出す前に、合格していても責任者の確認が要るファイル（守りの仕組みのファイル、開発の決まり、GitHub の CI の設定）。
+//   CI の設定（.github/workflows/）を入れるのは、マージの前の自動の確認の中身を、この設定が決めるため。.github/ のほかのファイル（雛形など）は入れない。
 //   差分の一覧（loop-diff.js の changedFiles）は、名前の変更を、消した名前と足した名前の2つに分けるので、元と先の両方が当たる。
-//   大文字と小文字は区別しない（Windows では、同じファイルを指すため）。フォルダそのものが、つなぎなどに替わった形も当てる。
-const GUARD_FILE = /^(?:\.claude|\.claude\/(?:hooks|agents|workflows)(?:\/.*)?|\.claude\/settings\.json|CLAUDE\.md)$/i;
+//   大文字と小文字は区別しない（Windows では、同じファイルを指すため）。フォルダそのもの（.claude や .github も）が、つなぎなどに替わった形も当てる。
+const CONFIRM_FILE = /^(?:\.claude|\.claude\/(?:hooks|agents|workflows)(?:\/.*)?|\.claude\/settings\.json|CLAUDE\.md|\.github|\.github\/workflows(?:\/.*)?)$/i;
 
 function checkRelease(call, cwd) {
   if (!/push|\bpr\b/i.test(call.command)) return;
@@ -586,7 +587,7 @@ function checkRelease(call, cwd) {
   if (items === null) return unclear();
 
   let isAllPassed = true;
-  const guardFiles = new Set(); // 出す差分で変わった、守りの仕組みのファイル
+  const confirmFiles = new Set(); // 出す差分で変わった、責任者の確認が要るファイル
   for (const item of items) {
     const related = entries.map((entry) => loadIssue(entry.issue)).filter((state) => (
       [item.source, item.branch].includes(state.ticket.branch) || sharesCommits(folder, state, item.commit)));
@@ -598,13 +599,13 @@ function checkRelease(call, cwd) {
       const facts = factsOf(folder, state.base, { commit: item.commit, branch: state.ticket.branch });
       const lacking = lackingForRelease(state, facts);
       if (lacking.length > 0) block(label + lacking.join('。'));
-      facts.files.filter((file) => GUARD_FILE.test(file)).forEach((file) => guardFiles.add(file));
+      facts.files.filter((file) => CONFIRM_FILE.test(file)).forEach((file) => confirmFiles.add(file));
     }
   }
   const reasons = isAllPassed ? [] : [smallFix];
-  if (guardFiles.size > 0) {
-    reasons.push('守りの仕組みのファイルか、開発の決まり（CLAUDE.md）が変わる変更です。合格の記録があっても、責任者の確認が要ります。外に出してよいか確認してください。変わったファイル: '
-      + [...guardFiles].join('、'));
+  if (confirmFiles.size > 0) {
+    reasons.push('守りの仕組みのファイル、開発の決まり（CLAUDE.md）、GitHub の CI の設定（.github/workflows/）のどれかが変わる変更です。'
+      + '合格の記録があっても、責任者の確認が要ります。外に出してよいか確認してください。変わったファイル: ' + [...confirmFiles].join('、'));
   }
   return reasons.length === 0 ? undefined : ask(reasons.join('\n'));
 }

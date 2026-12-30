@@ -405,18 +405,20 @@ test('送り先: 書かないプッシュの送り先を、設定から読めな
   expectBlock(repo.bash('git push'), unreadable);
 });
 
+// 合格に要る結果と合格をそろえてから、プッシュとプルリクエストの作成を1つずつ守りに渡し、その結果を返す。
+function releasePassed(repo) {
+  repo.putGoodResults();
+  repo.putReport('verifier', { verdict: '合格' });
+  return ['git push origin ' + BRANCH, 'gh pr create --head ' + BRANCH + ' --fill'].map((command) => repo.bash(command));
+}
+
 test('守りのファイル: 変わる差分は、合格の記録があっても確認の画面になり、変わった名前が出る。ふつうの差分は画面なしで通る', (t) => {
   const repo = makeRepo(t);
   repo.start({ files: ['src/', 'docs/', '.claude/', 'CLAUDE.md', 'notes.txt'] });
   const names = [];
-  const release = () => {
-    repo.putGoodResults();
-    repo.putReport('verifier', { verdict: '合格' });
-    return ['git push origin ' + BRANCH, 'gh pr create --head ' + BRANCH + ' --fill'].map((command) => repo.bash(command));
-  };
   // 名前の似ているだけのファイルでは、画面を出さない。
   repo.commit({ 'src/main/java/App.java': 'package sample;\n', 'docs/CLAUDE.md': 'x\n', 'docs/.claude/hooks/x.js': 'x\n', '.claude/settings-note.txt': 'x\n' });
-  for (const { decision, reason } of release()) assert.strictEqual(decision, 'pass', reason);
+  for (const { decision, reason } of releasePassed(repo)) assert.strictEqual(decision, 'pass', reason);
 
   // 1つずつ足していく。差分は比べる元からの全体なので、前に変えたものの名前も出続ける。
   const steps = [
@@ -441,9 +443,65 @@ test('守りのファイル: 変わる差分は、合格の記録があっても
   for (const [name, change] of steps) {
     change();
     names.push(name);
-    for (const { decision, reason } of release()) {
+    for (const { decision, reason } of releasePassed(repo)) {
       assert.strictEqual(decision, 'ask', name + '\n' + reason);
       assert.deepStrictEqual(reason.split('変わったファイル: ')[1].split('、').sort(), [...names].sort());
+    }
+  }
+});
+
+test('CI の設定: 変わる差分は、合格の記録があっても確認の画面になり、変わった名前が出る。.github のほかのファイルだけなら画面なしで通る', (t) => {
+  const repo = makeRepo(t);
+  // 変える、消す、移すもとになるファイルを、比べる元（送り先の main）に入れておく。
+  repo.commit({
+    '.github/workflows/change.yml': 'change\n', '.github/workflows/delete.yml': 'delete\n', '.github/workflows/move.yml': 'move\n', '.github/note.yml': 'note\n',
+  });
+  repo.git(repo.work, 'push', '--quiet', 'origin', 'HEAD:main');
+  repo.start({ files: ['.github/', 'docs/'] });
+
+  // 雛形と、名前の似ているだけのファイルでは、画面を出さない。
+  repo.commit({
+    '.github/ISSUE_TEMPLATE/1-task.md': 'x\n', '.github/pull_request_template.md': 'x\n', '.github/workflows-note.md': 'x\n', 'docs/.github/workflows/x.yml': 'x\n',
+  });
+  for (const { decision, reason } of releasePassed(repo)) assert.strictEqual(decision, 'pass', reason);
+
+  // 1つずつ足していく。差分は比べる元からの全体なので、前に変えたものの名前も出続ける。
+  const names = [];
+  const steps = [
+    ['.github/workflows/ci.yml', () => repo.commit({ '.github/workflows/ci.yml': 'x\n' })],
+    ['.github/workflows/change.yml', () => repo.commit({ '.github/workflows/change.yml': 'changed\n' })],
+    ['.github/workflows/delete.yml', () => {
+      repo.git(repo.work, 'rm', '--quiet', '.github/workflows/delete.yml');
+      repo.commit({});
+    }],
+    ['.github/workflows/move.yml', () => { // CI の設定のフォルダから、外へ移す（元の名前）
+      repo.git(repo.work, 'mv', '.github/workflows/move.yml', 'docs/move.yml');
+      repo.commit({});
+    }],
+    ['.github/workflows/note.yml', () => { // 外から、CI の設定のフォルダへ移す（先の名前）
+      repo.git(repo.work, 'mv', '.github/note.yml', '.github/workflows/note.yml');
+      repo.commit({});
+    }],
+  ];
+  for (const [name, change] of steps) {
+    change();
+    names.push(name);
+    for (const { decision, reason } of releasePassed(repo)) {
+      assert.strictEqual(decision, 'ask', name + '\n' + reason);
+      assert.match(reason, /CI の設定/);
+      assert.deepStrictEqual(reason.split('変わったファイル: ')[1].split('、').sort(), [...names].sort());
+    }
+  }
+});
+
+test('CI の設定: 大文字と小文字が違う名前と、フォルダそのものがファイルに替わった形でも、確認の画面になる', (t) => {
+  for (const [name, allowed] of [['.GitHub/Workflows/ci.yml', '.GitHub/'], ['.github/workflows', '.github/'], ['.github', '.github']]) {
+    const repo = makeRepo(t);
+    repo.start({ files: [allowed] });
+    repo.commit({ [name]: 'x\n' });
+    for (const { decision, reason } of releasePassed(repo)) {
+      assert.strictEqual(decision, 'ask', name + '\n' + reason);
+      assert.strictEqual(reason.split('変わったファイル: ')[1], name);
     }
   }
 });
