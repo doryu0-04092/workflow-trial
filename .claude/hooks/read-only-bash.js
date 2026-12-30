@@ -9,7 +9,7 @@
 //
 // 通すのは次のものだけで、ほかはすべて止める。
 //   git の diff・log・show・status・ls-files・rev-parse・blame・grep
-//   gh の run list・run view・pr checks（CI の結果を読むもの）
+//   gh の run list・run view・pr checks（GitHub の CI の結果と記録を読むもの）
 //   grep、ls、cat、head、tail、wc、cut、diff、cd
 //   これらを ; && || | でつないだ形
 // 通すコマンドでも、次の形は止める。
@@ -271,7 +271,8 @@ process.stdin.on('end', () => {
   // 外したもの（書き込みができるため）:
   //   git branch（-D で削除できる）、sort（-o で書き出せる）、uniq（出力先を指定できる）、
   //   node -e（任意のコードでファイルを書ける）
-  // gh は、CI の結果を読む3つのコマンドだけを許す（検証役が、CI の結果を自分で確かめるため）。
+  // gh は、GitHub の CI の結果と記録を読む3つのコマンドだけを許す（変える操作がないため）。
+  //   CI が通ったかは、相談役が loop-cli.js の github で見る。検証役は、合格の判定に使わない。
   //   gh run list / gh run view / gh pr checks。gh api は、書き込みもできるので許さない。
   // 判定は、展開したあとの語（values）に対して行う。values[0] がコマンド名、values[1] 以降が引数。
   // 名前は完全に一致したものだけを許す（^ は語の先頭、$ は語の末尾。git diff-tree や ls-x のような別の名前は通さない）。
