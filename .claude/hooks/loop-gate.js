@@ -1,7 +1,8 @@
 // 役の確かめを順番に回す仕組みの、道具を使う前の hook（PreToolUse）。
 // 存在理由: 決めた順番と条件を、役への頼み方ではなく、機械で守らせるため。見るのは、次の5つ。
 //   1. 記録の置き場所（agent-loop/）への直接の書き込みを、だれの操作でも止める。
-//   2. この仕組みのスクリプトを、決めた形のほかで動かすことを止める。役には、決めた形でも動かさせない。
+//   2. この仕組みのスクリプトを、決めた形のほかで動かすことと、本来の作業フォルダの一番上のほかで動かすことを止める。
+//      役には、決めた形でも動かさせない。
 //   3. 役が依頼票を読んだときに、役と依頼票を結び付ける（入口）。確かめる役は、要る結果がそろうまで待たせるか、止める。
 //   4. 依頼票を読んでいない役が、依頼票のある作業フォルダと枝に書くことと、回数の上限に達したあとに作る役が書くことを止める。
 //   5. 相談役が外に出す前（プッシュとプルリクエストの作成）に、合格の記録がそろっているかを確かめる。
@@ -35,7 +36,7 @@ const fs = require('fs');
 const { spawnSync } = require('child_process');
 const { everySegment, findCalls, readGitCall, commandOf, commitMessageIndexes, mayMatchName } = require('./command-calls.js');
 const { normalizeForCompare, isInside, resolveRealPath, toAbsolute, findWorkFolder } = require('./guard-paths.js');
-const { runGit, git, resolveCommit, headOf, leftoverTests, factsOf } = require('./loop-diff.js');
+const { commonDir, runGit, git, resolveCommit, headOf, leftoverTests, factsOf } = require('./loop-diff.js');
 const {
   RUN_TEXT, sleep, storeDir, loadShared, branchList, openBinding, bind, abandonedBreakers, roleOf, addToIssue, loadIssue,
   isFresh, usableReports, openMismatches, cleanBreakerReport, latestStart, runResult, lackingForRelease, writeNow,
@@ -158,12 +159,25 @@ const CONFIRM_TEXT = {
   'search-program': ([program, ...files]) => '公開してはいけないものを探すプログラムとして ' + program + (files.length > 0 ? '（一緒に読むファイル: ' + files.join('、') + '）' : '') + ' を登録し、これからの確かめで動かすことを許します',
 };
 
+// 決めた形で動くのが、本来の作業フォルダの一番上の loop-cli.js か。
+//   決めた形は相対の書き方なので、どの写しが動くかは、今いるフォルダ（cwd）で変わる。記録は作業フォルダどうしで共有するので、
+//   確かめの済んだ、本来の作業フォルダのものだけに書かせる。場所を求められないときは false（止める側に倒す）。
+function isMainScript(cwd) {
+  const name = path.join('.claude', 'hooks', 'loop-cli.js');
+  const script = path.join(cwd, name);
+  if (!path.isAbsolute(cwd) || !fs.existsSync(script)) return false;
+  // 共有の Git の記録（.git）があるフォルダが、本来の作業フォルダの一番上。
+  const wanted = path.join(path.dirname(commonDir()), name);
+  return normalizeForCompare(resolveRealPath(script)) === normalizeForCompare(resolveRealPath(wanted));
+}
+
 // この仕組みのスクリプトの名前がある文面を調べる。決めた形なら true（ほかの確かめは要らない）。
-function checkLoopScript(call, isAgent) {
+function checkLoopScript(call, cwd, isAgent) {
   if (!call.words.some((word) => LOOP_SCRIPT.test(word))) return false;
   const form = call.tool === 'Monitor' ? null : CLI_FORM.exec(call.command);
   if (form !== null) {
     if (isAgent) block('確かめの記録を動かすコマンド（loop-cli.js）は、相談役だけが使えます');
+    if (!isMainScript(cwd)) block('loop-cli.js は、本来の作業フォルダの一番上でだけ動かせます。本来の作業フォルダの一番上に移ってから、もう一度打ってください');
     const [operation, ...args] = form[1].trim().split(' ');
     if (Object.hasOwn(CONFIRM_TEXT, operation)) ask(CONFIRM_TEXT[operation](args) + '。行ってよいか確認してください');
     return true;
@@ -490,7 +504,7 @@ function judge(input) {
   if (!COMMAND_TOOLS.has(tool)) return;
   if (typeof given.command !== 'string') block('hook の入力を読めませんでした');
   const call = readCommand(tool, given.command);
-  if (checkLoopScript(call, Boolean(agentId))) return;
+  if (checkLoopScript(call, cwd, Boolean(agentId))) return;
   checkStoreCommand(call, cwd);
   // 役のプッシュは、ほかの守りがすべて止める。
   if (agentId) checkRoleWrite({ agentId, role, cwd, call });

@@ -81,6 +81,21 @@ test('完了条件3: 仕組みのスクリプトは、決めた形のほかで�
   ]) assert.strictEqual(repo.bash(command, { ...executor, cwd: repo.main }).decision, 'pass', command);
 });
 
+test('完了条件3: 相談役のコマンドは、本来の作業フォルダの一番上でだけ動かせる', (t) => {
+  const repo = makeRepo(t);
+  // 結果を書く操作、状態を見る操作、確認の画面を出す操作を、1つずつ。
+  const wanted = { 'ci 1': 'pass', status: 'pass', 'extend 1': 'ask' };
+  const elsewhere = [repo.work, path.join(repo.main, 'docs'), repo.root]; // 分けた作業フォルダ、下のフォルダ、作業フォルダの外
+  assert.ok(fs.existsSync(path.join(repo.work, '.claude', 'hooks', 'loop-cli.js'))); // 分けた作業フォルダにも、写しがある
+  for (const tool of ['Bash', 'PowerShell']) {
+    for (const [rest, decision] of Object.entries(wanted)) {
+      const command = 'node .claude/hooks/loop-cli.js ' + rest;
+      for (const cwd of elsewhere) expectBlock(repo.gate(tool, { command }, { cwd }), /本来の作業フォルダの一番上に移ってから/);
+      assert.strictEqual(repo.gate(tool, { command }, { cwd: repo.main }).decision, decision, command);
+    }
+  }
+});
+
 test('完了条件3: 依頼票を読まない役は、読むだけの操作はでき、報告は結果に数えられない', (t) => {
   const repo = makeRepo(t);
   repo.start();
