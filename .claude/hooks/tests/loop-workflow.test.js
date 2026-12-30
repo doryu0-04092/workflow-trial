@@ -50,9 +50,10 @@ async function runProgram(changes = {}, says = {}) {
   return { result, calls, order: calls.map((call) => call.type) };
 }
 
-test('完了条件11: 合格なら、作る・確かめる・検証するの順に動いて終わる', async () => {
+test('完了条件11: 検証役が合格と書いたら、作る・確かめる・検証するの順に動いて終わり、受け付けたとは言い切らない', async () => {
   const { result, calls, order } = await runProgram();
-  assert.strictEqual(result.outcome, '合格');
+  assert.strictEqual(result.outcome, '合格の報告');
+  assert.strictEqual(result.reason, '検証役が合格と書いた。受け付けたかは、loop-cli.js の status で確かめる');
   assert.deepStrictEqual(order, ['executor', 'security-reviewer', 'breaker', 'verifier']);
   // 確かめる役の報告は、手を加えずに検証役に渡す。
   assert.ok(calls[3].text.includes(GOOD['security-reviewer'](1)));
@@ -68,7 +69,7 @@ test('完了条件11: 壊す役が要らなければ、動かさない', async (
 
 test('完了条件11: 直しなら、検証役の報告を渡して作る役に戻す', async () => {
   const { result, calls, order } = await runProgram({}, { verifier: [verdict('直し'), GOOD.verifier] });
-  assert.strictEqual(result.outcome, '合格');
+  assert.strictEqual(result.outcome, '合格の報告');
   assert.strictEqual(result.round, 2);
   assert.deepStrictEqual(order, [...Array(2)].flatMap(() => ['executor', 'security-reviewer', 'breaker', 'verifier']));
   assert.ok(calls[4].text.includes('直しの報告の本文'));
@@ -140,7 +141,7 @@ test('完了条件11: 作る役を並べたときは、最後にコミットす�
   const { result, calls, order } = await runProgram({ tasks: ['画面', '計算'] }, {
     executor: [part, part, GOOD.executor, GOOD.executor], verifier: [verdict('直し'), GOOD.verifier],
   });
-  assert.strictEqual(result.outcome, '合格');
+  assert.strictEqual(result.outcome, '合格の報告');
   assert.deepStrictEqual(order.slice(0, 4), ['executor', 'executor', 'executor', 'security-reviewer']);
   assert.ok(calls[0].text.includes('画面') && calls[0].text.includes('コミットはしません') && !calls[0].text.includes('流すテスト:'));
   assert.ok(calls[2].text.includes('担当の報告の本文') && calls[2].text.includes('流すテスト:'));

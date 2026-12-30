@@ -1,6 +1,6 @@
 export const meta = {
   name: 'issue-loop',
-  description: '1つの Issue について、作る役、確かめる役、検証役を決めた順番で動かし、合格か、相談役に戻すところまで繰り返す',
+  description: '1つの Issue について、作る役、確かめる役、検証役を決めた順番で動かし、合格の報告か、相談役に戻すところまで繰り返す',
   phases: [
     { title: '作る', detail: '作る役が作業してコミットする' },
     { title: '確かめる', detail: 'セキュリティ確認役と、要るときは壊す役が確かめる' },
@@ -17,7 +17,8 @@ export const meta = {
 //   issue: Issue の番号、ticket: 依頼票の場所、maker: 作る役の種類、round: 今の回、limit: 回数の上限、
 //   start: 始める場所（make 作る、check 確かめる、verify 検証する）、breaker: 壊す役が要るか（check から始めるときに使う）
 //   tasks: （なくてもよい）最初の回だけ、作る役を並べて動かすときの、1人ずつの担当の説明
-// 返すもの: { outcome: 合格・判断が必要・回数の上限・途中で止めた・役の失敗 のどれか, round, reason, reports }
+// 返すもの: { outcome: 合格の報告・判断が必要・回数の上限・途中で止めた・役の失敗 のどれか, round, reason, reports }
+//   「合格の報告」は、検証役が合格と書いたことだけを表す。受け付けたかは、loop-cli.js の status で確かめる。
 
 // 1回の起動で回す周の上限。回数の上限は hook の記録で守られるが、記録が進まないまま繰り返すことがないように、ここにも置く。
 const MAX_TURNS = 10
@@ -58,7 +59,8 @@ function reportProblem(role, report, round, wanted) {
 //   戻り値: { again: true }（作り直す）か、{ outcome, reason }（終わる）。
 function afterVerdict(report, round, limit) {
   const verdict = lineValue(report, '判定')
-  if (verdict === '合格') return { outcome: '合格', reason: '検証役が合格とした' }
+  // 合格を受け付けるかは hook が決める。ここからは記録が見えないので、受け付けたとは言い切らない。
+  if (verdict === '合格') return { outcome: '合格の報告', reason: '検証役が合格と書いた。受け付けたかは、loop-cli.js の status で確かめる' }
   if (verdict === '判断が必要') return { outcome: '判断が必要', reason: '検証役が、責任者の判断が必要とした' }
   if (round >= limit) return { outcome: '回数の上限', reason: '合格にならなかった回数が、上限（' + limit + '回）に達した' }
   return { again: true }
