@@ -175,8 +175,11 @@ test('完了条件3: 欠けた項目のある依頼票では始められない',
 
 test('完了条件3: 確認の画面が出る操作と、出ない操作', (t) => {
   const repo = makeRepo(t);
+  repo.start();
+  repo.commit();
+  repo.putReport('security', { serious: true }); // accept の serious は、待っている報告があるときだけ画面が出る
   const cli = (rest) => repo.bash('node .claude/hooks/loop-cli.js ' + rest, { cwd: repo.main });
-  for (const rest of ['change 1 C:/x/ticket.json', 'accept 1 security', 'accept 1 breaker', 'repair 1', 'repair shared', 'search-program C:/x/search.js C:/x/words.txt']) {
+  for (const rest of ['change 1 C:/x/ticket.json', 'accept 1 security', 'accept 1 breaker', 'repair 1', 'repair shared', 'close 1 7', 'search-program C:/x/search.js C:/x/words.txt']) {
     const { decision, reason } = cli(rest);
     assert.strictEqual(decision, 'ask', rest);
     assert.match(reason, /許します/);
@@ -185,6 +188,114 @@ test('完了条件3: 確認の画面が出る操作と、出ない操作', (t) =
   for (const what of ['security', 'serious', 'search']) assert.match(cli('accept 1 ' + what).reason, /今のコミットと今の依頼の内容だけです/);
   assert.match(cli('accept 1 breaker').reason, /これまでに見つかった食い違いのすべてです（今のコミットのものに限りません/);
   for (const rest of ['start C:/x/ticket.json', 'sync 1', 'status', 'ci 1', 'github 1 7']) assert.strictEqual(cli(rest).decision, 'pass', rest);
+});
+
+test('重大な欠陥の許可: 確認の画面に、どの役の何回目の報告かが出て、待っている報告がなければ止まる', (t) => {
+  const repo = makeRepo(t);
+  repo.start();
+  repo.commit();
+  const accept = () => repo.bash('node .claude/hooks/loop-cli.js accept 1 serious', { cwd: repo.main });
+  repo.putReport('security');
+  expectBlock(accept(), /許可を待っている「重大な欠陥」の報告がありません/);
+
+  repo.putReport('security', { serious: true });
+  const first = accept();
+  assert.strictEqual(first.decision, 'ask');
+  assert.match(first.reason, /セキュリティ確認役（1回目）が報告した「重大な欠陥」を、直さずに通すこと/);
+  assert.doesNotMatch(first.reason, /壊す役|検証役/);
+
+  repo.putReport('verifier', { verdict: '直し' }); // ここから2回目
+  repo.putReport('breaker', { serious: true });
+  assert.match(accept().reason, /セキュリティ確認役（1回目）、壊す役（2回目）が報告した/);
+
+  // 許可したものと、前のコミットのものは、もう出ない。
+  repo.cliOk('accept', '1', 'serious');
+  expectBlock(accept(), /報告がありません/);
+  repo.putReport('verifier', { serious: true, verdict: '直し' });
+  assert.match(accept().reason, /で、検証役（2回目）が報告した/);
+  repo.commit();
+  expectBlock(accept(), /報告がありません/);
+});
+
+test('登録の確かめ: 8つの道具のどれか、止め方、時間の上限が1つでも欠けると始められず、何が足りないかが出る', (t) => {
+  const repo = makeRepo(t);
+  const settings = path.join(repo.main, '.claude', 'settings.json');
+  const { hooks } = JSON.parse(fs.readFileSync(settings, 'utf8'));
+  const [gate] = hooks.PreToolUse;
+  const [end] = hooks.SubagentStop;
+  // 登録の1つを変えた設定。undefined にした項目は、書かれない。
+  const changed = (event, group, groupChange, hookChange) => (
+    { hooks: { ...hooks, [event]: [{ ...group, ...groupChange, hooks: [{ ...group.hooks[0], ...hookChange }] }] } });
+  const tools = ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell', 'Monitor'];
+  const wrongHooks = [{ onFailure: undefined }, { onFailure: 'allow' }, { timeout: undefined }, { timeout: 60 }];
+  const variants = [
+    ...tools.map((tool) => [changed('PreToolUse', gate, { matcher: tools.filter((one) => one !== tool).join('|') }, {}), [tool]]),
+    ...wrongHooks.map((change) => [changed('PreToolUse', gate, {}, change), tools]),
+    ...wrongHooks.map((change) => [changed('SubagentStop', end, {}, change), []]),
+  ];
+  const ticket = repo.writeTicket();
+  for (const [variant, lacking] of variants) {
+    fs.writeFileSync(settings, JSON.stringify(variant));
+    const said = repo.cliOk('status');
+    assert.match(said, /登録: 足りない.*onFailure: "block" と timeout: 600 が要る/);
+    assert.deepStrictEqual([...said.matchAll(/PreToolUse の (\w+)/g)].map((found) => found[1]), lacking);
+    assert.strictEqual(said.includes('loop-finish.js（SubagentStop）'), lacking.length === 0);
+    assert.match(repo.cli('start', ticket).stderr, /まだ設定につながれていません/);
+  }
+  assert.ok(!fs.existsSync(repo.storeDir));
+
+  // 道具ごとに分けて登録した形と、すべての道具に掛ける形は、足りている。
+  for (const PreToolUse of [tools.map((matcher) => ({ ...gate, matcher })), [{ ...gate, matcher: '*' }]]) {
+    fs.writeFileSync(settings, JSON.stringify({ hooks: { ...hooks, PreToolUse } }));
+    assert.match(repo.cliOk('status'), /^登録: 済み/);
+  }
+});
+
+test('登録の確かめ: hook をすべて止める指定か、読めない設定がどこかにあると始められず、設定の中身は画面に出ない', (t) => {
+  const repo = makeRepo(t);
+  const ticket = repo.writeTicket();
+  const own = path.join(repo.main, '.claude');
+  const full = JSON.parse(fs.readFileSync(path.join(own, 'settings.json'), 'utf8'));
+  const secret = '見せない値';
+  const off = JSON.stringify({ env: { SAMPLE: secret }, disableAllHooks: true });
+  const unreadable = '{"env": {"SAMPLE": "' + secret + '"';
+  const places = [
+    [own, 'settings.other.json', /（\.claude\/settings\.other\.json）/],
+    [own, 'settings-more.json', /（\.claude\/settings-more\.json）/],
+    [path.join(repo.home, '.claude'), 'settings.json', /（利用者のフォルダの \.claude\/settings\.json）/],
+  ];
+  const expectOff = (reason, place) => {
+    const result = repo.cli('start', ticket);
+    const said = repo.cliOk('status');
+    assert.strictEqual(result.status, 1);
+    for (const text of [result.stderr, said]) {
+      assert.match(text, reason);
+      assert.match(text, place);
+      assert.ok(!text.includes(secret));
+    }
+  };
+  for (const [folder, name, place] of places) {
+    repo.write(folder, { [name]: off });
+    expectOff(/すべての hook を止める指定がある/, place);
+    for (const text of [unreadable, 'null', '[]', '']) {
+      repo.write(folder, { [name]: text });
+      expectOff(/設定のファイルを読めない/, place);
+    }
+    // 止める指定がなければ、ほかの設定があっても始められる。
+    for (const data of [{ disableAllHooks: false }, { env: { SAMPLE: secret } }]) {
+      repo.write(folder, { [name]: JSON.stringify(data) });
+      assert.match(repo.cliOk('status'), /^登録: 済み/);
+    }
+  }
+  // 名前が settings で始まらないファイルは、設定として読まれないので見ない。
+  repo.write(own, { 'other.json': off });
+  assert.match(repo.cliOk('status'), /^登録: 済み/);
+
+  repo.write(own, { 'settings.json': JSON.stringify({ ...full, disableAllHooks: true }) });
+  expectOff(/すべての hook を止める指定がある/, /（\.claude\/settings\.json）/);
+  repo.write(own, { 'settings.json': unreadable });
+  expectOff(/設定のファイルを読めない/, /（\.claude\/settings\.json）/);
+  assert.ok(!fs.existsSync(repo.storeDir));
 });
 
 test('完了条件15: 登録がないか足りないと、status のほかは動かず、記録も作られない', (t) => {
@@ -202,7 +313,7 @@ test('完了条件15: 登録がないか足りないと、status のほかは動
   for (const variant of variants) {
     fs.writeFileSync(settings, JSON.stringify(variant));
     for (const args of [['start', ticket], ['change', '1', ticket], ['sync', '1'], ['ci', '1'], ['github', '1', '7'], ['extend', '1'],
-      ['accept', '1', 'security'], ['repair', '1'], ['search-program', ticket]]) {
+      ['accept', '1', 'security'], ['repair', '1'], ['close', '1', '7'], ['search-program', ticket]]) {
       const result = repo.cli(...args);
       assert.strictEqual(result.status, 1, args[0]);
       assert.match(result.stderr, /まだ設定につながれていません/);

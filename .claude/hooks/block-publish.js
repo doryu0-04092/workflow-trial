@@ -16,6 +16,25 @@
 //   書けるのは、自分が動いている、分けた作業フォルダ（git worktree で作ったもの）の、守りの仕組みのファイルと、
 //   エージェントの動き方を決めるほかのファイル（CLAUDE.md と、Issue とプルリクエストの雛形）だけで、
 //   Bash は、通すと決めた形だけを通す。本来の作業フォルダの守りは、確かめる前の直しが全部の役に効くので、直させない。
+//
+// 止める形の一覧（細かい見分け方は、下のそれぞれの節にある）:
+//   どちらの役も:
+//     プッシュと、gh のすべての操作（見るだけのものも）
+//     Git が無視するファイルの、書き込みと、コマンドでの参照（読むことも）
+//   実行役:
+//     守りの仕組みのファイル（.claude/settings.json、.claude/hooks、.claude/agents、.claude/workflows）の書き込みと、
+//       コマンドで名前を出すこと（読むことも）。上のフォルダ .claude を、まとめて扱うことも止める
+//     Git の記録と設定（.git の中、利用者ごとの .gitconfig と .config/git）の書き込みと、コマンドでの参照（読むことも）
+//     git config と git remote は、見るだけ（設定やつなぎ先を変える形を止める）
+//     .gitignore は、Edit か Write で行を足すことだけができる。行を減らすこと、無視を取り消す行（! で始まる行）を足すこと、
+//       コマンドで名前を出すこと（git の diff や add など、決めた操作のほか）を止める
+//     無視するファイルを、強制でコミットの候補に入れること（git add -f）
+//   守りの実装役:
+//     書けるのは、分けた作業フォルダの中の、.claude/hooks・.claude/agents・.claude/workflows・.github/ISSUE_TEMPLATE の下と、
+//       .claude/settings.json・CLAUDE.md・.github/pull_request_template.md だけ
+//     使えるコマンドは、次のものだけ: 読むだけのもの（1回に1つ。cd は使えない）、ブランチを切る（git switch -c）、
+//       書けるファイルを名前で指定した git add・git rm・git restore --staged・git mv、git commit -m、node --check
+//
 // この hook は、工程として必ず通す最低限の守りと、うっかりの事故を防ぐためのものである。
 // わざと書き方を変えてすり抜ける形（変数でパスを組む、リンクや短い名前を使うなど）までは防がない。
 // Claude Code は、Bash・Edit・Write を実行する前に、このスクリプトを呼ぶ（PreToolUse）。

@@ -6,6 +6,17 @@
 // 壊す役の守り（breaker-guard.js）と守りの実装役の守り（block-publish.js）も、読むだけのコマンドの判定に、このスクリプトを使う。
 // gcloud がログインの情報を保存するフォルダを読む操作は、ここでは見ない。
 // 会話全体に掛けた守り（gcloud-guard.js）が、どの役の操作でも止める。
+//
+// 通すのは次のものだけで、ほかはすべて止める。
+//   git の diff・log・show・status・ls-files・rev-parse・blame・grep
+//   gh の run list・run view・pr checks（GitHub の CI の結果と記録を読むもの）
+//   grep、ls、cat、head、tail、wc、cut、diff、cd
+//   これらを ; && || | でつないだ形
+// 通すコマンドでも、次の形は止める。
+//   書き出し（>）、改行、変数（$）と置き換え（$( … )、バッククォート、<( … )）、{ … } の展開、& で後ろで動かす形、閉じていない引用符
+//   git の --output と、git grep の -O（--open-files-in-pager）
+//   gh の --web（run view と pr checks では、短い形の -w も）、--watch、--fail-fast
+//   - で始まる語に、引用符の外のワイルドカード（* ? [）が付いた形
 
 // 捕まえていない例外や、処理されなかった Promise の失敗で、止める側に倒すための受け皿。
 // Claude Code は、終了コードが 2 のときだけコマンドを止める。
@@ -260,7 +271,8 @@ process.stdin.on('end', () => {
   // 外したもの（書き込みができるため）:
   //   git branch（-D で削除できる）、sort（-o で書き出せる）、uniq（出力先を指定できる）、
   //   node -e（任意のコードでファイルを書ける）
-  // gh は、CI の結果を読む3つのコマンドだけを許す（検証役が、CI の結果を自分で確かめるため）。
+  // gh は、GitHub の CI の結果と記録を読む3つのコマンドだけを許す（変える操作がないため）。
+  //   CI が通ったかは、相談役が loop-cli.js の github で見る。検証役は、合格の判定に使わない。
   //   gh run list / gh run view / gh pr checks。gh api は、書き込みもできるので許さない。
   // 判定は、展開したあとの語（values）に対して行う。values[0] がコマンド名、values[1] 以降が引数。
   // 名前は完全に一致したものだけを許す（^ は語の先頭、$ は語の末尾。git diff-tree や ls-x のような別の名前は通さない）。

@@ -1,9 +1,9 @@
 // 役の確かめを順番に回す仕組みの、相談役が動かすコマンド。
 // 存在理由: 依頼票を作る、回数の上限を延ばす、直さずに通す許可を残すなど、記録を変える操作の入口を1つにするため。
 //   役が動かすことと、決めた形のほかで動かすことは、loop-gate.js が止める。
-//   責任者の許可が要る操作（change、extend、accept、repair、search-program）は、loop-gate.js が確認の画面を出す。
+//   責任者の許可が要る操作（change、extend、accept、repair、close、search-program）は、loop-gate.js が確認の画面を出す。
 //
-// 使い方（リポジトリの一番上で、単独で打つ）: node .claude/hooks/loop-cli.js 操作 引数
+// 使い方（本来の作業フォルダの一番上で、単独で打つ）: node .claude/hooks/loop-cli.js 操作 引数
 //   start 依頼票のファイル          依頼票を確かめて、記録を作る。同じ依頼票の記録があれば、続ける
 //   change 番号 依頼票のファイル    依頼票を変える
 //   sync 番号                       合わせる先の枝の新しい番号を、取り直して記録する
@@ -13,21 +13,24 @@
 //   extend 番号                     回数の上限を1つ延ばす
 //   accept 番号 security|serious|search|breaker   直さずに通すこと（breaker は、動かし直すこと）の許可を残す
 //   repair 番号 [依頼票のファイル]  壊れた記録を別の場所に残して、作り直す。番号の代わりに shared で、作業をまたぐ記録を直す
+//   close 番号 プルリクエスト番号   終わった作業の記録を片付ける。合格したコミットのプルリクエストが、マージ済みのときだけ動く
 //   search-program プログラム [一緒に読むファイル …]   検索のプログラムを登録する
 //
-// 2つの hook が設定に登録されていなければ、status のほかは動かない（守りのないまま、回し始めないため）。
+// 2つの hook が決めたとおりに設定に登録されていないか、hook をすべて止める指定があれば、status のほかは動かない
+// （守りのないまま、回し始めないため）。
 
 'use strict';
 
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { spawnSync } = require('child_process');
 const { normalizeForCompare, resolveRealPath, findWorkFolder, mainWorkFolder } = require('./guard-paths.js');
 const { findTool, runGit, headOf, uncommittedFiles, leftoverTests, factsOf } = require('./loop-diff.js');
 const {
-  RUN_TEXT, INDEX, fingerprint, randomName, storeDir, issueDir, addRecord, loadShared, branchList, addBranch, searchProgram,
-  readTicket, ticketId, addToIssue, writeTicket, loadIssue, countFailures, isSame, isAccepted, isFresh, usableReports, openMismatches,
-  cleanBreakerReport, runResult, lackingForPass, lackingForClean, lackingForRelease, testsToRun, hasCommit,
+  RUN_TEXT, INDEX, fingerprint, randomName, storeDir, issueDir, addRecord, loadShared, branchList, addBranch, closeBranch, searchProgram,
+  openBindings, readTicket, ticketId, addToIssue, writeTicket, loadIssue, countFailures, isSame, isAccepted, isFresh, usableReports,
+  waitingSerious, openMismatches, cleanBreakerReport, runResult, hasRunning, lackingForPass, lackingForClean, lackingForRelease, testsToRun, hasCommit,
 } = require('./loop-store.js');
 const { startRun } = require('./loop-ci.js');
 
@@ -48,20 +51,51 @@ function say(text) {
 // 登録の確かめ
 // ---------------------------------------------------------------
 
-// 本来の作業フォルダの設定に、2つの hook が登録されているかを見て、欠けているものを並びで返す。
-//   loop-gate.js は、この仕組みが見る道具のすべてに掛かっていなければ、登録されていないものとする。
+// loop-gate.js が掛かっていなければならない道具と、2つの登録のどちらにも要る、時間の上限（秒）。
+const GATED_TOOLS = ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash', 'PowerShell', 'Monitor'];
+const HOOK_SECONDS = 600;
+
+// 設定のファイルを読む。JSON のまとまりとして読めなければ null（読めない理由は、設定の中身が混ざることがあるので出さない）。
+function readSettings(file) {
+  try {
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return data !== null && typeof data === 'object' && !Array.isArray(data) ? data : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// hook をすべて止める指定を書ける設定のファイルを、{ label: 画面に出す名前, file } の並びで返す。
+//   本来の作業フォルダの .claude/ の、名前が settings で始まる .json のすべてと、利用者のフォルダの設定。
+function settingFiles(folder) {
+  const names = fs.existsSync(folder) ? fs.readdirSync(folder).filter((name) => /^settings.*\.json$/i.test(name)) : [];
+  const files = names.map((name) => ({ label: '.claude/' + name, file: path.join(folder, name) }));
+  const own = path.join(os.homedir(), '.claude', 'settings.json');
+  return fs.existsSync(own) ? [...files, { label: '利用者のフォルダの .claude/settings.json', file: own }] : files;
+}
+
+// 本来の作業フォルダの設定に、2つの hook が決めたとおりに登録されていて、止められていないかを見て、欠けているものを並びで返す。
+//   loop-gate.js は、この仕組みが見る道具のすべてに掛かっていなければならない。
+//   どちらの登録にも、onFailure: "block" と、決めた時間の上限が要る（動かなかったときに、通さないため）。
 function missingRegistrations() {
-  const file = path.join(mainWorkFolder(), '.claude', 'settings.json');
-  const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-  if (settings.disableAllHooks === true) return ['すべての hook（設定で止めてある）'];
-  const isRegistered = (event, script, tool) => ((settings.hooks || {})[event] || []).some((group) => {
+  const folder = path.join(mainWorkFolder(), '.claude');
+  const missing = [];
+  for (const { label, file } of settingFiles(folder)) {
+    const settings = readSettings(file);
+    if (settings === null) missing.push('設定のファイルを読めない（' + label + '）');
+    else if (![undefined, false].includes(settings.disableAllHooks)) missing.push('すべての hook を止める指定がある（' + label + '）');
+  }
+
+  const { hooks } = readSettings(path.join(folder, 'settings.json')) || {};
+  const isRegistered = (event, script, tool) => ((hooks || {})[event] || []).some((group) => {
     const matcher = group.matcher || '';
     const isForTool = tool === null || matcher === '' || matcher === '*' || new RegExp('^(?:' + matcher + ')$').test(tool);
-    return isForTool && (group.hooks || []).some((hook) => hook.type === 'command' && String(hook.command).includes('/' + script));
+    return isForTool && (group.hooks || []).some((hook) => hook.type === 'command' && String(hook.command).includes('/' + script)
+      && hook.onFailure === 'block' && hook.timeout === HOOK_SECONDS);
   });
-  const missing = ['Read', 'Edit', 'Write', 'Bash', 'PowerShell', 'Monitor']
-    .filter((tool) => !isRegistered('PreToolUse', 'loop-gate.js', tool)).map((tool) => 'loop-gate.js（PreToolUse の ' + tool + '）');
-  if (!isRegistered('SubagentStop', 'loop-finish.js', null)) missing.push('loop-finish.js（SubagentStop）');
+  const lacking = GATED_TOOLS.filter((tool) => !isRegistered('PreToolUse', 'loop-gate.js', tool)).map((tool) => 'loop-gate.js（PreToolUse の ' + tool + '）');
+  if (!isRegistered('SubagentStop', 'loop-finish.js', null)) lacking.push('loop-finish.js（SubagentStop）');
+  if (lacking.length > 0) missing.push(...lacking, 'どの登録にも、onFailure: "block" と timeout: ' + HOOK_SECONDS + ' が要る');
   return missing;
 }
 
@@ -181,7 +215,7 @@ function accept([issue, what]) {
   const isOpen = (r, kind) => !isAccepted(state, commit, kind, r);
   const targets = {
     security: () => usableReports(state, commit, 'security').some((r) => r.data.verdict !== '問題なし' && isOpen(r, 'security')),
-    serious: () => usableReports(state, commit).some((r) => r.data.serious && isOpen(r, 'serious')),
+    serious: () => waitingSerious(state, commit).length > 0,
     search: () => runResult(state, commit, 'search').status === 'hits' && isOpen(runResult(state, commit, 'search'), 'search'),
     breaker: () => openMismatches(state).length > 0,
   };
@@ -281,7 +315,7 @@ function salvagedTicket(records) {
   return last === undefined ? undefined : last.data.ticket;
 }
 
-// 壊れた記録を残しておく場所。
+// 壊れた記録と、片付けた記録を残しておく場所。
 function brokenPlace(label) {
   const place = path.join(storeDir(), 'broken', label + '-' + randomName());
   fs.mkdirSync(path.dirname(place), { recursive: true });
@@ -332,7 +366,7 @@ function repairShared() {
     loadShared();
   } catch (e) {
     const dir = storeDir();
-    const entries = new Map(salvage(dir).records.filter((r) => r.name.startsWith('branches/')).map((r) => [r.data.branch, r.data.issue]));
+    const entries = new Map(branchList(salvage(dir).records).map((entry) => [entry.branch, entry.issue]));
     for (const name of fs.readdirSync(dir).filter((entry) => /^\d+$/.test(entry))) {
       const ticket = salvagedTicket(salvage(path.join(dir, name)).records);
       if (ticket === undefined) say('注意: #' + name + ' の依頼票を読めないので、枝との対応を確かめてください。');
@@ -350,6 +384,57 @@ function repairShared() {
     return undefined;
   }
   return stop('作業をまたぐ記録は、壊れていません');
+}
+
+// ---------------------------------------------------------------
+// 終わった作業の片付け
+// ---------------------------------------------------------------
+
+// プルリクエストの状態と、枝とコミットを、GitHub から読む。形が違えば、読めないものとして止める。
+//   作業フォルダはもう消してあることがあるので、本来の作業フォルダで動かす。
+function readPull(number) {
+  const fields = ['state', 'baseRefName', 'headRefName', 'headRefOid'];
+  const text = gh(['pr', 'view', number, '--json', fields.join(',')], mainWorkFolder());
+  let pull = null;
+  try {
+    pull = JSON.parse(text);
+  } catch (e) {
+    // 下で、読めないものとして止める。
+  }
+  if (pull === null || !fields.every((name) => typeof pull[name] === 'string' && pull[name] !== '')) stop('GitHub から、プルリクエストの状態を読めません');
+  return pull;
+}
+
+// 終わった作業の記録を片付ける。記録は消さずに、別の場所へ移す。片付けたあとは、同じ番号でも、もう一度 start できる。
+//   順番は、役の結び付けを終わらせる → 一覧から枝を外す → 記録を移す。記録を先に移すと、途中で落ちたときに枝だけが残り、
+//   「記録がなくなった」として、ほかの作業の操作も止まり続けるため。この順なら、もう一度 close を打てば続きができる。
+function close([issue, number]) {
+  if (!/^[1-9]\d*$/.test(number || '')) stop('プルリクエストの番号を渡してください');
+  const state = loadIssue(issue);
+  const { branch, target } = state.ticket;
+  const base = target.slice(target.indexOf('/') + 1);
+  const pull = readPull(number);
+  // いちばん新しい判定だけを見る（合格のあとに「直し」が付いたコミットを、合格したものとしないため）。
+  const last = usableReports(state, pull.headRefOid, 'verifier').pop();
+  const wrong = [
+    [pull.state === 'MERGED', 'プルリクエストが、マージ済みではない'],
+    [pull.baseRefName === base, 'プルリクエストの合わせる先が、依頼票の合わせる先（' + base + '）と違う'],
+    [pull.headRefName === branch, 'プルリクエストの枝が、依頼票の枝（' + branch + '）と違う'],
+    [last !== undefined && last.data.verdict === '合格', 'プルリクエストのコミットに、今の依頼票での合格の記録がない'],
+    [!hasRunning(state), '手元の CI か検索が、まだ動いている（終わってから、もう一度打つ）'],
+  ].filter(([isGood]) => !isGood).map(([, text]) => text);
+  if (wrong.length > 0) stop('#' + state.issue + ' の記録は、片付けられません: ' + wrong.join('。'));
+
+  const shared = loadShared();
+  for (const { finish } of openBindings(state, shared)) finish();
+  if (branchList(shared).some((entry) => entry.branch === branch && entry.issue === state.issue)) closeBranch(branch, state.issue);
+  const place = brokenPlace(state.issue + '-closed');
+  try {
+    fs.renameSync(state.dir, place);
+  } catch (e) {
+    stop('枝は一覧から外しましたが、記録を移せませんでした（ほかのプログラムが開いているなど）。少し待って、同じ close をもう一度打ってください');
+  }
+  say('#' + state.issue + ' の記録を片付けました。残した場所: ' + place);
 }
 
 // ---------------------------------------------------------------
@@ -441,7 +526,7 @@ function status([issue]) {
 // ---------------------------------------------------------------
 
 const OPERATIONS = {
-  start, change, sync, status, ci: rerun, github, extend, accept, repair, 'search-program': registerSearch,
+  start, change, sync, status, ci: rerun, github, extend, accept, repair, close, 'search-program': registerSearch,
 };
 
 try {

@@ -6,6 +6,7 @@
 //   main/         本来の作業フォルダ。hook の写し、登録のある設定、偽の mvnw を置く
 //   work/         依頼票の作業フォルダ（git worktree で分けたもの。枝は feat/1-sample）
 //   bin/          偽の gh
+//   home/         利用者のフォルダの代わり（試験を流す人の設定に、結果が左右されないようにするため）
 
 'use strict';
 
@@ -22,7 +23,7 @@ const BRANCH = 'feat/1-sample';
 const REGISTERED = {
   hooks: {
     PreToolUse: [{
-      matcher: 'Read|Edit|Write|NotebookEdit|Bash|PowerShell|Monitor',
+      matcher: 'Read|Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor',
       hooks: [{ type: 'command', command: 'node "${CLAUDE_PROJECT_DIR}/.claude/hooks/loop-gate.js"', timeout: 600, onFailure: 'block' }],
     }],
     SubagentStop: [{
@@ -79,6 +80,7 @@ function makeRepo(t) {
   const main = path.join(root, 'main');
   const work = path.join(root, 'work');
   const bin = path.join(root, 'bin');
+  const home = path.join(root, 'home');
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 500 }));
 
   const git = (folder, ...args) => {
@@ -95,6 +97,7 @@ function makeRepo(t) {
 
   fs.mkdirSync(main);
   fs.mkdirSync(bin);
+  fs.mkdirSync(home);
   git(root, 'init', '--quiet', '--bare', '--initial-branch=main', 'remote.git');
   git(main, 'init', '--quiet', '--initial-branch=main');
   git(main, 'config', 'core.autocrlf', 'false');
@@ -113,7 +116,8 @@ function makeRepo(t) {
   const store = require(path.join(main, '.claude', 'hooks', 'loop-store.js'));
   const diff = require(path.join(main, '.claude', 'hooks', 'loop-diff.js'));
 
-  const env = { ...process.env, CLAUDE_PROJECT_DIR: main, PATH: bin + path.delimiter + process.env.PATH };
+  // HOME と USERPROFILE は、node が利用者のフォルダを求めるときに見るもの（後ろが Windows）。
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: main, PATH: bin + path.delimiter + process.env.PATH, HOME: home, USERPROFILE: home };
   const node = (script, args, options) => run(process.execPath, [path.join(main, '.claude', 'hooks', script), ...args], { env, ...options });
   // hook を1回動かして、{ decision: 'pass' | 'ask' | 'block', reason } を返す。決めたもののほかの終わり方は、誤りにする。
   const hook = (script, input) => {
@@ -128,7 +132,7 @@ function makeRepo(t) {
   };
 
   const repo = {
-    root, main, work, bin, git, write, store, diff, hook,
+    root, main, work, bin, home, git, write, store, diff, hook,
     storeDir: path.join(main, '.git', 'agent-loop'),
     ticketPath: path.join(main, '.git', 'agent-loop', '1', 'ticket.json'),
     finish: (input) => hook('loop-finish.js', input),
@@ -218,10 +222,12 @@ function makeRepo(t) {
     return one;
   };
 
-  // 偽の gh が返す、プルリクエストの状態を決める。
-  repo.setPull = (commit, checks) => {
+  // 偽の gh が返す、プルリクエストの状態を決める。changes で、ほかの項目も変えられる（マージ済みにするなど）。
+  repo.setPull = (commit, checks, changes = {}) => {
     write(bin, {
-      'pull.json': JSON.stringify({ headRefName: BRANCH, headRefOid: commit, statusCheckRollup: checks }),
+      'pull.json': JSON.stringify({
+        state: 'OPEN', baseRefName: 'main', headRefName: BRANCH, headRefOid: commit, statusCheckRollup: checks, ...changes,
+      }),
       'gh.cmd': '@type "%~dp0pull.json"\r\n',
       gh: '#!/bin/sh\ncat "$(dirname "$0")/pull.json"\n',
     });
