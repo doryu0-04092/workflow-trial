@@ -48,7 +48,7 @@ process.on('unhandledRejection', failClosed);
 const guardPaths = require('./guard-paths.js');
 // コマンドの文面の分け方と、Git の呼び出しの読み方。会話全体の守り（destructive-guard.js）と同じものを使う。
 const {
-  everySegment, everyCall, commandOf, pathsInWord, mayMatchName,
+  everySegment, everyCall, commandOf, writesFile, pathsInWord, mayMatchName,
   readGitCall, readOptions, isLongOption, commitMessageIndexes,
 } = require('./command-calls.js');
 
@@ -217,7 +217,7 @@ function checkProtectedInCommand(command) {
 // ---------------------------------------------------------------
 const GIT_RECORD_REASON = 'Git の記録と設定（.git の中、利用者ごとの Git の設定）は、実行役では直接扱いません';
 const GIT_CONFIG_REASON = 'Git の設定と、つなぎ先（git config、git remote）は、実行役では読むだけです';
-const GIT_PLACE_REASON = 'Git の記録の場所を、ほかの命令に渡す形（git rev-parse --git-dir などの結果を、そのまま使う形）は、実行役では使えません';
+const GIT_PLACE_REASON = 'Git の記録の場所を、ほかの命令に渡す形（git rev-parse --git-dir などの結果を、そのまま使うか、ファイルに残す形）は、実行役では使えません';
 const GIT_ADD_REASON = '記録に入れないファイルを、強制でコミットの候補に入れる操作（git add -f）は、実行役では行いません';
 const IGNORE_LIST_REASON = '記録に入れないものの一覧（.gitignore）は、実行役では、Edit か Write で行を足すことだけができます';
 
@@ -327,12 +327,14 @@ function mayMentionIgnoreList(words) {
 // 実行役の Bash のコマンドに、Git の記録と設定を直接扱う形がないかを調べる（読むだけでも止める）。
 //   シェルに渡す文字列の中と、置き換えて実行されるところも、同じに見る。
 function checkGitRecordsInCommand(command) {
-  for (const { words, spans, targets, sources, text, substituted } of everySegment(command, 'bash')) {
+  for (const { words, spans, targets, sources, text, handedOver } of everySegment(command, 'bash')) {
+    // 結果が、置き換え（$( … ) など）かパイプで、ほかの命令に渡るか、ファイルに残るか。
+    const isUsed = handedOver || writesFile({ words, targets });
     for (const call of everyCall(words, new Set(['git']))) {
       const git = readGitCall(call.args);
       if (git === null) continue;
-      // 記録の場所を Git に言わせて、その結果を置き換え（$( … ) など）で使う形。単独で場所を見る形は通す。
-      if (substituted && git.sub === 'rev-parse'
+      // 記録の場所を Git に言わせて、その結果を使う形。単独で場所を見る形と、文字を通すだけの命令に渡す形は通す。
+      if (isUsed && git.sub === 'rev-parse'
         && git.args.some((arg) => /^--(?:git-dir|absolute-git-dir|git-common-dir|git-path)(?:=|$)/.test(arg))) block(GIT_PLACE_REASON);
       if (git.sub === 'config' && !isConfigRead(git.args)) block(GIT_CONFIG_REASON);
       if (git.sub === 'remote' && !isRemoteRead(git.args)) block(GIT_CONFIG_REASON);

@@ -1,0 +1,459 @@
+// 役の確かめを順番に回す仕組みの、相談役が動かすコマンド。
+// 存在理由: 依頼票を作る、回数の上限を延ばす、直さずに通す許可を残すなど、記録を変える操作の入口を1つにするため。
+//   役が動かすことと、決めた形のほかで動かすことは、loop-gate.js が止める。
+//   責任者の許可が要る操作（change、extend、accept、repair、search-program）は、loop-gate.js が確認の画面を出す。
+//
+// 使い方（リポジトリの一番上で、単独で打つ）: node .claude/hooks/loop-cli.js 操作 引数
+//   start 依頼票のファイル          依頼票を確かめて、記録を作る。同じ依頼票の記録があれば、続ける
+//   change 番号 依頼票のファイル    依頼票を変える
+//   sync 番号                       合わせる先の枝の新しい番号を、取り直して記録する
+//   status [番号]                   今の回、欠けているもの、次にどこから始めるかを出す
+//   ci 番号                         手元の CI と検索を、やり直す
+//   github 番号 プルリクエスト番号  プルリクエストの CI の結果を読む
+//   extend 番号                     回数の上限を1つ延ばす
+//   accept 番号 security|serious|search|breaker   直さずに通すこと（breaker は、動かし直すこと）の許可を残す
+//   repair 番号 [依頼票のファイル]  壊れた記録を別の場所に残して、作り直す。番号の代わりに shared で、作業をまたぐ記録を直す
+//   search-program プログラム [一緒に読むファイル …]   検索のプログラムを登録する
+//
+// 2つの hook が設定に登録されていなければ、status のほかは動かない（守りのないまま、回し始めないため）。
+
+'use strict';
+
+const path = require('path');
+const fs = require('fs');
+const { spawnSync } = require('child_process');
+const { normalizeForCompare, resolveRealPath, findWorkFolder, mainWorkFolder } = require('./guard-paths.js');
+const { findTool, runGit, headOf, uncommittedFiles, leftoverTests, factsOf } = require('./loop-diff.js');
+const {
+  RUN_TEXT, INDEX, fingerprint, randomName, storeDir, issueDir, addRecord, loadShared, branchList, addBranch, searchProgram,
+  readTicket, ticketId, addToIssue, writeTicket, loadIssue, countFailures, isSame, isAccepted, isFresh, usableReports, openMismatches,
+  cleanBreakerReport, runResult, lackingForPass, lackingForClean, lackingForRelease, testsToRun, hasCommit,
+} = require('./loop-store.js');
+const { startRun } = require('./loop-ci.js');
+
+// GitHub とつなぐ操作の、時間の上限（ミリ秒）。
+const NETWORK_TIMEOUT = 120000;
+
+// 使う人に示す理由を持って、操作をやめるための誤り。
+class Stop extends Error {}
+function stop(reason) {
+  throw new Stop(reason);
+}
+
+function say(text) {
+  console.log(text);
+}
+
+// ---------------------------------------------------------------
+// 登録の確かめ
+// ---------------------------------------------------------------
+
+// 本来の作業フォルダの設定に、2つの hook が登録されているかを見て、欠けているものを並びで返す。
+//   loop-gate.js は、この仕組みが見る道具のすべてに掛かっていなければ、登録されていないものとする。
+function missingRegistrations() {
+  const file = path.join(mainWorkFolder(), '.claude', 'settings.json');
+  const settings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  if (settings.disableAllHooks === true) return ['すべての hook（設定で止めてある）'];
+  const isRegistered = (event, script, tool) => ((settings.hooks || {})[event] || []).some((group) => {
+    const matcher = group.matcher || '';
+    const isForTool = tool === null || matcher === '' || matcher === '*' || new RegExp('^(?:' + matcher + ')$').test(tool);
+    return isForTool && (group.hooks || []).some((hook) => hook.type === 'command' && String(hook.command).includes('/' + script));
+  });
+  const missing = ['Read', 'Edit', 'Write', 'Bash', 'PowerShell', 'Monitor']
+    .filter((tool) => !isRegistered('PreToolUse', 'loop-gate.js', tool)).map((tool) => 'loop-gate.js（PreToolUse の ' + tool + '）');
+  if (!isRegistered('SubagentStop', 'loop-finish.js', null)) missing.push('loop-finish.js（SubagentStop）');
+  return missing;
+}
+
+// ---------------------------------------------------------------
+// 依頼票と、比べる元
+// ---------------------------------------------------------------
+
+// 依頼票のファイルを読んで、確かめる。作業フォルダは、このリポジトリの作業フォルダの一番上でなければならない。
+function openTicket(file) {
+  if (file === undefined) stop('依頼票のファイルを渡してください');
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(path.resolve(file), 'utf8'));
+  } catch (e) {
+    stop('依頼票のファイルを、JSON として読めません');
+  }
+  const ticket = readTicket(data);
+  const folder = findWorkFolder(ticket.folder);
+  if (folder === null || normalizeForCompare(folder) !== normalizeForCompare(resolveRealPath(ticket.folder))) {
+    stop('依頼票の folder が、このリポジトリの作業フォルダの一番上ではありません');
+  }
+  if (headOf(folder).branch !== ticket.branch) stop('依頼票の作業フォルダが、依頼票の枝（' + ticket.branch + '）にいません');
+  return { ...ticket, folder };
+}
+
+// 合わせる先の枝の番号を、GitHub から取り直す。手元の控え（origin/main など）は、役の操作で変わりうるので使わない。
+function fetchBase({ folder, target }) {
+  const at = target.indexOf('/');
+  const [remote, ref] = [target.slice(0, at), 'refs/heads/' + target.slice(at + 1)];
+  const listed = runGit(folder, ['ls-remote', '--exit-code', remote, ref], { timeout: NETWORK_TIMEOUT });
+  const commit = listed.status === 0 ? listed.stdout.split(/\s/)[0] : '';
+  if (!/^[0-9a-f]{40,64}$/.test(commit)) stop('合わせる先の枝の番号を、送り先から取れません。つながるようになってから、やり直してください');
+  if (!hasCommit(folder, commit)) {
+    runGit(folder, ['fetch', '--no-tags', '--quiet', remote, ref], { timeout: NETWORK_TIMEOUT });
+    if (!hasCommit(folder, commit)) stop('合わせる先の枝の中身を、送り先から取れません。つながるようになってから、やり直してください');
+  }
+  return commit;
+}
+
+// 今ある、記録に入っていないファイル。
+function untrackedFiles(folder) {
+  return uncommittedFiles(folder).filter(({ code }) => code === '??').map(({ file }) => file);
+}
+
+// ---------------------------------------------------------------
+// 操作
+// ---------------------------------------------------------------
+
+function start([file]) {
+  const ticket = openTicket(file);
+  const entries = branchList();
+  const mapped = entries.find((entry) => entry.issue === ticket.issue);
+  if (mapped !== undefined && mapped.branch !== ticket.branch) stop('#' + ticket.issue + ' は、別の枝（' + mapped.branch + '）で始めてあります');
+  const clash = entries.find((entry) => entry.branch === ticket.branch && entry.issue !== ticket.issue);
+  if (clash !== undefined) stop('この枝には、#' + clash.issue + ' の記録があります。1つの枝で、2つの作業は始められません');
+
+  if (fs.existsSync(issueDir(ticket.issue))) {
+    const state = loadIssue(ticket.issue);
+    if (state.ticketId !== ticketId(ticket)) stop('#' + ticket.issue + ' は、別の中身の依頼票で始めてあります。変えるには change を使ってください');
+    if (mapped === undefined) addBranch(ticket.branch, ticket.issue);
+    say('前の記録を引き継いで、続けます。');
+  } else {
+    if (mapped !== undefined) stop('#' + ticket.issue + ' の記録がなくなっています。repair を使ってください');
+    const base = fetchBase(ticket);
+    // 作業をまたぐ記録の一覧を、先に用意する（作業ごとの記録だけがある間を、「一覧がなくなった」と取り違えないため）。
+    // 空の文字を足すだけなので、もうある一覧は変わらない。壊れていないことは、上の branchList で確かめてある。
+    fs.mkdirSync(storeDir(), { recursive: true });
+    fs.appendFileSync(path.join(storeDir(), INDEX), '');
+    addToIssue(ticket.issue, 'bases', { commit: base });
+    addToIssue(ticket.issue, 'starts', { untracked: untrackedFiles(ticket.folder) });
+    writeTicket(ticket);
+    addBranch(ticket.branch, ticket.issue);
+    say('記録を作りました。');
+  }
+  describe(ticket.issue);
+}
+
+function change([issue, file]) {
+  const state = loadIssue(issue);
+  const ticket = openTicket(file);
+  if (ticket.issue !== state.issue || ticket.branch !== state.ticket.branch) stop('change では、Issue の番号と枝は変えられません');
+  if (ticketId(ticket) === state.ticketId) stop('依頼票の中身は、今のものと同じです');
+  writeTicket(ticket);
+  say('依頼票を変えました。前の結果と合格は使えません。回数は引き継ぎます。');
+  describe(issue);
+}
+
+function sync([issue]) {
+  const state = loadIssue(issue);
+  const base = fetchBase(state.ticket);
+  if (base === state.base) {
+    say('合わせる先の番号は、変わっていません。');
+    return;
+  }
+  addToIssue(issue, 'bases', { commit: base });
+  say('合わせる先の新しい番号を記録しました（' + base.slice(0, 12) + '）。前の合格は使えません。');
+  describe(issue);
+}
+
+function rerun([issue]) {
+  const state = loadIssue(issue);
+  const reason = startRun(state, factsOf(state.ticket.folder, state.base), true);
+  if (reason !== null) stop(reason);
+  say('手元の CI と検索を始めました。結果は status で見られます。');
+}
+
+function extend([issue]) {
+  loadIssue(issue);
+  addToIssue(issue, 'extends', {});
+  say('回数の上限を1つ延ばしました（' + loadIssue(issue).limit + '回）。');
+}
+
+function accept([issue, what]) {
+  const state = loadIssue(issue);
+  const { commit } = headOf(state.ticket.folder);
+  // 許可するものがまだないときは、断る（これから見つかるものを、先に通さないため）。
+  const isOpen = (r, kind) => !isAccepted(state, commit, kind, r);
+  const targets = {
+    security: () => usableReports(state, commit, 'security').some((r) => r.data.verdict !== '問題なし' && isOpen(r, 'security')),
+    serious: () => usableReports(state, commit).some((r) => r.data.serious && isOpen(r, 'serious')),
+    search: () => runResult(state, commit, 'search').status === 'hits' && isOpen(runResult(state, commit, 'search'), 'search'),
+    breaker: () => openMismatches(state).length > 0,
+  };
+  if (!Object.hasOwn(targets, what || '')) stop('許可の種類は、' + Object.keys(targets).join('、') + ' のどれかです');
+  // 壊す役の食い違いだけは、どのコミットのときのものも許可を待っている（loop-store.js の openMismatches）。
+  const isBreaker = what === 'breaker';
+  if (!targets[what]()) stop((isBreaker ? '' : '今のコミットには、') + 'この種類の、許可を待っているものがありません');
+  addToIssue(issue, 'accepts', { what, commit, ticket: state.ticketId, base: state.base });
+  say('責任者の許可を記録しました（' + what + '）。' + (isBreaker
+    ? '効くのは、これまでに見つかった食い違いのすべてです（今のコミットのものに限りません）。'
+    : '効くのは、今のコミット（' + commit.slice(0, 12) + '）と今の依頼票だけです。'));
+  describe(issue);
+}
+
+// ---------------------------------------------------------------
+// GitHub の CI の結果
+// ---------------------------------------------------------------
+
+// gh を動かして、出力を返す。words は、この中で決めた文字と、数だけ。
+function gh(words, folder) {
+  const tool = findTool(process.platform === 'win32' ? ['gh.exe', 'gh.cmd'] : ['gh']);
+  const options = { cwd: folder, encoding: 'utf8', timeout: NETWORK_TIMEOUT, windowsHide: true };
+  const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+  const result = tool.endsWith('.cmd')
+    ? spawnSync(shell, ['/d', '/s', '/c', '""' + tool + '" ' + words.join(' ') + '"'], { ...options, windowsVerbatimArguments: true })
+    : spawnSync(tool, words, options);
+  if (result.error || result.status !== 0) stop('GitHub から、プルリクエストの状態を読めません');
+  return result.stdout;
+}
+
+// プルリクエストの確かめの1つずつの結果を、success、failure、pending（動いている途中）、
+//   stopped（人か仕組みが途中でやめた。CANCELLED、STALE）のどれかにする。知らない値は失敗とする。
+function checkResult(check) {
+  const isRun = check.status !== undefined && check.status !== null; // Actions などの確かめ。ほかは、外の仕組みの印（state）
+  if (isRun && check.status !== 'COMPLETED') return 'pending';
+  const value = isRun ? check.conclusion : check.state;
+  if (['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(value)) return 'success';
+  if (['CANCELLED', 'STALE'].includes(value)) return 'stopped';
+  return ['PENDING', 'EXPECTED', '', null, undefined].includes(value) ? 'pending' : 'failure';
+}
+
+function github([issue, number]) {
+  if (!/^[1-9]\d*$/.test(number || '')) stop('プルリクエストの番号を渡してください');
+  const state = loadIssue(issue);
+  const pull = JSON.parse(gh(['pr', 'view', number, '--json', 'headRefName,headRefOid,statusCheckRollup'], state.ticket.folder));
+  const commit = pull.headRefOid;
+  if (pull.headRefName !== state.ticket.branch) stop('このプルリクエストの枝は、依頼票の枝と違います');
+  if (!usableReports(state, commit, 'verifier').some((r) => r.data.verdict === '合格')) {
+    stop('プルリクエストのコミットは、合格したコミットと違います。結果は使いません');
+  }
+  const checks = (pull.statusCheckRollup || []).map((check) => ({ name: check.name || check.context, result: checkResult(check) }));
+  const failed = checks.filter((check) => check.result === 'failure').map((check) => check.name);
+  // 途中でやめたものがあっても、動いている途中のものがなく、失敗が1つでもあれば、失敗とする
+  // （1つの失敗で、残りがやめられることがあるため）。失敗がなければ、やめたものの結果が分からないので、終わっていないとする。
+  const has = (result) => checks.some((check) => check.result === result);
+  if (checks.length === 0 || has('pending') || (failed.length === 0 && has('stopped'))) {
+    say('GitHub の CI は、まだ終わっていません。何も記録していません。');
+    return;
+  }
+  const result = failed.length === 0 ? 'success' : 'failure';
+  addToIssue(issue, 'github', { commit, ticket: state.ticketId, base: state.base, result, failed });
+  say(result === 'success' ? 'GitHub の CI は、すべて通りました。' : 'GitHub の CI が失敗しました（1回に数えます）: ' + failed.join('、'));
+  describe(issue);
+}
+
+// ---------------------------------------------------------------
+// 記録の作り直し
+// ---------------------------------------------------------------
+
+// 壊れた記録から、一覧と中身が合うものだけを読む。戻り値は { records, isWhole: すべて読めたか }。
+function salvage(dir) {
+  if (!fs.existsSync(path.join(dir, INDEX))) return { records: [], isWhole: false };
+  const lines = fs.readFileSync(path.join(dir, INDEX), 'utf8').split('\n');
+  let isWhole = lines.pop() === '';
+  const latest = new Map();
+  lines.forEach((line, pos) => {
+    const found = /^([0-9a-f]{64}) ([\w./-]+)$/.exec(line);
+    if (found === null) isWhole = false;
+    else latest.set(found[2], { hash: found[1], pos });
+  });
+  const records = [...latest].flatMap(([name, { hash, pos }]) => {
+    try {
+      const raw = fs.readFileSync(path.join(dir, name));
+      if (fingerprint(raw) === hash) return [{ name, pos, data: name.endsWith('.json') ? JSON.parse(raw.toString('utf8')) : null }];
+    } catch (e) {
+      // 読めないものは、下で「読めない記録がある」とする。
+    }
+    isWhole = false;
+    return [];
+  });
+  return { records: records.sort((a, b) => a.pos - b.pos), isWhole };
+}
+
+// 読めた記録の中の、いちばん新しい依頼票。なければ undefined。
+function salvagedTicket(records) {
+  const last = records.filter((r) => r.data !== null && r.data.kind === 'tickets').pop();
+  return last === undefined ? undefined : last.data.ticket;
+}
+
+// 壊れた記録を残しておく場所。
+function brokenPlace(label) {
+  const place = path.join(storeDir(), 'broken', label + '-' + randomName());
+  fs.mkdirSync(path.dirname(place), { recursive: true });
+  return place;
+}
+
+function repair([issue, file]) {
+  if (issue === 'shared') return repairShared();
+  const dir = issueDir(issue);
+  try {
+    loadIssue(issue);
+  } catch (e) {
+    return repairIssue(Number(issue), dir, file);
+  }
+  return stop('#' + issue + ' の記録は、壊れていません');
+}
+
+function repairIssue(issue, dir, file) {
+  const mapped = branchList().find((entry) => entry.issue === issue);
+  const { records, isWhole } = salvage(dir);
+  const old = salvagedTicket(records);
+  if (old === undefined && file === undefined) stop('元の依頼票を読めません。依頼票のファイルも渡してください');
+  const ticket = file === undefined ? readTicket(old) : openTicket(file);
+  if (old !== undefined && ticketId(readTicket(old)) !== ticketId(ticket)) stop('渡された依頼票は、読めた元の依頼票と中身が違います');
+  if (ticket.issue !== issue || (mapped !== undefined && mapped.branch !== ticket.branch)) stop('依頼票の Issue の番号か枝が、記録と違います');
+  const ofKind = (kind) => records.filter((r) => r.data !== null && r.data.kind === kind);
+  const carried = (ofKind('carries').pop() || { data: { failures: 0, limit: 3 } }).data;
+  const limit = carried.limit + ofKind('extends').length;
+  const counted = carried.failures + countFailures(records);
+  // 読めない記録に、合格でない判定が入っていたかもしれないので、1つでも読めなければ、上限に達したものとする。
+  const failures = isWhole ? counted : Math.max(limit, counted);
+  const base = fetchBase(ticket);
+
+  if (fs.existsSync(dir)) fs.renameSync(dir, brokenPlace(String(issue)));
+  addToIssue(issue, 'carries', { failures, limit }); // 途中で止まっても回数が残るように、最初に書く
+  addToIssue(issue, 'bases', { commit: base });
+  addToIssue(issue, 'starts', { untracked: ofKind('starts').flatMap((r) => r.data.untracked) });
+  writeTicket(ticket);
+  if (mapped === undefined) addBranch(ticket.branch, issue);
+  say('記録を作り直しました。結果と合格は引き継いでいません。' + (isWhole ? '' : '読めない記録があったので、回数は上限に達したものとしました。'));
+  return describe(issue);
+}
+
+// 作業をまたぐ記録を作り直す。枝と依頼票の対応は、読めたものと、作業ごとの記録の依頼票から求める。
+//   役の結び付けと、検索のプログラムの登録は引き継がない（役は起動し直し、検索は登録し直す）。
+function repairShared() {
+  try {
+    loadShared();
+  } catch (e) {
+    const dir = storeDir();
+    const entries = new Map(salvage(dir).records.filter((r) => r.name.startsWith('branches/')).map((r) => [r.data.branch, r.data.issue]));
+    for (const name of fs.readdirSync(dir).filter((entry) => /^\d+$/.test(entry))) {
+      const ticket = salvagedTicket(salvage(path.join(dir, name)).records);
+      if (ticket === undefined) say('注意: #' + name + ' の依頼票を読めないので、枝との対応を確かめてください。');
+      else entries.set(ticket.branch, ticket.issue);
+    }
+    const place = brokenPlace('shared');
+    fs.mkdirSync(place);
+    for (const name of [INDEX, 'search-program.json', 'branches', 'agents']) {
+      if (fs.existsSync(path.join(dir, name))) fs.renameSync(path.join(dir, name), path.join(place, name));
+    }
+    fs.writeFileSync(path.join(dir, INDEX), '');
+    for (const [branch, issue] of entries) addBranch(branch, issue);
+    say('作業をまたぐ記録を作り直しました。動いていた役は起動し直し、検索のプログラムは登録し直してください。');
+    for (const [branch, issue] of entries) say('- #' + issue + ': ' + branch);
+    return undefined;
+  }
+  return stop('作業をまたぐ記録は、壊れていません');
+}
+
+// ---------------------------------------------------------------
+// 検索のプログラムの登録
+// ---------------------------------------------------------------
+
+function registerSearch(files) {
+  if (files.length === 0) stop('検索のプログラムのファイルを渡してください');
+  loadShared(); // 壊れていれば、ここで止まる
+  const places = files.map((file) => path.resolve(file));
+  const wrong = places.find((place) => !fs.existsSync(place) || !fs.statSync(place).isFile());
+  if (wrong !== undefined) stop('ファイルがありません: ' + wrong);
+  addRecord(storeDir(), 'search-program.json', {
+    program: places[0], files: places.map((file) => ({ file, hash: fingerprint(fs.readFileSync(file)) })),
+  });
+  say('検索のプログラムを登録しました（中身が変わったら、登録し直すまで「失敗」になります）。');
+}
+
+// ---------------------------------------------------------------
+// 今の状態
+// ---------------------------------------------------------------
+
+// 次にすることを { start: 手順のプログラムを始める場所（始めないときは null）, text: 説明 } で返す。
+function nextStep(state, facts) {
+  const { commit } = facts;
+  const wait = (text) => ({ start: null, text });
+  if (openMismatches(state).length > 0) return wait('壊す役が変えたものを元に戻し、責任者の許可（accept の breaker）を取る');
+  if (state.atLimit) return wait('回数の上限に達した。責任者に相談する（続けるなら extend）');
+  if (facts.files.length === 0) return { start: 'make', text: '作る' };
+  if (state.ofKind('github').some((r) => r.data.commit === commit && r.data.result === 'failure')) return { start: 'make', text: 'GitHub の CI の失敗を直す' };
+  if (lackingForRelease(state, facts).length === 0) return wait('合格している。外に出せる');
+
+  const last = state.ofKind('reports').filter((r) => isSame(state, commit, r)).pop();
+  const isAnswered = last !== undefined && state.ofKind('accepts').some((r) => isSame(state, commit, r) && r.pos > last.pos);
+  if (last !== undefined && last.data.usable && !isAnswered) {
+    if (last.data.verdict === '途中で止めた') return wait('作る役が途中で止めた。報告を読んで決める（続けるなら make から）');
+    if (last.data.verdict === '直し') return { start: 'make', text: '検証役の「直し」を直す' };
+    if (last.data.verdict === '判断が必要') return wait('検証役の「判断が必要」に答える（直すなら make、許可したなら verify から）');
+  }
+  if (testsToRun(state, commit) === null) return { start: 'make', text: '作る役の報告がまだない' };
+  const isChecked = usableReports(state, commit, 'security').some((r) => isFresh(state, commit, r))
+    && (!facts.breaker.needed || cleanBreakerReport(state, commit));
+  return isChecked ? { start: 'verify', text: '検証する' } : { start: 'check', text: '確かめる' };
+}
+
+// 1つの作業の、今の状態を出す。
+function describe(issue) {
+  const state = loadIssue(issue);
+  const { ticket } = state;
+  say('');
+  say('#' + state.issue + '  枝: ' + ticket.branch + '  回: ' + state.round + '  合格にならなかった回数: ' + state.failures + ' / 上限 ' + state.limit);
+  if (!fs.existsSync(ticket.folder)) {
+    say('  作業フォルダは、もうありません。');
+    return;
+  }
+  const facts = factsOf(ticket.folder, state.base);
+  const run = (kind) => RUN_TEXT[runResult(state, facts.commit, kind).status];
+  say('  今のコミット: ' + facts.commit.slice(0, 12) + '  比べる元: ' + state.base.slice(0, 12) + '  変わったファイル: ' + facts.files.length + '個');
+  say('  壊す役: ' + (facts.breaker.needed ? '要る' : '要らない') + '（' + facts.breaker.reason + '）  手元の CI: ' + run('ci') + '  検索: ' + run('search'));
+  const mismatches = openMismatches(state).flatMap((r) => r.data.mismatch);
+  if (mismatches.length > 0) say('  壊す役が変えたもの: ' + mismatches.join('、'));
+  // 検証役の報告の行は、まだないものとして見る（検索の判定は、当たりがなければ「該当なし」になるはずなので、欠けているものに数えない）。
+  const lacking = [...lackingForPass(state, facts, { search: '該当なし', serious: false }), ...lackingForClean(state, ticket.folder)];
+  for (const text of lacking) say('  欠けている: ' + text);
+  const left = leftoverTests(ticket.folder);
+  if (left.length > 0) say('  src/test/ に残っているファイル: ' + left.join('、'));
+  const next = nextStep(state, facts);
+  say('  次: ' + next.text);
+  if (next.start !== null) {
+    say('  手順のプログラム（issue-loop）に渡すもの: ' + JSON.stringify({
+      issue: state.issue, ticket: path.join(state.dir, 'ticket.json').replace(/\\/g, '/'), maker: ticket.maker,
+      start: next.start, round: state.round, limit: state.limit, breaker: facts.breaker.needed,
+    }));
+  }
+}
+
+function status([issue]) {
+  const missing = missingRegistrations();
+  say(missing.length === 0 ? '登録: 済み' : '登録: 足りない（status のほかは動きません）: ' + missing.join('、'));
+  const shared = loadShared();
+  say('検索のプログラム: ' + (searchProgram(shared) === null ? '登録なし' : '登録済み'));
+  const issues = issue === undefined ? branchList(shared).map((entry) => entry.issue) : [issue];
+  if (issues.length === 0) say('依頼票は、1つもありません。');
+  issues.forEach(describe);
+}
+
+// ---------------------------------------------------------------
+// 入口
+// ---------------------------------------------------------------
+
+const OPERATIONS = {
+  start, change, sync, status, ci: rerun, github, extend, accept, repair, 'search-program': registerSearch,
+};
+
+try {
+  const [operation, ...args] = process.argv.slice(2);
+  if (!Object.hasOwn(OPERATIONS, operation || '')) stop('操作は、' + Object.keys(OPERATIONS).join('、') + ' のどれかです');
+  if (operation !== 'status') {
+    const missing = missingRegistrations();
+    if (missing.length > 0) stop('この仕組みは、まだ設定につながれていません。登録が足りないもの: ' + missing.join('、'));
+  }
+  OPERATIONS[operation](args);
+} catch (e) {
+  // 想定の外の異常も、記録を変えずに止める（書き終えたものは、そのまま残る）。
+  console.error('止めました: ' + (e instanceof Stop ? '' : '（異常）') + e.message);
+  process.exitCode = 1;
+}
