@@ -1,5 +1,5 @@
 /*
- * 役割: 画面の守り(文字のままの表示、合言葉と入力の値の扱い、結果の受け渡し、プログラムが動かないとき)を
+ * 役割: 画面の守り(文字のままの表示、CSRF トークンと入力の値の扱い、結果の受け渡し、プログラムが動かないとき)を
  * 確かめる(テスト計画書の T-4)。
  * 存在理由: 打ち込まれた文字がプログラムにならず、秘密の値が URL や保存場所に残らないことを確かめるため。
  */
@@ -71,7 +71,7 @@ class SafetyScreenIT extends ScreenTestSupport {
         assertThat(page.locator("header b, header i, main b, main i")).hasCount(0);
     }
 
-    /** POST は合言葉をヘッダーに付け、合言葉と入力の値が URL にも保存場所にも出ないことを確かめる。 */
+    /** POST は CSRF トークンをヘッダーに付け、CSRF トークンと入力の値が URL にも保存場所にも出ないことを確かめる。 */
     @Test
     void secretsStayOutOfUrlAndStorage() {
         Person both = person(true, true);
@@ -139,7 +139,7 @@ class SafetyScreenIT extends ScreenTestSupport {
         assertThat(page.locator("input, textarea, button").locator("visible=true")).hasCount(0);
     }
 
-    /** ブラウザーが /favicon.ico を求めず、守りの指定の違反が出ないことを確かめる(違反は土台が見る)。 */
+    /** ブラウザーが /favicon.ico を求めず、CSP(Content-Security-Policy)の指定の違反が出ないことを確かめる(違反は土台が見る)。 */
     @Test
     void faviconIcoIsNotRequested() {
         login(person(true, true));

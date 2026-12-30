@@ -1,6 +1,6 @@
 /*
  * 役割: Spring Security の設定と、認証に使う部品の用意。
- * 存在理由: ログインの要る入口と要らない入口、偽の送信の防止、セキュリティヘッダーを1か所で決めるため。
+ * 存在理由: ログインの要る入口と要らない入口、CSRF の防止、セキュリティヘッダーを1か所で決めるため。
  */
 package com.example.expense.security;
 
@@ -38,7 +38,7 @@ public class SecurityConfig {
         return new LimitedPasswordEncoder(PasswordHashing.argon2(), PasswordHashing.CONCURRENT_MATCHES);
     }
 
-    /** 合言葉は、ログインの状態に覚える(決定の記録 0001)。合言葉でない値は「ない」とする。 */
+    /** CSRF トークンは、ログインの状態に覚える(決定の記録 0001)。CSRF トークンでない値は「ない」とする。 */
     @Bean
     public CsrfTokenRepository csrfTokenRepository(OperationLog operationLog) {
         return new CheckedCsrfTokenRepository(operationLog);

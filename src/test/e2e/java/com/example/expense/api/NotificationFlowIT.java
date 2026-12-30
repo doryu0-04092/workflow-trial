@@ -71,7 +71,7 @@ class NotificationFlowIT {
 
     private volatile Instant now;
 
-    /** Cookie と合言葉を覚えて送る。 */
+    /** Cookie と CSRF トークンを覚えて送る。 */
     private final class Browser {
 
         private final HttpClient client = HttpClient.newHttpClient();
@@ -115,7 +115,7 @@ class NotificationFlowIT {
         when(clock.instant()).thenAnswer(call -> now);
     }
 
-    /** 役割を指定した人を入れて、ログインし、合言葉を受け取る。 */
+    /** 役割を指定した人を入れて、ログインし、CSRF トークンを受け取る。 */
     private Browser person(boolean applicant, boolean approver) throws Exception {
         Browser browser = new Browser();
         String name = TestUsers.uniqueName();

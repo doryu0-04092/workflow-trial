@@ -120,7 +120,7 @@ public class OperationLog {
                 endpoint.name(), application(endpoint.applicationId()));
     }
 
-    /** 偽の送信とみなして拒んだ(E-1)。 */
+    /** CSRF とみなして拒んだ(E-1)。 */
     public void forgedRequestRejected(Long userId, String method, String path) {
         EndpointName endpoint = EndpointName.of(method, path);
         LOG.info("操作=偽の送信とみなして拒んだ(E-1) 入口={} 利用する人={}{}",

@@ -1,6 +1,6 @@
 /*
- * 役割: 結合のテストで、ブラウザーのように Cookie と合言葉を持って API を呼ぶ部品。
- * 存在理由: テスト用の部品で合言葉を差し込まず、本物の受け取り(API-10)を通すため。
+ * 役割: 結合のテストで、ブラウザーのように Cookie と CSRF トークンを持って API を呼ぶ部品。
+ * 存在理由: テスト用の部品で CSRF トークンを差し込まず、本物の受け取り(API-10)を通すため。
  */
 package com.example.expense.support;
 
@@ -16,7 +16,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Cookie と合言葉を覚えて要求を送る。 */
+/** Cookie と CSRF トークンを覚えて要求を送る。 */
 public class ApiClient {
 
     private final MockMvc mockMvc;
@@ -24,7 +24,7 @@ public class ApiClient {
     /** 今のログインの状態の Cookie(ないときは null)。 */
     public Cookie session;
 
-    /** 最後に受け取った合言葉。 */
+    /** 最後に受け取った CSRF トークン。 */
     public String token;
 
     /** 要求を送る先のテスト用の部品を受け取る。 */
@@ -45,19 +45,19 @@ public class ApiClient {
         return result;
     }
 
-    /** 合言葉を受け取る。 */
+    /** CSRF トークンを受け取る。 */
     public String fetchToken() throws Exception {
         MvcResult result = send(get("/api/csrf-token"));
         token = JsonPath.read(result.getResponse().getContentAsString(), "$.token");
         return token;
     }
 
-    /** 覚えている合言葉を付けた POST を作る。 */
+    /** 覚えている CSRF トークンを付けた POST を作る。 */
     public MockHttpServletRequestBuilder postWithToken(String path) {
         return post(path).header("X-CSRF-TOKEN", token);
     }
 
-    /** 合言葉を受け取ってから、本文をそのまま送ってログインする。 */
+    /** CSRF トークンを受け取ってから、本文をそのまま送ってログインする。 */
     public MvcResult loginRaw(String json) throws Exception {
         fetchToken();
         return send(postWithToken("/api/login").contentType(MediaType.APPLICATION_JSON).content(json));

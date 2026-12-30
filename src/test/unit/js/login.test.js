@@ -1,6 +1,6 @@
 /*
  * 役割: S-1 ログインの画面の動き(開いたとき、ログインの送信、失敗の表示)を確かめる。
- * 存在理由: 合言葉の受け取り、役割に応じた移り先、理由を明かさない失敗の表示が、仕様のとおりであるため。
+ * 存在理由: CSRF トークンの受け取り、役割に応じた移り先、理由を明かさない失敗の表示が、仕様のとおりであるため。
  */
 "use strict";
 
@@ -32,7 +32,7 @@ function assertStays(page) {
   assert.strictEqual(page.button("login-form").disabled, false);
 }
 
-test("S-1: 開いたときは、合言葉を受け取ってから欄を出し、自分の情報は確かめない", async () => {
+test("S-1: 開いたときは、CSRF トークンを受け取ってから欄を出し、自分の情報は確かめない", async () => {
   const held = s.hold();
   const page = await openLogin({ "GET /api/csrf-token": held.promise }, { flash: "applied:1" });
   assert.deepStrictEqual(page.controls(), []);
@@ -46,7 +46,7 @@ test("S-1: 開いたときは、合言葉を受け取ってから欄を出し、
   assert.deepStrictEqual(page.keys(), ["GET /api/csrf-token"]);
 });
 
-test("S-1: 合言葉を受け取れなければ、読み込みの失敗の文だけを出す", async () => {
+test("S-1: CSRF トークンを受け取れなければ、読み込みの失敗の文だけを出す", async () => {
   const failures = [s.networkFailure(), s.reply(500, { inquiryId: "q" }), s.raw(200, "<html>"), s.reply(200, {})];
   for (const failure of failures) {
     const page = await openLogin({ "GET /api/csrf-token": failure });
@@ -55,7 +55,7 @@ test("S-1: 合言葉を受け取れなければ、読み込みの失敗の文だ
   }
 });
 
-test("S-1: ログインは、打ち込んだままの値を、合言葉をヘッダーに付けて送る", async () => {
+test("S-1: ログインは、打ち込んだままの値を、CSRF トークンをヘッダーに付けて送る", async () => {
   const page = await openLogin();
 
   await send(page, " yamada ", " a b ");
@@ -139,7 +139,7 @@ test("S-1: 入力が正しくない欄の近くに文を出し、次の送信で
   assert.strictEqual(page.byId("password").hasAttribute("aria-invalid"), false);
 });
 
-test("S-1: E-1 は、自分の情報を確かめずに合言葉を受け取り直し、自動では送り直さない", async () => {
+test("S-1: E-1 は、自分の情報を確かめずに CSRF トークンを受け取り直し、自動では送り直さない", async () => {
   const page = await openLogin({ "POST /api/login": s.error(403, "E-1") });
   page.set("GET /api/csrf-token", s.csrfReply("token-2"));
 
@@ -155,7 +155,7 @@ test("S-1: E-1 は、自分の情報を確かめずに合言葉を受け取り�
   assert.deepStrictEqual(page.moves, ["assign /s2-my-applications.html"]);
 });
 
-test("S-1: E-1 のあとに合言葉を受け取れなければ、送信できなかった文を出す", async () => {
+test("S-1: E-1 のあとに CSRF トークンを受け取れなければ、送信できなかった文を出す", async () => {
   const page = await openLogin({ "POST /api/login": s.error(403, "E-1") });
   page.set("GET /api/csrf-token", s.networkFailure());
 

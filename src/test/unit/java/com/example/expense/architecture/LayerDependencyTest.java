@@ -101,7 +101,7 @@ class LayerDependencyTest {
                     "com.example.expense.service..", "com.example.expense.repository..")
             .should().dependOnClassesThat().resideInAPackage("com.example.expense.repository..");
 
-    /** サービスは、メール送信の約束と受け渡す値だけを使い、送る部品そのものは使わない。 */
+    /** サービスは、メール送信のインターフェースと受け渡す値だけを使い、送る部品そのものは使わない。 */
     @ArchTest
     static final ArchRule SERVICES_USE_ONLY_THE_MAIL_CONTRACT = noClasses()
             .that().resideInAPackage("com.example.expense.service..")
@@ -113,10 +113,10 @@ class LayerDependencyTest {
             .that().resideOutsideOfPackage("com.example.expense.mail..")
             .should().dependOnClassesThat().resideInAPackage("com.resend..");
 
-    /** mail のうち、約束(MailSender)と受け渡す値(Mail、SendResult)でないもの。 */
+    /** mail のうち、インターフェース(MailSender)と受け渡す値(Mail、SendResult)でないもの。 */
     private static DescribedPredicate<JavaClass> mailImplementations() {
         // DescribedPredicate は「条件と、その説明」の組。test がその条件
-        return new DescribedPredicate<>("mail の約束と受け渡す値でないもの") {
+        return new DescribedPredicate<>("mail のインターフェースと受け渡す値でないもの") {
             @Override
             public boolean test(JavaClass type) {
                 return type.getPackageName().startsWith("com.example.expense.mail")

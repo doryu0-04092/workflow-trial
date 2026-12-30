@@ -78,7 +78,7 @@ class SecurityErrorHandlersTest {
         verify(log).unauthenticatedRejected("POST", "/api/logout");
     }
 
-    /** 合言葉の失敗は E-1 になり、記録されることを確かめる。 */
+    /** CSRF トークンの失敗は E-1 になり、記録されることを確かめる。 */
     @Test
     void csrfFailureReturnsE1() throws Exception {
         handlers.handle(request, response, new MissingCsrfTokenException("x"));

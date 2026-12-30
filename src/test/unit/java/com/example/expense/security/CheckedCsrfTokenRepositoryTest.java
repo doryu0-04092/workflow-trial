@@ -1,6 +1,6 @@
 /*
- * 役割: 合言葉の保存先を包む部品の単体のテスト。
- * 存在理由: 合言葉でない値を「ない」とし、遅れて読むときも確かめを通ることを確かめるため。
+ * 役割: CSRF トークンの保存先を包む部品の単体のテスト。
+ * 存在理由: CSRF トークンでない値を「ない」とし、遅れて読むときも確かめを通ることを確かめるため。
  */
 package com.example.expense.security;
 
@@ -26,10 +26,10 @@ import org.springframework.security.core.context.SecurityContextImpl;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.DeferredCsrfToken;
 
-/** 合言葉の保存先。 */
+/** CSRF トークンの保存先。 */
 class CheckedCsrfTokenRepositoryTest {
 
-    /** 部品(HttpSessionCsrfTokenRepository)の初めの、合言葉の名前。 */
+    /** 部品(HttpSessionCsrfTokenRepository)の初めの、CSRF トークンの名前。 */
     private static final String NAME = "org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository.CSRF_TOKEN";
 
     private final OperationLog log = mock(OperationLog.class);
@@ -57,7 +57,7 @@ class CheckedCsrfTokenRepositoryTest {
         verifyNoInteractions(log);
     }
 
-    /** 保存した合言葉を、部品の初めの名前で読み、消せることを確かめる。 */
+    /** 保存した CSRF トークンを、部品の初めの名前で読み、消せることを確かめる。 */
     @Test
     void savesLoadsAndRemoves() {
         CsrfToken token = repository.generateToken(request);
@@ -71,7 +71,7 @@ class CheckedCsrfTokenRepositoryTest {
         verifyNoInteractions(log);
     }
 
-    /** 合言葉でない値は「ない」とし、記録を残すことを確かめる。 */
+    /** CSRF トークンでない値は「ない」とし、記録を残すことを確かめる。 */
     @Test
     void otherValueIsTreatedAsMissing() {
         request.getSession().setAttribute(NAME, new SecurityContextImpl());
@@ -80,7 +80,7 @@ class CheckedCsrfTokenRepositoryTest {
         verify(log).sessionUnreadable();
     }
 
-    /** 遅れて読むときも確かめを通り、新しい合言葉を作って置き換えることを確かめる。 */
+    /** 遅れて読むときも確かめを通り、新しい CSRF トークンを作って置き換えることを確かめる。 */
     @Test
     void deferredLoadReplacesOtherValue() {
         request.getSession().setAttribute(NAME, "text");

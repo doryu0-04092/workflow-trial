@@ -142,7 +142,7 @@ test("S-3: ログインしていない(E-2)という応答では、S-1 に移る
   assert.deepStrictEqual(page.moves, ["replace /index.html"]);
 });
 
-test("S-3: E-1 は、合言葉を受け取り直して送り直しを促し、打ち込んだ値を残す", async () => {
+test("S-3: E-1 は、CSRF トークンを受け取り直して送り直しを促し、打ち込んだ値を残す", async () => {
   const page = await openForm({ [APPLY]: s.error(403, "E-1") });
   page.set("GET /api/csrf-token", s.csrfReply("token-2"));
 

@@ -64,7 +64,7 @@ class ApplicationFlowIntegrationTest {
     private record Person(String name, long id, ApiClient client) {
     }
 
-    /** 役割を指定した人を入れて、ログインし、合言葉を受け取る。 */
+    /** 役割を指定した人を入れて、ログインし、CSRF トークンを受け取る。 */
     private Person person(boolean applicant, boolean approver) throws Exception {
         String name = TestUsers.uniqueName();
         String password = TestUsers.newPassword();
@@ -289,7 +289,7 @@ class ApplicationFlowIntegrationTest {
         assertEquals(200, status(both.client().send(get("/api/applications/mine"))));
     }
 
-    /** 偽の送信、ログインしていない、役割が足りない、の順に確かめ、何も変えないことを確かめる。 */
+    /** CSRF、ログインしていない、役割が足りない、の順に確かめ、何も変えないことを確かめる。 */
     @Test
     void forgedThenLoginThenRole() throws Exception {
         Person approver = person(false, true);
@@ -348,7 +348,7 @@ class ApplicationFlowIntegrationTest {
         return jdbc.queryForMap("SELECT * FROM applications WHERE id = ?", id);
     }
 
-    /** 合言葉を付けて、承認(approve)か却下(reject)を送る。id は URL に入れる文字。 */
+    /** CSRF トークンを付けて、承認(approve)か却下(reject)を送る。id は URL に入れる文字。 */
     private static MvcResult handle(Person person, Object id, String action) throws Exception {
         return person.client().send(person.client().postWithToken("/api/applications/" + id + "/" + action));
     }
@@ -495,7 +495,7 @@ class ApplicationFlowIntegrationTest {
         assertEquals(body, body(result));
     }
 
-    /** 偽の送信、ログインしていない、役割が足りない、の順に拒み、行が変わらないことを確かめる。 */
+    /** CSRF、ログインしていない、役割が足りない、の順に拒み、行が変わらないことを確かめる。 */
     @Test
     void approverEntriesCheckForgedThenLoginThenRole() throws Exception {
         Person me = person(true, false);

@@ -15,7 +15,7 @@ import java.util.List;
  * @param displayName 表示の名前
  * @param roles 役割
  */
-// Principal は「認証された人」を表す Java の約束。getName の値は、ログインの状態の PRINCIPAL_NAME の列に入る
+// Principal は「認証された人」を表す Java のインターフェース。getName の値は、ログインの状態の PRINCIPAL_NAME の列に入る
 public record LoginUser(long id, String loginName, String displayName, List<Role> roles)
         implements Principal {
 

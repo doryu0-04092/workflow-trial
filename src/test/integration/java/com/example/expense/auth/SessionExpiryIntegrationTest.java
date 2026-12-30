@@ -89,7 +89,7 @@ class SessionExpiryIntegrationTest {
         assertEquals(200, statusAfter(client, 60));
     }
 
-    /** ログインの前の状態は合言葉だけを持ち、同じ期限であることを確かめる。 */
+    /** ログインの前の状態は CSRF トークンだけを持ち、同じ期限であることを確かめる。 */
     @Test
     void stateBeforeLoginAlsoExpiresAndHoldsOnlyToken() throws Exception {
         ApiClient client = new ApiClient(mockMvc);

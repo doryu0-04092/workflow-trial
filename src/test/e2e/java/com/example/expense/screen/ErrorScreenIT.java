@@ -1,5 +1,5 @@
 /*
- * 役割: ログインの失敗、偽の送信とみなされたとき(E-1)、開いている間にほかの人が扱ったとき、続けて押したとき、
+ * 役割: ログインの失敗、CSRF とみなされたとき(E-1)、開いている間にほかの人が扱ったとき、続けて押したとき、
  * 大きすぎる入力の画面を確かめる(テスト計画書の T-4)。
  * 存在理由: 本物のサーバーと組み合わせたときに、失敗の表示と打ち込んだ値の扱いが決まりのとおりであることを確かめるため。
  * 画面の操作だけでは起こせない失敗は、ブラウザーの側で要求を差し替える。
@@ -40,7 +40,7 @@ class ErrorScreenIT extends ScreenTestSupport {
         assertPath(LOGIN);
     }
 
-    /** ログインの E-1 は、状態を確かめずに合言葉を受け取り直して、もう一度ログインできることを確かめる。 */
+    /** ログインの E-1 は、状態を確かめずに CSRF トークンを受け取り直して、もう一度ログインできることを確かめる。 */
     @Test
     void forgedLoginFetchesTokenAgain() {
         Person applicant = person(true, false);
@@ -58,7 +58,7 @@ class ErrorScreenIT extends ScreenTestSupport {
         assertPath(MINE);
     }
 
-    /** 送信の E-1 は、ログインが残っていれば合言葉を受け取り直し、自動で送り直さないことを確かめる。 */
+    /** 送信の E-1 は、ログインが残っていれば CSRF トークンを受け取り直し、自動で送り直さないことを確かめる。 */
     @Test
     void forgedSendAsksToOperateAgain() {
         Person both = person(true, true);

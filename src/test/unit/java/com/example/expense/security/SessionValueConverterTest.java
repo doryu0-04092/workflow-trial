@@ -110,7 +110,7 @@ class SessionValueConverterTest {
         verifyNoInteractions(log);
     }
 
-    /** 合言葉が、値だけの JSON になり、部品の初めの名前を持つ合言葉に戻ることを確かめる。 */
+    /** CSRF トークンが、値だけの JSON になり、部品の初めの名前を持つ CSRF トークンに戻ることを確かめる。 */
     @Test
     void csrfTokenRoundTrip() {
         CsrfToken generated = new HttpSessionCsrfTokenRepository().generateToken(new MockHttpServletRequest());
@@ -208,7 +208,7 @@ class SessionValueConverterTest {
             loginJson("1", "\"a\"", "\"b\"", "[\"0\"]"),
             loginJson("1", "\"a\"", "\"b\"", "[null]"),
             loginJson("1", "\"a\"", "\"b\"", "[\"APPLICANT\",\"APPLICANT\"]"),
-            // 合言葉: 型と形が違う
+            // CSRF トークン: 型と形が違う
             CSRF.replace("\"" + TOKEN + "\"", "1"),
             CSRF.replace("\"" + TOKEN + "\"", "null"),
             CSRF.replace(TOKEN, ""),
@@ -263,7 +263,7 @@ class SessionValueConverterTest {
             new SecurityContextImpl(UsernamePasswordAuthenticationToken.authenticated(
                     user, null, List.of(new SimpleGrantedAuthority("ROLE_APPROVER")))),
             new SecurityContextImpl(UsernamePasswordAuthenticationToken.authenticated(user, null, List.of())),
-            // 部品の初めの形でない合言葉
+            // 部品の初めの形でない CSRF トークン
             new DefaultCsrfToken("X-OTHER", "_csrf", TOKEN),
             new DefaultCsrfToken("X-CSRF-TOKEN", "other", TOKEN),
             new DefaultCsrfToken("X-CSRF-TOKEN", "_csrf", secret),

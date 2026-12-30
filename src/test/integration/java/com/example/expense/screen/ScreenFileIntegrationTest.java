@@ -93,7 +93,7 @@ class ScreenFileIntegrationTest {
         }
     }
 
-    /** 画面のファイルへの GET 以外は、合言葉がなければ E-1、合言葉があれば 401 か 403 になることを確かめる。 */
+    /** 画面のファイルへの GET 以外は、CSRF トークンがなければ E-1、CSRF トークンがあれば 401 か 403 になることを確かめる。 */
     @Test
     void otherMethodsOnScreenFilesAreDenied() throws Exception {
         ApiClient anonymous = new ApiClient(mockMvc);
@@ -107,7 +107,7 @@ class ScreenFileIntegrationTest {
                     forged.getResponse().getContentAsString(StandardCharsets.UTF_8), "$.code"));
             assertEquals(401, status(anonymous.send(post(path).header("X-CSRF-TOKEN", anonymous.token))), path);
             assertEquals(403, status(client.send(post(path).header("X-CSRF-TOKEN", client.token))), path);
-            // HEAD は合言葉の確かめの対象ではないので、許可の確かめで拒む
+            // HEAD は CSRF トークンの確かめの対象ではないので、許可の確かめで拒む
             assertEquals(401, status(mockMvc.perform(head(path)).andReturn()), path);
             assertEquals(403, status(client.send(head(path))), path);
         }

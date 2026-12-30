@@ -16,7 +16,7 @@
 | applications | 申請 | このシステム |
 | notifications | 知らせ | このシステム |
 | SPRING_SESSION | ログインの状態 | 部品（Spring Session JDBC） |
-| SPRING_SESSION_ATTRIBUTES | ログインの状態の中身（合言葉を含む） | 部品（Spring Session JDBC） |
+| SPRING_SESSION_ATTRIBUTES | ログインの状態の中身（CSRF トークンを含む。CSRF トークンは、CSRF、つまりほかのサイトがログインしている人のふりをして操作を送らせることを防ぐための、推測できない値） | 部品（Spring Session JDBC） |
 
 ## users（利用する人）
 
@@ -89,7 +89,7 @@
 |---|---|---|---|
 | SESSION_PRIMARY_ID | どのログインの状態の中身か | char(36) | 必須。主キーの一部。SPRING_SESSION.PRIMARY_ID との結び付き（元の行を消すと、一緒に消える） |
 | ATTRIBUTE_NAME | 中身の名前 | varchar(200) | 必須。主キーの一部 |
-| ATTRIBUTE_BYTES | 中身。合言葉（CSRF トークン）と、ログインしている人の情報が入る | bytea | 必須 |
+| ATTRIBUTE_BYTES | 中身。CSRF トークンと、ログインしている人の情報が入る | bytea | 必須 |
 
 - ログインの状態の中身に、パスワードとパスワードのハッシュは入れない。
-- ATTRIBUTE_BYTES は、ログインした人の情報と合言葉の、2種類の決まった形の JSON の文字（UTF-8）である（[処理の設計書](processing.md)の「ログインの状態の保存の形」）。
+- ATTRIBUTE_BYTES は、ログインした人の情報と CSRF トークンの、2種類の決まった形の JSON の文字（UTF-8）である（[処理の設計書](processing.md)の「ログインの状態の保存の形」）。
