@@ -489,7 +489,7 @@ class LoginFlowIT {
         assertEquals(sessions, allSessions());
     }
 
-    /** E-9 の応答の守りのヘッダーが、ほかのエラーの応答と同じで、暗号化した通信なら HSTS も付くことを確かめる。 */
+    /** E-9 の応答のセキュリティヘッダーが、ほかのエラーの応答と同じで、暗号化した通信なら HSTS も付くことを確かめる。 */
     @Test
     void oversizedResponseHasSameSecurityHeaders() throws Exception {
         for (Map<String, String> forwarded : List.of(Map.<String, String>of(),
@@ -566,7 +566,7 @@ class LoginFlowIT {
         }
     }
 
-    /** 区切りの崩れた本文の 400 にも、ほかの応答と同じ守りのヘッダーがすべて付くことを確かめる。 */
+    /** 区切りの崩れた本文の 400 にも、ほかの応答と同じセキュリティヘッダーがすべて付くことを確かめる。 */
     @Test
     void brokenChunkResponseHasSameSecurityHeaders() throws Exception {
         for (Map<String, String> forwarded : List.of(Map.<String, String>of(),

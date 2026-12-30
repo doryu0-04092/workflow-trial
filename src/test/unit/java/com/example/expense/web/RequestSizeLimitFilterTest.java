@@ -112,7 +112,7 @@ class RequestSizeLimitFilterTest {
         return "a".repeat(length).getBytes(StandardCharsets.UTF_8);
     }
 
-    /** 守りのヘッダーが、すべて決まった値で付いている。 */
+    /** セキュリティヘッダーが、すべて決まった値で付いている。 */
     private void assertSecurityHeaders() {
         assertEquals("no-cache, no-store, max-age=0, must-revalidate", response.getHeader("Cache-Control"));
         assertEquals("no-cache", response.getHeader("Pragma"));
@@ -210,7 +210,7 @@ class RequestSizeLimitFilterTest {
         }
     }
 
-    /** 大きさを知らせない分割の要求は、読み始める前に守りのヘッダーを付け、それ以外は付けないことを確かめる。 */
+    /** 大きさを知らせない分割の要求は、読み始める前にセキュリティヘッダーを付け、それ以外は付けないことを確かめる。 */
     @Test
     void securityHeadersAreSetBeforeReadingChunkedBody() throws Exception {
         for (boolean chunked : new boolean[] {true, false}) {

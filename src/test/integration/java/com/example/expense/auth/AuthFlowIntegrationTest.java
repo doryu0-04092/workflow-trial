@@ -390,7 +390,7 @@ class AuthFlowIntegrationTest {
         }
     }
 
-    /** 守りのヘッダーが付き、ほかのサイトからの読み取りを許さないことを確かめる。 */
+    /** セキュリティヘッダーが付き、ほかのサイトからの読み取りを許さないことを確かめる。 */
     @Test
     void securityHeadersAndNoCors() throws Exception {
         MvcResult result = mockMvc.perform(get("/api/csrf-token").secure(true)

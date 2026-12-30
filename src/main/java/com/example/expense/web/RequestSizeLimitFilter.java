@@ -35,7 +35,7 @@ public class RequestSizeLimitFilter extends OncePerRequestFilter {
     static final int MAX_BODY_BYTES = 5120;
 
     /**
-     * ここで返す応答は Spring Security を通らないので、守りのヘッダーを自分で付ける。
+     * ここで返す応答は Spring Security を通らないので、セキュリティヘッダーを自分で付ける。
      * Spring Security が使うものと同じ書く部品を、初めの値のまま使う。HSTS の部品は、暗号化した通信
      * (要求の isSecure が真)のときだけ書く。
      */
@@ -102,7 +102,7 @@ public class RequestSizeLimitFilter extends OncePerRequestFilter {
         writer.write(response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, ErrorResponse.TOO_LARGE);
     }
 
-    /** 守りのヘッダーを付ける。 */
+    /** セキュリティヘッダーを付ける。 */
     private void writeSecurityHeaders(HttpServletRequest request, HttpServletResponse response) {
         securityHeaders.forEach(header -> header.writeHeaders(request, response));
     }

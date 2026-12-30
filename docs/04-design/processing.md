@@ -17,7 +17,7 @@
 | 外の仕組み（メール送信） | メール送信の約束（インターフェース）と、Resend を呼ぶ部品。サービスは約束だけに頼る |
 | 業務の言葉と決まり | 役割、ログインした人、入力の決まり、承認と却下の種類 |
 | ログインと権限の守り | Spring Security の設定と、拒んだときの扱い |
-| 要求と応答の共通の処理 | 要求の大きさの制限、予期しないエラーの受け止め、守りのヘッダーの値 |
+| 要求と応答の共通の処理 | 要求の大きさの制限、予期しないエラーの受け止め、セキュリティヘッダーの値 |
 | パスワードの変換と照合 | ハッシュと照合の部品、パスワードをハッシュにする手元の道具 |
 | 記録 | 操作の記録と、予期しないエラーの記録 |
 | 起動 | 起動のときの利用する人の登録の呼び出し、ジョブの起動の入口、時計の用意 |
@@ -35,7 +35,7 @@
 | `dto` | API の入力と応答の形 | `domain` |
 | `domain` | 業務の言葉と決まり（役割、ログインした人、入力の決まり、承認と却下の種類） | なし |
 | `security` | ログインと権限の守り、画面のファイルの一覧 | `web`、`password`、`log`、`dto`、`domain` |
-| `web` | 要求の大きさの制限など、要求と応答の共通の処理、守りのヘッダーの値 | `log`、`dto` |
+| `web` | 要求の大きさの制限など、要求と応答の共通の処理、セキュリティヘッダーの値 | `log`、`dto` |
 | `password` | パスワードの変換と照合、ハッシュの形の確かめ、ハッシュにする手元の道具 | `domain` |
 | `log` | 操作の記録と、予期しないエラーの記録 | `domain` |
 | `startup` | 起動のときの利用する人の登録の呼び出し、ジョブの起動の入口、時計の用意 | `service` |
@@ -87,7 +87,7 @@
 - Cookie からログインの状態の番号を取り出す部品（Spring Session の `HttpSessionIdResolver`）を、設定のクラスで用意する（`ScreenFileSessionIdResolver`）。
 - `GET` で、パスが上の一覧のどれかと字のとおりに一致する要求では、番号を「ない」と答える。パスには `?` より後ろを含めないので、`/s5-detail.html?id=1` も当たる。
 - それ以外の要求と、一致しない書き方（符号にした URL など）は、部品の初めの取り出し方（`CookieHttpSessionIdResolver`。下の「Cookie と暗号化した通信」の Cookie の書き方を使う）に任せる。
-- 一覧は、入口の許可と同じ1か所（`ScreenFiles.SCREEN_FILES`）を使う。入口の許可と守りのヘッダーは、この決まりで変わらない。
+- 一覧は、入口の許可と同じ1か所（`ScreenFiles.SCREEN_FILES`）を使う。入口の許可とセキュリティヘッダーは、この決まりで変わらない。
 
 ### サービスで確かめること
 
@@ -346,16 +346,16 @@
 
 - ログインの状態の Cookie に、HttpOnly（画面のプログラムから読めない）、Secure（暗号化した通信でだけ送る）、SameSite=Lax を指定する。Secure は、通信の見分けによらず、常に付ける指定にする。Cookie を作るのは Spring Session の部品なので、部品が使う Cookie の書き方（`CookieSerializer`）を設定のクラスで用意して指定する。
 - HSTS（以後は暗号化した通信だけを使わせる指定）を使う。
-- Cloud Run は、手前の仕組みで暗号化を外してアプリに渡す（[コンテナの決まり](https://docs.cloud.google.com/run/docs/container-contract) "TLS is terminated by Cloud Run for HTTPS and gRPC, and then requests are proxied as HTTP/1 or gRPC to the container without TLS."）。Spring Security は、"the HSTS header is injected only into HTTPS responses."（[守りのヘッダー](https://docs.spring.io/spring-security/reference/features/exploits/headers.html)）。
+- Cloud Run は、手前の仕組みで暗号化を外してアプリに渡す（[コンテナの決まり](https://docs.cloud.google.com/run/docs/container-contract) "TLS is terminated by Cloud Run for HTTPS and gRPC, and then requests are proxied as HTTP/1 or gRPC to the container without TLS."）。Spring Security は、"the HSTS header is injected only into HTTPS responses."（[セキュリティヘッダー](https://docs.spring.io/spring-security/reference/features/exploits/headers.html)）。
 - そのため、手前の仕組みが付けるヘッダーで、暗号化した通信だったかを判断させる設定を、明示する。Spring Boot の設定は `server.request.header.forwarded.strategy`（値は `web-server`、`framework`、`none`）で、`web-server` を指定する。[Spring Boot の手引き](https://docs.spring.io/spring-boot/how-to/webserver.html)の「Running Behind a Front-end Proxy Server」には、"If your application runs in a supported Cloud Platform, the `server.request.header.forwarded.strategy` property defaults to `web-server`. In all other instances, it defaults to `none`." とある。どの基盤が当たるかは書かれていないので、明示する。設定の名前は、使う版（4.2.1）の部品に含まれる設定の一覧で確かめた。
 - Cloud Run がそのヘッダー（`X-Forwarded-Proto`）を付けることは、読んだ Cloud Run の資料には書かれていない。HSTS と Secure が実際に付いているかは、Cloud Run に載せたあと、公開の前に、応答のヘッダーで確かめる（[テスト計画書](../05-test-plan/test-plan.md)の「公開の前の確認」）。
-- Spring Security が既定で付ける守りのヘッダー（Cache-Control、Pragma、Expires、X-Content-Type-Options: nosniff、Strict-Transport-Security、X-Frame-Options: DENY、X-XSS-Protection: 0）は、外さない。
-- E-9 の応答と、本文の読み取りに失敗したときの 400 の応答は、Spring Security より前で返すので、守りのヘッダーは自動では付かない。本文の大きさのフィルターが、ほかの応答と同じ守りのヘッダーを、同じ値ですべて付ける（Cache-Control、Pragma、Expires、X-Content-Type-Options、X-Frame-Options、X-XSS-Protection、Content-Security-Policy。暗号化した通信のときは Strict-Transport-Security も）。例外は作らない。分割して送る本文の読み取りに失敗すると、サーバーの部品がその場で応答を送ることがあるので、`Transfer-Encoding` のある要求では、本文を読み始める前に付ける。値がずれないように、Spring Security がヘッダーを書くのに使う部品をそのまま使い、暗号化した通信かどうかは要求の `isSecure()` で見分ける。
+- Spring Security が既定で付けるセキュリティヘッダー（Cache-Control、Pragma、Expires、X-Content-Type-Options: nosniff、Strict-Transport-Security、X-Frame-Options: DENY、X-XSS-Protection: 0）は、外さない。
+- E-9 の応答と、本文の読み取りに失敗したときの 400 の応答は、Spring Security より前で返すので、セキュリティヘッダーは自動では付かない。本文の大きさのフィルターが、ほかの応答と同じセキュリティヘッダーを、同じ値ですべて付ける（Cache-Control、Pragma、Expires、X-Content-Type-Options、X-Frame-Options、X-XSS-Protection、Content-Security-Policy。暗号化した通信のときは Strict-Transport-Security も）。例外は作らない。分割して送る本文の読み取りに失敗すると、サーバーの部品がその場で応答を送ることがあるので、`Transfer-Encoding` のある要求では、本文を読み始める前に付ける。値がずれないように、Spring Security がヘッダーを書くのに使う部品をそのまま使い、暗号化した通信かどうかは要求の `isSecure()` で見分ける。
 
 ### 読み込んでよいものの指定（Content-Security-Policy）
 
 - Content-Security-Policy（画面が読み込んでよいスクリプトなどを、ブラウザーに指定するヘッダー）を足し、自分のサイトのものに絞る。
-- Spring Security が既定で付けるヘッダーの一覧（[守りのヘッダー](https://docs.spring.io/spring-security/reference/servlet/exploits/headers.html)）には入っていないので、指定して足す。
+- Spring Security が既定で付けるヘッダーの一覧（[セキュリティヘッダー](https://docs.spring.io/spring-security/reference/servlet/exploits/headers.html)）には入っていないので、指定して足す。
 - 値は `default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'` とする。
 
 ### 偽の送信と、ほかのサイトからの読み取り

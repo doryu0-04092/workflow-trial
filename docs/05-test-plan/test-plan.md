@@ -309,7 +309,7 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 3. **守りの確認。** 相談役が行って、報告する。
    - 応答のヘッダー（応答に付く指定）。HSTS、Content-Security-Policy、ログインの状態の Cookie の Secure・HttpOnly・SameSite=Lax が付いていること。確かめ方は、下の「応答のヘッダーの確かめ方」による。
    - 暗号化していないアドレス（`http://`）で開いても、暗号化したアドレス（`https://`）に移ること。確かめ方は、下の「応答のヘッダーの確かめ方」による。
-   - 部品（Spring Security）が初めから付ける守りのヘッダー（X-Content-Type-Options、X-Frame-Options、Cache-Control など）を外していないこと。
+   - 部品（Spring Security）が初めから付けるセキュリティヘッダー（X-Content-Type-Options、X-Frame-Options、Cache-Control など）を外していないこと。
    - 記録が Cloud Logging（記録をためるサービス）に残ること。
    - ジョブを、だれでも起こせる状態でないこと。
    - Google Cloud の守りの設定。設定を読み戻して、次の3つを確かめる（値は[構成図](../04-design/architecture.md)のとおり）。
@@ -426,7 +426,7 @@ T-1 には、H2 を使う結合のテストも含めて書いている。画面�
 | E-6 | 自分の申請の承認か却下は 403 | T-1、T-3 | `ApplicationServiceTest.refusesInDecidedOrder`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.refusedDecisionsChangeNothing` |
 | E-7 | 入力が正しくないと 400 | T-1、T-3 | `LoginRequestTest.loginRequestReportsInvalidFields`、`LoginRequestTest.loginRequestAcceptsBoundaries`、`AuthFlowIntegrationTest.invalidInputReturnsFieldNamesOnlyAndIsNotCounted`、`AuthFlowIntegrationTest.lengthLimitsAreCountedInCodePoints`、`AuthFlowIntegrationTest.spacesAreNotTrimmed`、`InputRulesTest.spaceRangeIncludesNoBreakSpaces`、`InputRulesTest.unpairedSurrogateIsDetected`、`AuthFlowIntegrationTest.unreadableOrNullBodyIsInvalidInput`、`AuthFlowIntegrationTest.nonTextValuesAreInvalidInputAndNotCounted`、`AuthFlowIntegrationTest.unpairedSurrogateIsInvalidInputAndNotCounted`、`ApplicationServiceTest.rejectsInvalidValues`、`ApplicationFlowIntegrationTest.rejectsInvalidInput`、`ApplicationFlowIT.invalidInputIsNotWritten` |
 | E-8 | ログインの失敗は、理由にかかわらず同じ 401 | T-1、T-3 | `AuthFlowIntegrationTest.failureResponsesAreTheSame`、`LoginFlowIT.repeatedFailuresLockWithSameResponse` |
-| E-9 | 本文が上限を超えると、ログインと合言葉の確かめより前に 413。大きさを知らせる送り方でも知らせない送り方でも同じで、本文を全部は読まず、何も変えない。ほかの応答と同じ守りのヘッダーが付く。断ったあとも正しい要求を扱える | T-1、T-3 | `RequestSizeLimitFilterTest.declaredOverLimitIsRefusedWithoutReading`、`RequestSizeLimitFilterTest.unknownLengthReadsAtMostOneByteOverLimit`、`LoginFlowIT.oversizedIsRefusedBeforeLoginAndForgeryChecks`、`LoginFlowIT.oversizedIsRefusedBeforeWholeBodyArrives`、`LoginFlowIT.oversizedResponseHasSameSecurityHeaders`、`LoginFlowIT.brokenChunkResponseHasSameSecurityHeaders`、`RequestSizeLimitFilterTest.securityHeadersAreSetBeforeReadingChunkedBody`、`ApplicationFlowIT.applicationBodyLimit` |
+| E-9 | 本文が上限を超えると、ログインと合言葉の確かめより前に 413。大きさを知らせる送り方でも知らせない送り方でも同じで、本文を全部は読まず、何も変えない。ほかの応答と同じセキュリティヘッダーが付く。断ったあとも正しい要求を扱える | T-1、T-3 | `RequestSizeLimitFilterTest.declaredOverLimitIsRefusedWithoutReading`、`RequestSizeLimitFilterTest.unknownLengthReadsAtMostOneByteOverLimit`、`LoginFlowIT.oversizedIsRefusedBeforeLoginAndForgeryChecks`、`LoginFlowIT.oversizedIsRefusedBeforeWholeBodyArrives`、`LoginFlowIT.oversizedResponseHasSameSecurityHeaders`、`LoginFlowIT.brokenChunkResponseHasSameSecurityHeaders`、`RequestSizeLimitFilterTest.securityHeadersAreSetBeforeReadingChunkedBody`、`ApplicationFlowIT.applicationBodyLimit` |
 
 ### 守りの作り
 
@@ -498,7 +498,7 @@ T-1 には、H2 を使う結合のテストも含めて書いている。画面�
 
 | 対象 | 確かめること | 段 | テストの名前 |
 |---|---|---|---|
-| 画面のファイル（HTML・CSS・JavaScript） | だれでも読める（`GET` だけ）。挙げていないファイルの名前と、`GET` 以外は拒む。配るときはログインの状態を読まず、書かない。守りのヘッダーは付き、Cookie は返さない | T-1、T-3 | `ScreenFileIntegrationTest.everyScreenFileCanBeReadWithoutLogin`、`ScreenFileIntegrationTest.unlistedFilesAreDenied`、`ScreenFileIntegrationTest.otherMethodsOnScreenFilesAreDenied`、`ScreenFileSessionIdResolverTest.getOfScreenFileHasNoSessionId`、`ScreenFileSessionIdResolverTest.otherRequestsAreLeftToCookieResolver`、`ScreenFileSessionIdResolverTest.writingAndExpiringArePassedOn`、`ScreenFileIT.loggedInReadingScreenFilesDoesNotTouchSession` |
+| 画面のファイル（HTML・CSS・JavaScript） | だれでも読める（`GET` だけ）。挙げていないファイルの名前と、`GET` 以外は拒む。配るときはログインの状態を読まず、書かない。セキュリティヘッダーは付き、Cookie は返さない | T-1、T-3 | `ScreenFileIntegrationTest.everyScreenFileCanBeReadWithoutLogin`、`ScreenFileIntegrationTest.unlistedFilesAreDenied`、`ScreenFileIntegrationTest.otherMethodsOnScreenFilesAreDenied`、`ScreenFileSessionIdResolverTest.getOfScreenFileHasNoSessionId`、`ScreenFileSessionIdResolverTest.otherRequestsAreLeftToCookieResolver`、`ScreenFileSessionIdResolverTest.writingAndExpiringArePassedOn`、`ScreenFileIT.loggedInReadingScreenFilesDoesNotTouchSession` |
 | `POST /api/login` | ログインなしで使える | T-1、T-3 | `AuthFlowIntegrationTest.loginMeLogout`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | `GET /api/csrf-token` | ログインなしで使える | T-1、T-3 | `AuthFlowIntegrationTest.csrfTokenResponseHasTokenAndHeaderName`、`LoginFlowIT.startupRegisteredUserCanLoginAndLogout` |
 | `POST /api/logout`、`GET /api/me` | ログインした人だけ | T-1、T-3 | `AuthFlowIntegrationTest.forgedCheckComesBeforeLoginCheck`、`LoginFlowIT.unlistedUrlsAreDeniedAndErrorsKeepTheirShape` |
