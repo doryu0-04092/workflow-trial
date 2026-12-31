@@ -14,6 +14,7 @@
         { field: "id", label: "申請の番号" },
         { field: "amount", label: "金額" },
         { field: "content", label: "内容" },
+        { field: "appliedAt", label: "申請した日時" },
         { field: "status", label: "申請の状態" },
         { field: "handledByName", label: "扱った承認者" },
         { field: "handledAt", label: "扱った日時" }

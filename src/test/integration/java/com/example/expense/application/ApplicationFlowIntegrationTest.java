@@ -104,14 +104,17 @@ class ApplicationFlowIntegrationTest {
                 "SELECT COUNT(*) FROM applications WHERE applicant_id = ?", Integer.class, applicantId);
     }
 
-    /** 申請すると、ログインしている人の申請中の行ができ、指定した申請者や状態は使われないことを確かめる。 */
+    /** 申請すると、ログインしている人の申請中の行ができ、指定した申請者、状態、申請した日時は使われないことを確かめる。 */
     @Test
     void appliesAsLoggedInUserAndIgnoresOtherItems() throws Exception {
         Person other = person(true, false);
         Person me = person(true, false);
 
+        Instant before = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         MvcResult result = apply(me.client(), "{\"amount\":1200,\"content\":\" 　交通費 \",\"applicantId\":"
-                + other.id() + ",\"status\":\"APPROVED\",\"id\":999999,\"handledBy\":" + other.id() + "}");
+                + other.id() + ",\"status\":\"APPROVED\",\"id\":999999,\"handledBy\":" + other.id()
+                + ",\"appliedAt\":\"2000-01-01T00:00:00Z\"}");
+        Instant after = Instant.now().plusSeconds(1);
 
         assertEquals(201, status(result));
         Map<String, Object> response = JsonPath.read(body(result), "$");
@@ -125,7 +128,70 @@ class ApplicationFlowIntegrationTest {
         assertEquals("PENDING", row.get("status"));
         assertNull(row.get("handled_by"));
         assertNull(row.get("handled_at"));
+        // 入力の appliedAt でなく、申請したときの時計の値が保存される
+        Instant appliedAt = appliedAt(((Number) response.get("id")).longValue());
+        assertFalse(appliedAt.isBefore(before) || appliedAt.isAfter(after), appliedAt.toString());
         assertEquals(0, count(other.id()));
+    }
+
+    /** 表に入っている、申請した日時。 */
+    private Instant appliedAt(long id) {
+        return jdbc.queryForObject("SELECT applied_at FROM applications WHERE id = ?", OffsetDateTime.class, id)
+                .toInstant();
+    }
+
+    /** 保存した申請した日時が、自分の一覧、申請中の一覧、詳細の応答に出ることを確かめる。 */
+    @Test
+    void appliedAtIsReturnedInListsAndDetail() throws Exception {
+        Person me = person(true, false);
+        Person approver = person(false, true);
+        long id = applied(me.client(), 1, "a");
+        // どの応答も同じ値かを比べられるように、決まった値に置き換える
+        jdbc.update("UPDATE applications SET applied_at = ? WHERE id = ?",
+                OffsetDateTime.of(2030, 1, 1, 15, 0, 0, 0, ZoneOffset.UTC), id);
+
+        String mine = body(me.client().send(get("/api/applications/mine")));
+        String pending = body(approver.client().send(get("/api/applications/pending")));
+
+        assertEquals("2030-01-01T15:00:00Z", JsonPath.read(mine, "$[0].appliedAt"));
+        assertEquals(List.of("2030-01-01T15:00:00Z"), JsonPath.read(pending, "$[?(@.id == " + id + ")].appliedAt"));
+        for (Person viewer : List.of(me, approver)) {
+            String detail = body(viewer.client().send(get("/api/applications/" + id)));
+            assertEquals("2030-01-01T15:00:00Z", JsonPath.read(detail, "$.appliedAt"));
+        }
+    }
+
+    /**
+     * 申請した日時が残っていない申請(前の版が入れた形)は、応答で項目を置いて null になり、
+     * 承認も却下もできることを確かめる。
+     */
+    @Test
+    void applicationWithoutAppliedAtIsNullAndCanBeDecided() throws Exception {
+        Person me = person(true, false);
+        Person approver = person(false, true);
+
+        for (String[] action : new String[][] {{"approve", "APPROVED"}, {"reject", "REJECTED"}}) {
+            // 前の版のアプリと同じく、applied_at を指定せずに入れる
+            long id = jdbc.queryForObject("SELECT id FROM FINAL TABLE (INSERT INTO applications "
+                    + "(applicant_id, amount, content, status) VALUES (?, 1, 'a', 'PENDING'))", Long.class, me.id());
+
+            String mine = body(me.client().send(get("/api/applications/mine")));
+            String pending = body(approver.client().send(get("/api/applications/pending")));
+            String detail = body(approver.client().send(get("/api/applications/" + id)));
+
+            assertTrue(JsonPath.<Map<String, Object>>read(mine, "$[0]").containsKey("appliedAt"));
+            assertNull(JsonPath.read(mine, "$[0].appliedAt"));
+            assertEquals(java.util.Collections.singletonList(null),
+                    JsonPath.read(pending, "$[?(@.id == " + id + ")].appliedAt"));
+            assertTrue(JsonPath.<Map<String, Object>>read(detail, "$").containsKey("appliedAt"));
+            assertNull(JsonPath.read(detail, "$.appliedAt"));
+
+            MvcResult result = handle(approver, id, action[0]);
+
+            assertEquals(200, status(result), body(result));
+            assertEquals(action[1], row(id).get("status"));
+            assertNull(row(id).get("applied_at"));
+        }
     }
 
     /** 正しくない入力は、欄の名前だけを返して拒み、行を作らないことを確かめる。 */
@@ -214,7 +280,8 @@ class ApplicationFlowIntegrationTest {
         assertEquals(List.of(rejected, approved, pending),
                 list.stream().map(item -> ((Number) item.get("id")).longValue()).toList());
         for (Map<String, Object> item : list) {
-            assertEquals(Set.of("id", "amount", "content", "status", "handledByName", "handledAt"), item.keySet());
+            assertEquals(Set.of("id", "amount", "content", "status", "handledByName", "handledAt", "appliedAt"),
+                    item.keySet());
         }
         assertEquals("REJECTED", list.get(0).get("status"));
         assertEquals("表示の名前 " + approver.name(), list.get(1).get("handledByName"));
@@ -225,8 +292,8 @@ class ApplicationFlowIntegrationTest {
         MvcResult detail = me.client().send(get("/api/applications/" + approved));
         assertEquals(200, status(detail));
         Map<String, Object> item = JsonPath.read(body(detail), "$");
-        assertEquals(Set.of("id", "applicantName", "amount", "content", "status", "handledByName", "handledAt"),
-                item.keySet());
+        assertEquals(Set.of("id", "applicantName", "amount", "content", "status", "handledByName", "handledAt",
+                "appliedAt"), item.keySet());
         assertEquals("表示の名前 " + me.name(), item.get("applicantName"));
         assertEquals(300, item.get("amount"));
         assertEquals("2030-01-02T03:04:05Z", item.get("handledAt"));
@@ -377,7 +444,7 @@ class ApplicationFlowIntegrationTest {
         List<Map<String, Object>> list = JsonPath.read(body(result), "$");
         assertEquals(List.of(second, first),
                 list.stream().map(item -> ((Number) item.get("id")).longValue()).toList());
-        assertEquals(Set.of("id", "applicantName", "amount", "content"), list.get(0).keySet());
+        assertEquals(Set.of("id", "applicantName", "amount", "content", "appliedAt"), list.get(0).keySet());
         assertEquals("表示の名前 " + other.name(), list.get(0).get("applicantName"));
         assertEquals(5, list.get(0).get("amount"));
         assertEquals("二", list.get(0).get("content"));

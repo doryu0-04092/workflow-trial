@@ -14,7 +14,8 @@
         { field: "id", label: "申請の番号" },
         { field: "applicantName", label: "申請者" },
         { field: "amount", label: "金額" },
-        { field: "content", label: "内容" }
+        { field: "content", label: "内容" },
+        { field: "appliedAt", label: "申請した日時" }
       ]);
     };
   });

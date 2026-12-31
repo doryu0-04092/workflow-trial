@@ -50,7 +50,7 @@ flowchart TB
 
 ## コンテナのイメージ
 
-アプリを動かすのに要るものをひとまとめにしたもの（コンテナのイメージ）は、1つだけ作る。サービスとジョブは同じイメージを使い、起動の指定だけを変える（ジョブは、環境変数 `SPRING_PROFILES_ACTIVE=job` を渡す。[処理の設計書](processing.md)の「ジョブの起動と終了の番号」）。[ジョブを作る手引き](https://docs.cloud.google.com/run/docs/create-jobs)のとおり、ジョブはコンテナのイメージを指定して作る。[コンテナの決まり](https://docs.cloud.google.com/run/docs/container-contract)には、ジョブについて "the container must exit with exit code 0 when the job has successfully completed, and exit with a non-zero exit code when the job has failed."、"the container shouldn't listen on a port or start a web server." とある。
+アプリを動かすのに要るものをひとまとめにしたもの（コンテナのイメージ）は、1つだけ作る。サービスとジョブは同じイメージを使い、起動の指定だけを変える（ジョブは、環境変数 `SPRING_PROFILES_ACTIVE=job` を渡す。[処理の設計書](processing.md)の「ジョブの起動と終了の番号」）。ただし、載せ直しの間と、サービスだけを前の版に戻している間は、サービスとジョブのイメージが違ってよい（下の「載せ直し」）。[ジョブを作る手引き](https://docs.cloud.google.com/run/docs/create-jobs)のとおり、ジョブはコンテナのイメージを指定して作る。[コンテナの決まり](https://docs.cloud.google.com/run/docs/container-contract)には、ジョブについて "the container must exit with exit code 0 when the job has successfully completed, and exit with a non-zero exit code when the job has failed."、"the container shouldn't listen on a port or start a web server." とある。
 
 作り方は、リポジトリの `Dockerfile` と `.dockerignore` に置く。決まりは次のとおりである。形は、[Spring Boot の手引き](https://docs.spring.io/spring-boot/reference/packaging/container-images/dockerfiles.html)に沿う。
 
@@ -185,6 +185,44 @@ Cloud Run は、特別な設定がなくても外のインターネットに出�
 - やり直した分の料金がどうなるかは、確かめていない。
 
 Cloud Scheduler の料金は、[Cloud Scheduler の料金](https://cloud.google.com/scheduler/pricing)に "Each Google billing account gets 3 jobs per month free."、"A job is not billed for individual executions." とある。使う予定は1つである。
+
+## 載せ直し
+
+公開しているアプリを新しい版に替えることを、載せ直しという。データベースの中身はそのまま使うので、表の変え方は、[テーブル定義書](tables.md)の「表の変え方」のとおりにする。載せ直しをどう確かめるかは、[テスト計画書](../05-test-plan/test-plan.md)の「載せ直しの確認」に書く。
+
+### 載せ直しの順番
+
+1. サービスを、新しい版のイメージに載せ直す。
+2. 画面で、新しい版が動くことを確かめる。
+3. ジョブを、新しい版のイメージに替える。
+
+- イメージは、ダイジェスト（中身の番号）で指定する。
+- 載せ直しの前と後で、サービスとジョブの設定を読み戻して比べる。公開の状態、起こせる人、秘密の渡し方、台の数の上限などが、イメージのほかは変わっていないことを確かめる。指定しなかった設定が引き継がれるかは、[載せ方の手引き](https://docs.cloud.google.com/run/docs/deploying)で見つけられていない。
+- サービスとジョブは同じイメージを使う決まりだが、この順番の間と、サービスだけを戻している間は、違ってよい。
+
+### 戻し方
+
+- サービスは、前の版（Cloud Run ではリビジョン）に、通信をすべて向ける。
+
+  ```text
+  gcloud run services update-traffic SERVICE --to-revisions REVISION=100
+  ```
+
+- ジョブは、前のイメージに替える。
+- データベースは戻さない。
+- 前の版に向けたあとは、次に載せた版に、自動では通信が向かない。[版の切り替えと戻し方の説明](https://docs.cloud.google.com/run/docs/rollouts-rollbacks-traffic-migration)に "all subsequent deployments use that traffic split pattern going forward." とある。直した版を載せたら、最新の版に向け直す。
+
+  ```text
+  gcloud run services update-traffic SERVICE --to-latest
+  ```
+
+- 戻してよいのは、使う秘密の版が残っていて、安全の直しより前でない版だけである。
+
+### 失敗したとき
+
+- 新しい版が起動しなかったら、載せ直しをやめ、通信が前の版に向いていることを読み戻して確かめる。向いていなければ、前の版に向ける。[Cloud Run の仕組み](https://docs.cloud.google.com/run/docs/resource-model)には "Cloud Run automatically routes requests as soon as possible to the latest healthy service revision." とあるが、起動に失敗したときに通信が前の版に残ると、はっきり書いた箇所は見つけていないので、読み戻して確かめる。
+- 表の変更は、1つのファイルが1つのトランザクションで動き、失敗すると戻る（[テーブル定義書](tables.md)の「表の変え方」）。
+- 原因を直してから、載せ直しをやり直す。
 
 ## 公開の前に確かめること
 

@@ -12,18 +12,20 @@ async function openList(items, roles = ["APPLICANT"]) {
   return s.opened("S-2", { routes: s.routes(roles, { "GET /api/applications/mine": s.reply(200, items) }) });
 }
 
-test("S-2: 番号の数の小さい順に並べ、番号、金額、内容、状態、扱った承認者と日時を出す", async () => {
+test("S-2: 番号の数の小さい順に並べ、番号、金額、内容、申請した日時、状態、扱った承認者と日時を出す", async () => {
   const page = await openList([
     s.item(10, { amount: 1000000, content: "1行目\n  2行目", status: "REJECTED", handledByName: "佐藤",
-      handledAt: "2026-12-31T15:00:00Z" }),
-    s.item(2, { amount: 1, status: "APPROVED", handledByName: "佐藤", handledAt: "2026-12-31T14:59:59.999Z" }),
-    s.item(9, { amount: 0 })
+      handledAt: "2026-12-31T15:00:00Z", appliedAt: "2026-12-30T15:00:00Z" }),
+    s.item(2, { amount: 1, status: "APPROVED", handledByName: "佐藤", handledAt: "2026-12-31T14:59:59.999Z",
+      appliedAt: "2026-12-30T14:59:59.999999Z" }),
+    s.item(9, { amount: 0, appliedAt: null })
   ]);
 
+  // 申請した日時は日本時間。残っていない申請は「記録なし」
   assert.deepStrictEqual(page.rows(), [
-    ["2", "1円", "電車", "承認済み", "佐藤", "2026-12-31 23:59"],
-    ["9", "0円", "電車", "申請中", "", ""],
-    ["10", "1,000,000円", "1行目\n  2行目", "却下", "佐藤", "2027-01-01 00:00"]
+    ["2", "1円", "電車", "2026-12-30 23:59", "承認済み", "佐藤", "2026-12-31 23:59"],
+    ["9", "0円", "電車", "記録なし", "申請中", "", ""],
+    ["10", "1,000,000円", "1行目\n  2行目", "2026-12-31 00:00", "却下", "佐藤", "2027-01-01 00:00"]
   ]);
   assert.strictEqual(page.visible("table"), true);
   assert.strictEqual(page.visible("empty"), false);
@@ -49,7 +51,7 @@ test("S-2: 内容と承認者の名前は、画面の部品にせず、文字の
     handledAt: "2026-12-01T00:00:00Z" })]);
 
   assert.strictEqual(page.rows()[0][2], content);
-  assert.strictEqual(page.rows()[0][4], "<i>y</i>");
+  assert.strictEqual(page.rows()[0][5], "<i>y</i>");
   assert.strictEqual(page.document.querySelector("#rows script, #rows img, #rows i"), null);
 });
 

@@ -32,6 +32,7 @@ erDiagram
         text status
         bigint handled_by FK
         timestamptz handled_at
+        timestamptz applied_at
     }
 
     notifications {

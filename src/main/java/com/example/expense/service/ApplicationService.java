@@ -58,7 +58,7 @@ public class ApplicationService {
     }
 
     /**
-     * 申請する。申請した人は、ログインしている人とする。
+     * 申請する。申請した人は、ログインしている人とする。申請した日時は、入力からは受け取らず、時計の今の時刻とする。
      * 書き込みは1つの文なので、失敗したときは何も残らない。
      *
      * @param amount 金額(整数でなかったときは null)
@@ -76,7 +76,7 @@ public class ApplicationService {
         if (!invalid.isEmpty()) {
             throw new InvalidApplicationException(invalid);
         }
-        Application application = new Application(user.id(), amount.intValueExact(), content);
+        Application application = new Application(user.id(), amount.intValueExact(), content, clock.instant());
         applications.insert(application);
         operationLog.applied(user.id(), application.getId());
         return new ApplicationCreatedResponse(
@@ -87,7 +87,7 @@ public class ApplicationService {
     public List<ApplicationSummaryResponse> mine(LoginUser user) {
         return applications.findByApplicant(user.id()).stream()
                 .map(row -> new ApplicationSummaryResponse(row.id(), row.amount(), row.content(), row.status(),
-                        row.handledByName(), row.handledAt()))
+                        row.handledByName(), row.handledAt(), row.appliedAt()))
                 .toList();
     }
 
@@ -95,7 +95,7 @@ public class ApplicationService {
     public List<PendingApplicationResponse> pending(LoginUser user) {
         return applications.findPendingExceptApplicant(user.id()).stream()
                 .map(row -> new PendingApplicationResponse(
-                        row.id(), row.applicantName(), row.amount(), row.content()))
+                        row.id(), row.applicantName(), row.amount(), row.content(), row.appliedAt()))
                 .toList();
     }
 
@@ -112,7 +112,7 @@ public class ApplicationService {
         }
         return found.map(Visible::row)
                 .map(row -> new ApplicationDetailResponse(row.id(), row.applicantName(), row.amount(),
-                        row.content(), row.status(), row.handledByName(), row.handledAt()));
+                        row.content(), row.status(), row.handledByName(), row.handledAt(), row.appliedAt()));
     }
 
     /**

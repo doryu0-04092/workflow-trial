@@ -55,7 +55,7 @@ class MailDisabledIntegrationTest {
         String name = TestUsers.uniqueName();
         users.insertIfAbsent(TestUsers.account(name, TestUsers.newPassword(), true, true));
         long userId = users.findByLoginName(name).orElseThrow().id();
-        Application application = new Application(userId, 1, "a");
+        Application application = new Application(userId, 1, "a", Instant.now());
         applications.insert(application);
         jdbc.update("UPDATE applications SET status = 'APPROVED', handled_by = ?, handled_at = CURRENT_TIMESTAMP"
                 + " WHERE id = ?", userId, application.getId());

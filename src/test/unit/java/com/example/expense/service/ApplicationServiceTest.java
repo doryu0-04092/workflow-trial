@@ -78,7 +78,7 @@ class ApplicationServiceTest {
         });
     }
 
-    /** 申請者はログインしている人になり、内容は削らずに渡り、番号付きで記録することを確かめる。 */
+    /** 申請者はログインしている人になり、内容は削らずに渡り、時計の時刻を申請した日時にし、番号付きで記録することを確かめる。 */
     @Test
     void appliesAsLoggedInUser() {
         assignId();
@@ -91,6 +91,7 @@ class ApplicationServiceTest {
         assertEquals(5, captor.getValue().getApplicantId());
         assertEquals(300, captor.getValue().getAmount());
         assertEquals(" 　交通費 ", captor.getValue().getContent());
+        assertEquals(NOW, captor.getValue().getAppliedAt());
         verify(log).applied(5, 10);
     }
 
@@ -128,27 +129,28 @@ class ApplicationServiceTest {
                 () -> service.apply(applicant, amount, content)).fields();
     }
 
-    /** 一覧は、ログインしている人の番号で絞って読み、応答の形にすることを確かめる。 */
+    /** 一覧は、ログインしている人の番号で絞って読み、申請した日時(残っていなければ空)を含む応答の形にすることを確かめる。 */
     @Test
     void listsOwnApplications() {
         Instant at = Instant.parse("2030-01-02T03:04:05Z");
+        Instant appliedAt = Instant.parse("2030-01-01T00:00:00Z");
         when(repository.findByApplicant(5)).thenReturn(List.of(
-                new ApplicationRow(2, "表示", 20, "b", "APPROVED", "承認者", at),
-                new ApplicationRow(1, "表示", 10, "a", "PENDING", null, null)));
+                new ApplicationRow(2, "表示", 20, "b", "APPROVED", "承認者", at, appliedAt),
+                new ApplicationRow(1, "表示", 10, "a", "PENDING", null, null, null)));
 
         assertEquals(List.of(
-                new ApplicationSummaryResponse(2, 20, "b", "APPROVED", "承認者", at),
-                new ApplicationSummaryResponse(1, 10, "a", "PENDING", null, null)), service.mine(applicant));
+                new ApplicationSummaryResponse(2, 20, "b", "APPROVED", "承認者", at, appliedAt),
+                new ApplicationSummaryResponse(1, 10, "a", "PENDING", null, null, null)), service.mine(applicant));
         assertTrue(service.mine(approver).isEmpty());
     }
 
-    /** 詳細は、番号と申請者の両方で絞って読むことを確かめる。 */
+    /** 詳細は、番号と申請者の両方で絞って読み、申請した日時を含むことを確かめる。 */
     @Test
     void showsOwnDetail() {
         when(repository.findByIdAndApplicant(1, 5))
-                .thenReturn(Optional.of(new ApplicationRow(1, "表示", 10, "a", "PENDING", null, null)));
+                .thenReturn(Optional.of(new ApplicationRow(1, "表示", 10, "a", "PENDING", null, null, NOW)));
 
-        assertEquals(Optional.of(new ApplicationDetailResponse(1, "表示", 10, "a", "PENDING", null, null)),
+        assertEquals(Optional.of(new ApplicationDetailResponse(1, "表示", 10, "a", "PENDING", null, null, NOW)),
                 service.detail(applicant, 1L));
         verifyNoInteractions(log);
     }
@@ -170,16 +172,17 @@ class ApplicationServiceTest {
 
     /** 読み出した申請の行を作る。 */
     private static ApplicationRow row(long id, String status) {
-        return new ApplicationRow(id, "申請者", 10, "a", status, null, null);
+        return new ApplicationRow(id, "申請者", 10, "a", status, null, null, null);
     }
 
     /** 承認者の一覧は、ログインしている人を除く条件で読み、決めた項目だけの形にすることを確かめる。 */
     @Test
     void listsPendingExceptOwn() {
-        when(repository.findPendingExceptApplicant(6)).thenReturn(List.of(row(2, "PENDING"), row(1, "PENDING")));
+        when(repository.findPendingExceptApplicant(6)).thenReturn(List.of(
+                new ApplicationRow(2, "申請者", 10, "a", "PENDING", null, null, NOW), row(1, "PENDING")));
 
-        assertEquals(List.of(new PendingApplicationResponse(2, "申請者", 10, "a"),
-                new PendingApplicationResponse(1, "申請者", 10, "a")), service.pending(approver));
+        assertEquals(List.of(new PendingApplicationResponse(2, "申請者", 10, "a", NOW),
+                new PendingApplicationResponse(1, "申請者", 10, "a", null)), service.pending(approver));
         assertTrue(service.pending(both).isEmpty());
     }
 

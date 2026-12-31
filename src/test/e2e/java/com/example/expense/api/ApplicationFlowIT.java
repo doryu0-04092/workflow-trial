@@ -23,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -136,6 +137,12 @@ class ApplicationFlowIT {
         return ((Number) JsonPath.read(response.body(), "$.id")).longValue();
     }
 
+    /** 表に入っている、申請した日時。 */
+    private Instant appliedAt(long id) {
+        return jdbc.queryForObject("SELECT applied_at FROM applications WHERE id = ?", OffsetDateTime.class, id)
+                .toInstant();
+    }
+
     /** 申請から一覧と詳細まで通り、応答と表と記録が合うことを確かめる。 */
     @Test
     void applyListAndDetail(CapturedOutput output) throws Exception {
@@ -144,7 +151,12 @@ class ApplicationFlowIT {
         Browser approver = person(false, true);
         assertEquals("[]", me.get("/api/applications/mine").body());
 
+        // 表は 100万分の1秒までを持つので、秒の単位で前後を比べる
+        Instant before = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         long first = id(me.apply("{\"amount\":1,\"content\":\" 　secret-content \"}"));
+        Instant after = Instant.now().plusSeconds(1);
+        assertFalse(appliedAt(first).isBefore(before) || appliedAt(first).isAfter(after),
+                appliedAt(first).toString());
         long others = id(other.apply("{\"amount\":2,\"content\":\"他人\"}"));
         long second = id(me.apply("{\"amount\":1000000,\"content\":\"" + "\uD842\uDFB7".repeat(200) + "\"}"));
         jdbc.update("UPDATE applications SET status = 'APPROVED', handled_by = ?, handled_at = ? WHERE id = ?",
@@ -163,6 +175,9 @@ class ApplicationFlowIT {
         assertEquals("表示の名前 " + me.name, JsonPath.read(detail.body(), "$.applicantName"));
         assertEquals("表示の名前 " + approver.name, JsonPath.read(detail.body(), "$.handledByName"));
         assertEquals(" 　secret-content ", JsonPath.read(detail.body(), "$.content"));
+        assertEquals(appliedAt(first), Instant.parse(JsonPath.read(detail.body(), "$.appliedAt")));
+        assertEquals(appliedAt(first), Instant.parse(JsonPath.read(mine.body(), "$[1].appliedAt")));
+        assertEquals(appliedAt(second), Instant.parse(JsonPath.read(mine.body(), "$[0].appliedAt")));
 
         // 申請者の役割だけを持つ人にとって、他人の申請と、ない番号と、読めない番号は、同じ「ない」
         HttpResponse<String> missing = other.get("/api/applications/999999999");
@@ -263,7 +278,9 @@ class ApplicationFlowIT {
 
         for (String[] action : new String[][] {{"approve", "APPROVED", "承認"}, {"reject", "REJECTED", "却下"}}) {
             long id = id(me.apply("{\"amount\":1,\"content\":\"secret-content\"}"));
-            assertEquals(id, ((Number) JsonPath.read(approver.get(PENDING_PATH).body(), "$[0].id")).longValue());
+            String pending = approver.get(PENDING_PATH).body();
+            assertEquals(id, ((Number) JsonPath.read(pending, "$[0].id")).longValue());
+            assertEquals(appliedAt(id), Instant.parse(JsonPath.read(pending, "$[0].appliedAt")));
             assertEquals(200, approver.get("/api/applications/" + id).statusCode());
 
             HttpResponse<String> result = handle(approver, id, action[0]);

@@ -100,7 +100,7 @@ const error = (status, code, message = "m") => reply(status, { code: code, messa
 function item(id, changes = {}) {
   return Object.assign({
     id: id, applicantName: "鈴木", amount: 100, content: "電車", status: "PENDING",
-    handledByName: null, handledAt: null
+    handledByName: null, handledAt: null, appliedAt: "2026-12-20T00:00:00Z"
   }, changes);
 }
 

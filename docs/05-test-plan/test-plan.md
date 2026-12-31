@@ -13,8 +13,8 @@
 | T-1b | 結合のテスト（部品をつないで確かめる） | 手元と CI。本物の PostgreSQL を使うものは、CI（流す時は下の「CI で流す時」）。手元は、公開の前の確認では必ず流し、ほかは動かしたいときだけ |
 | T-2 | 層の決まりのテスト | 手元と CI |
 | T-3 | E2E テスト（端から端まで通すテスト。画面は除く） | CI（流す時は下の「CI で流す時」）。手元は、公開の前の確認では必ず流し、ほかは動かしたいときだけ |
-| T-4 | 画面の自動テスト（ブラウザーを動かして画面を通す） | 手元。公開の前の確認では必ず流し、ほかは動かしたいときだけ。CI では流さない |
-| T-5 | 公開の前の確認 | Cloud Run（Google のアプリを動かすサービス）の上。画面の自動テスト（T-4）と E2E テスト（T-3）は手元 |
+| T-4 | 画面の自動テスト（ブラウザーを動かして画面を通す） | 手元。公開の前の確認では必ず流し、画面が変わる載せ直しの前にも必ず流す。ほかは動かしたいときだけ。CI では流さない |
+| T-5 | 公開の前の確認と、載せ直しの確認 | Cloud Run（Google のアプリを動かすサービス）の上。公開の前の画面の自動テスト（T-4）と E2E テスト（T-3）、載せ直しの前の確かめは手元 |
 
 ### CI で流す時
 
@@ -90,7 +90,7 @@ CI で流す名前が IT で終わるテストは、本物の PostgreSQL を使�
 - 密接に関係する部品の間の、データの流れと、受け渡すデータの中身を確かめる。
 - 結合のテストには、H2（メモリの上で動くデータベース）を使うものと、本物の PostgreSQL を使うものがある。
   - **H2 を使うもの:** 単体のテストと同じく、手元のメモリの上だけで動かし、外のデータベースも Docker も使わない。データベースが要る場合は、単体のテストの延長として、単体のテストと同じ H2 を、PostgreSQL に似せる設定で使う。
-  - **本物の PostgreSQL を使うもの:** リポジトリの読み書きと、表の作り（制約）を確かめる。置き場所は `repository` と `database` である。データベースの本物の動きは、ここと E2E テスト（T-3）で確かめる。
+  - **本物の PostgreSQL を使うもの:** リポジトリの読み書きと、表の作り（制約と、表を変えたときに前からあるデータが変わらないこと）を確かめる。置き場所は `repository` と `database` である。データベースの本物の動きは、ここと E2E テスト（T-3）で確かめる。
 - つなぐ部品は本物を使い、つながない外の部品（リポジトリ、メール送信）は偽物に差し替える。例: 受け口（コントローラー）と業務の処理（サービス）をつないで、入力から応答までのデータを確かめる。
 - ファイルの名前は、H2 を使うものは終わりを `IntegrationTest` にする。単体のテストと同じ仕組み（surefire。組み立ての道具 Maven の、単体のテストを動かす部品）で動き、分岐を数える記録（合格の基準の K-3）にそのまま入る。本物の PostgreSQL を使うものは、終わりを `IT` にする。E2E テストと同じ仕組み（failsafe。Maven の、データベースなどを使うテストを動かす部品）で動き、分岐を数える記録には入らない。E2E テストのファイルの名前も、終わりを `IT` にする。画面の自動テスト（T-4）は、E2E の `screen` の置き場所の下の、終わりが `ScreenIT` の名前にし、E2E テスト（T-3）と見分ける。failsafe は、ふだんは名前の終わりが `ScreenIT` のものを動かさず、`-Pscreen` を付けたときに、名前の終わりが `IT` のものをすべて動かす。
 - 実行の結果は、テストのクラスごとに、クラスの名前つきで記録に残る。名前の終わりの `IntegrationTest` と、パッケージの `repository`、`database` で、結合のテストとして実行されたことが分かる。K-3 の記録は、通った分岐を合わせて数えるためのもので、どのテストを実行したかの記録ではない。
@@ -155,7 +155,7 @@ CI で流す名前が IT で終わるテストは、本物の PostgreSQL を使�
 
 ### T-4: 画面の自動テスト
 
-画面の自動テスト。Playwright for Java（Chromium）で、アプリを起こし、本物の PostgreSQL（`e2e` のプロファイル）を使う。CI では流さない。公開の前の確認で画面の状態を確かめるときに、手元で `./mvnw verify -Pscreen` を実行し、E2E テストと一緒に流す（「公開の前の確認」の 5）。ほかは、手元で動かしたいときだけである。
+画面の自動テスト。Playwright for Java（Chromium）で、アプリを起こし、本物の PostgreSQL（`e2e` のプロファイル）を使う。CI では流さない。公開の前の確認で画面の状態を確かめるときに、手元で `./mvnw verify -Pscreen` を実行し、E2E テストと一緒に流す（「公開の前の確認」の 5）。画面が変わる載せ直しの前にも、同じコマンドで流す（「載せ直しの確認」の「手元で行うこと」）。ほかは、手元で動かしたいときだけである。
 
 ふだんの画面の側は、次のテストで確かめる。
 
@@ -182,9 +182,12 @@ CI で流す名前が IT で終わるテストは、本物の PostgreSQL を使�
 
 CI では画面の自動テストを流さないので、ブラウザーを取らない。手元で取るときも、OS の部品の追加の取得（`--with-deps`）はしない。
 
-### T-5: 公開の前の確認
+### T-5: 公開の前の確認と、載せ直しの確認
 
-Cloud Run に載せないと確かめられないことと、責任者が画面で触って確かめることを、公開の前に確かめる。画面の自動テスト（T-4）も、この確認の中で、手元で流す。進め方は、下の「公開の前の確認（T-5）」にまとめる。
+T-5 は、次の2つである。
+
+- **公開の前の確認:** Cloud Run に載せないと確かめられないことと、責任者が画面で触って確かめることを、公開の前に確かめる。画面の自動テスト（T-4）も、この確認の中で、手元で流す。進め方は、下の「公開の前の確認（T-5）」にまとめる。
+- **載せ直しの確認:** 公開しているアプリを新しい版に載せ直すときに確かめる。載せ直す前に手元で行うことと、Cloud Run の上で行うことがある。進め方は、下の「載せ直しの確認（T-5）」にまとめる。
 
 ## テストのやり方
 
@@ -228,11 +231,11 @@ CI の必須のチェックのジョブの最後で、コンテナのイメー�
 
 ### K-1: すべてのテストが通る
 
-CI で流すテストが、すべて通る。名前が IT で終わるテストを CI で流す時は、「テストの段」の「CI で流す時」による。画面の自動テスト（T-4）は CI では流さないので、公開の前の確認で手元で流し、すべて通る。
+CI で流すテストが、すべて通る。名前が IT で終わるテストを CI で流す時は、「テストの段」の「CI で流す時」による。画面の自動テスト（T-4）は CI では流さないので、公開の前の確認と、画面が変わる載せ直しの前に手元で流し、すべて通る。
 
 ### K-2: 仕様で決めた動きがすべて通る
 
-仕様で決めた動きが、すべてテストで通っている（下の対応表の全項目にテストがある）。T-4 と T-5 の項目は、公開の前の確認で満たす。
+仕様で決めた動きが、すべてテストで通っている（下の対応表の全項目にテストがある）。T-4 と T-5 の項目は、公開の前の確認で満たす。公開のあとの変更で足した項目と、載せ直しの項目は、載せ直しの確認で満たす。失敗したときの項目は、失敗が起きたときだけ見て、わざとは起こさない。
 
 ### K-3: 一度も通らない分岐は、記録に出す
 
@@ -242,7 +245,7 @@ CI で流すテストが、すべて通る。名前が IT で終わるテスト�
 - 通らなかった分岐の数と、それがあるクラスの名前（パッケージ名とクラス名と数）を、CI の記録に出す。合否には使わないので、0 でなくても CI は失敗にならない。テストが失敗したときは、CI が失敗になる。
 - 記録に出た分岐は、K-4 の「確かめる動き」に当たるなら、テストを足す。当たらなければ、そのままでよい。
 - テストの抜けは、作業の中で見つける。セキュリティ確認役（外に出すものに危ないところがないかを見る AI の役）が、差分から見て、検証役（作ったものが決めたとおりかを判定する AI の役）に伝える。検証役は、K-4 の「確かめる動き」に照らして、直しにするかを決める。
-- 通らなかった分岐の数とクラスの名前を記録に出すのは Java だけである。画面のプログラム（JavaScript）の処理は、CI で流す単体のテスト（T-1）と、公開の前の画面の自動テスト（T-4）で確かめる。単体のテストが通った分岐の割合は CI の記録に出すが、合否には使わない（Node.js の数え方は、まだ試しの扱いの機能で、Java の数え方と同じでもないため）。CI が通っても、本物のブラウザーとサーバーでの画面の動きは確かめられていない。
+- 通らなかった分岐の数とクラスの名前を記録に出すのは Java だけである。画面のプログラム（JavaScript）の処理は、CI で流す単体のテスト（T-1）と、公開の前と画面が変わる載せ直しの前の画面の自動テスト（T-4）で確かめる。単体のテストが通った分岐の割合は CI の記録に出すが、合否には使わない（Node.js の数え方は、まだ試しの扱いの機能で、Java の数え方と同じでもないため）。CI が通っても、本物のブラウザーとサーバーでの画面の動きは確かめられていない。
 - 割合の数（何%以上で合格）は置かない。
 
 根拠は、次のとおりである。
@@ -283,7 +286,7 @@ CI で流すテストが、すべて通る。名前が IT で終わるテスト�
 | 画面の自動テスト（T-4） | 画面の操作から API とデータベースまでがつながり、仕様で決めた画面の動きになることを確かめる。分岐は数えない（K-3 で分岐を数えるのは Java だけ） | 画面か、画面のプログラムの処理ができたとき（画面のプログラムの処理には、単体のテストも入れる） |
 
 - 単体のテストは、処理を持たないもの（まだない部品、データを入れるだけの部品、インターフェースだけの部品）には要らない。層の決まりのテスト（T-2）は、まだ実装がない層を調べない。壊す役（壊れる前提でテストを書く AI の役）が単体の段で試さないクラスは、データを入れるだけのクラスなど、処理を持たないものだけである（ほかの段で確かめていることを理由に、壊す役が試す範囲は狭めない）。
-- コードのプルリクエストごとに、検証役（作ったものが決めたとおりかを判定する AI の役）が、段ごとに、要るテストがあることを確かめる。手元の CI（作業の中で、手元でテストを流す確かめ）で流したテストの名前と件数は、検証役が判定のときに見る。GitHub の CI の記録では、相談役（開発の進め方で決めた AI の役）が、流す決まり（「CI で流す時」）のテストが実行され、件数が 0 でないことを見る。単体のテスト（画面のプログラムのものを含む）と、H2 を使う結合のテストは、どの回の CI でも流れるので、どの時も見る。本物の PostgreSQL を使う結合のテストと E2E テストは、流す決まりの変更（影響しない場所の外のファイルを変えるプルリクエスト）のときだけ見る。文書や守りだけの変更では流れないので、0件でも問題としない。相談役が「マージできます」と伝えないのは、流す決まりのテストが0件のときと、CI の記録を読めないときである。画面の自動テストは CI で流さないので、実行と件数は、公開の前の確認で手元の結果により確かめる。
+- コードのプルリクエストごとに、検証役（作ったものが決めたとおりかを判定する AI の役）が、段ごとに、要るテストがあることを確かめる。手元の CI（作業の中で、手元でテストを流す確かめ）で流したテストの名前と件数は、検証役が判定のときに見る。GitHub の CI の記録では、相談役（開発の進め方で決めた AI の役）が、流す決まり（「CI で流す時」）のテストが実行され、件数が 0 でないことを見る。単体のテスト（画面のプログラムのものを含む）と、H2 を使う結合のテストは、どの回の CI でも流れるので、どの時も見る。本物の PostgreSQL を使う結合のテストと E2E テストは、流す決まりの変更（影響しない場所の外のファイルを変えるプルリクエスト）のときだけ見る。文書や守りだけの変更では流れないので、0件でも問題としない。相談役が「マージできます」と伝えないのは、流す決まりのテストが0件のときと、CI の記録を読めないときである。画面の自動テストは CI で流さないので、実行と件数は、公開の前の確認と、画面が変わる載せ直しの確認で、手元の結果により確かめる。
 - 機械で確かめられるところは、機械で確かめる（決めた置き場所の外にクラスを置くと失敗する層の決まりのテスト、テストの記録がないと失敗する CI の手順）。
 
 ## 公開の前の確認（T-5）
@@ -356,6 +359,25 @@ HSTS と Secure が付いているかは、[処理の設計書](../04-design/pro
 - 暗号化していないアドレス（`http://…run.app`）には、認証トークンを付けずに要求を送り、`https://` に移す応答が返るかだけを見る（暗号化していない通信で、認証トークンが流れないようにするため）。[HTTPS の呼び出しの手引き](https://docs.cloud.google.com/run/docs/triggering/https-request)には、"Cloud Run redirects all HTTP requests to HTTPS but terminates TLS before they reach your web service." とある。
 - Cloud Run が `X-Forwarded-Proto`（手前で暗号化を外したことを伝えるヘッダー）を付けることと、HSTS を付けることは、読んだ公式の資料に書かれていない。応答のヘッダーを見て確かめる。
 
+## 載せ直しの確認（T-5）
+
+公開しているアプリを、新しい版に載せ直すときに確かめる。順番、戻し方、失敗したときにすることは、[構成図](../04-design/architecture.md)の「載せ直し」による。公開の前の確認の決まりは、そのまま残る。
+
+### 手元で行うこと（載せ直す前）
+
+1. **表の変え方の決まり。** [テーブル定義書](../04-design/tables.md)の「表の変え方」のとおりに変えたことを、前の版と新しい版を、同じデータベースで順に動かして確かめる。使い捨ての PostgreSQL 18 と、前の版と新しい版のコンテナのイメージを使い、「前の版 → 新しい版 → 前の版 → 新しい版」の順に起動する。それぞれの版で、ログイン、申請、承認、却下、一覧、詳細が動くことと、ジョブを1回動かして終わりの番号 0 で終わることを確かめる。前の版で書いたデータと、新しい版で書いたデータを、もう一方の版で扱えることも確かめる（申請した日時では、前の版で出した申請が、新しい版で「記録なし」と出る）。メールは送らない設定で行う。
+2. **画面の自動テスト。** 画面が変わるときは、手元で `./mvnw verify -Pscreen` を実行し、画面の自動テスト（T-4）を流す。失敗が1つでもあれば、載せ直しに進まない。
+
+### Cloud Run の上で行うこと
+
+1. **載せ直しの順番。** 構成図の順番（サービス → 画面で確かめる → ジョブ）で、イメージをダイジェストで指定して載せ直す。前からある申請と、新しく出した申請が、画面で決めたとおりに出ることを確かめる。ジョブを替えたら、ジョブを1回起こして、終わりの番号 0 で終わることを確かめる。
+2. **設定。** 載せ直しの前と後で、サービスとジョブの設定を読み戻して比べ、イメージのほかは変わっていないことを確かめる。読み戻した接続先などの値は、Issue、プルリクエスト、資料、作業の記録に写さない。
+3. **戻し方。** 構成図の戻し方で前の版に戻し、申請と承認ができることを確かめる。そのあと、もう一度新しい版に替え、最新の版に通信を向けて、動くことを確かめる。
+
+### 失敗したとき
+
+新しい版が起動しないなどの失敗は、起きたときだけ、構成図の「失敗したとき」のとおりにして確かめる。わざと起こして確かめることはしない。
+
 ## 対応表
 
 仕様と設計の各項目を、どの段のテストで確かめるかを示す。テストの名前は、実装の段で埋める。
@@ -375,6 +397,7 @@ T-1 には、H2 を使う結合のテストも含めて書いている。画面�
 | F-7 | 届かなかった知らせを、あとで知らせ直す | T-1、T-1b、T-3、T-5 | `NotificationFlowIntegrationTest.retriesEveryTenMinutesUntilSeventhFailure`、`NotificationFlowIT.failsOnceThenSentByJob`、`JobStartupIntegrationTest.runsOnceWithoutServer`、`NotificationRepositoryIT.writesResults` |
 | F-8 | 自分の申請は、自分で承認も却下もできない | T-1、T-1b、T-3 | `ApplicationServiceTest.refusesInDecidedOrder`、`ApplicationFlowIntegrationTest.refusalsChangeNothing`、`ApplicationFlowIT.refusedDecisionsChangeNothing`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
 | F-9 | 扱った承認者と日時を残し、申請者も見られる | T-1、T-1b、T-3 | `ApplicationServiceTest.listsOwnApplications`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIT.applyListAndDetail`、`ApplicationRepositoryIT.readsOnlyOwnApplications`、`ApplicationServiceTest.approvesAndRejectsAsLoggedInUser`、`ApplicationFlowIntegrationTest.approvesAndRejects`、`ApplicationFlowIT.applyDecideAndSeeResult`、`ApplicationRepositoryIT.handlesOnlyPendingApplicationsOfOthers` |
+| F-10 | 申請した日時を残し、その申請を見られる人は、それも見られる（見られない人には、申請そのものを返さない） | T-1、T-1b、T-3、T-4、T-5 | `ApplicationServiceTest.appliesAsLoggedInUser`、`ApplicationServiceTest.listsOwnApplications`、`ApplicationServiceTest.listsPendingExceptOwn`、`ApplicationServiceTest.showsOwnDetail`、`ApplicationFlowIntegrationTest.appliedAtIsReturnedInListsAndDetail`、`ApplicationFlowIntegrationTest.hiddenAndMissingApplicationsLookTheSame`、`ApplicationFlowIntegrationTest.listsOnlyOwnApplications`、`ApplicationFlowIntegrationTest.listsPendingApplicationsOfOthers`、`ApplicationFlowIntegrationTest.approverSeesDetailOnlyWhilePending`、`ApplicationRepositoryIT.readsOnlyOwnApplications`、`ApplicationRepositoryIT.readsOnlyPendingApplicationsOfOthers`、`ApplicationFlowIT.applyListAndDetail`、`ContentScreenIT.listsAndDetailShowDecidedItems`、`FlowScreenIT.applyLogoutDecideAndSeeResult` |
 
 ### 業務ルール
 
@@ -460,13 +483,29 @@ T-1 には、H2 を使う結合のテストも含めて書いている。画面�
 | 地域 | サービス、ジョブ、Cloud Scheduler の予定、Artifact Registry、Neon がシンガポール（設定の読み戻しと、Neon の画面） | T-5 | |
 | ジョブを起こす時刻 | 予定は1つで、1日1回、日本時間の午前4時。時間帯は日本時間（設定を読み戻す） | T-5 | |
 | ジョブのやり直しの回数と時間の上限 | やり直しは3回、1回の実行は10分まで。Cloud Scheduler の側のやり直しは0回（設定を読み戻す） | T-5 | |
-| サービスとジョブのイメージ | 同じイメージを使う（設定を読み戻す） | T-5 | |
+| サービスとジョブのイメージ | 同じイメージを使う。載せ直しの間と、サービスだけを戻している間は、違ってよい（設定を読み戻す） | T-5 | |
 | データベースの接続の数の上限 | サービスは 5、ジョブは 2（設定を読み戻す） | T-5 | |
 | 接続先の指定 | 直接の接続先で、`sslmode=verify-full` と `sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory` があり、利用者とパスワードがない（設定を読み戻す） | T-5 | |
 | データベースの版 | PostgreSQL 18（Neon の画面） | T-5 | |
 | Neon に入れる人 | プロジェクトに入れる人は責任者だけで、責任者のアカウントの2段階の確認が有効（Neon の画面） | T-5 | |
 | アカウントと役割 | 2つのアカウントの役割が、構成図の表のとおり。アプリ用には、ジョブを起こす権限がない。Scheduler 用の権限は、このジョブ1つを起こすものだけ（設定を読み戻す） | T-5 | |
 | 秘密の渡し方 | サービスとジョブに、要る秘密だけを、Secret Manager の版を固定した参照で渡す。知らせの宛先は、両方に渡す（設定を読み戻す） | T-5 | |
+
+### 申請した日時と、載せ直し
+
+自動のテストで確かめられない決まりの行は、テストの名前の代わりに、確かめ方と段を書く。
+
+| 決めたこと | 確かめること | 段 | テストの名前、または確かめ方 |
+|---|---|---|---|
+| 申請した日時の列と値 | `applied_at` は空を許し、初めの値がない。申請するときは、アプリの時計の値を必ず入れる。入力で送られた `appliedAt` は使わない | T-1、T-1b、T-3 | `ApplicationSchemaIT.appliedAtCanBeOmittedAndStaysEmpty`、`ApplicationServiceTest.appliesAsLoggedInUser`、`ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationRepositoryIT.insertsAndReturnsId`、`ApplicationFlowIT.applyListAndDetail` |
+| 前からあるデータ | 表を変えても、前からある申請、利用する人、知らせの中身が変わらず、申請した日時は空になる | T-1b | `AppliedAtMigrationIT.existingRowsAreUnchangedAndAppliedAtIsEmpty` |
+| API の応答の `appliedAt` | API-5、API-6、API-7 の応答に ISO 8601 の UTC の文字列で返し、残っていなければ項目を置いて null にする。API-4 の応答には入れない | T-1、T-1b、T-3 | `ApplicationFlowIntegrationTest.appliedAtIsReturnedInListsAndDetail`、`ApplicationFlowIntegrationTest.applicationWithoutAppliedAtIsNullAndCanBeDecided`、`ApplicationFlowIntegrationTest.appliesAsLoggedInUserAndIgnoresOtherItems`、`ApplicationRepositoryIT.readsOnlyOwnApplications`、`ApplicationFlowIT.applyDecideAndSeeResult` |
+| 画面の申請した日時 | S-2、S-4、S-5 に日本時間の `yyyy-MM-dd HH:mm` で出し、残っていなければ「記録なし」と出す。残っていない申請も、承認と却下ができる。項目がないか、日時として読めない応答は、読み込みの失敗にする。確かめの表示には出さない | T-1、T-4、T-5 | 下の「画面ごとの表示の決まり」の「申請した日時」の行 |
+| 知らせのメールと記録の申請した日時 | 知らせのメールと記録には、申請した日時を書かない | T-1 | `NotificationFlowIntegrationTest.approveAndRejectSendOneNotificationEach`、`OperationLogTest.writesNotificationOperations` |
+| 表の変え方の決まり | 前の版のアプリも動き続ける形で変える（[テーブル定義書](../04-design/tables.md)の「表の変え方」） | T-5 | 「載せ直しの確認」の「手元で行うこと」の 1（前の版と新しい版を、同じデータベースで順に動かす） |
+| 載せ直しの順番 | サービス → 画面で確かめる → ジョブの順で、イメージはダイジェストで指定し、前後の設定がイメージのほかは変わらない | T-5 | 「載せ直しの確認」の「Cloud Run の上で行うこと」の 1 と 2 |
+| 戻し方 | サービスは前の版に通信をすべて向け、ジョブは前のイメージに替え、データベースは戻さない。直した版を載せたら、最新の版に向け直す | T-5 | 「載せ直しの確認」の「Cloud Run の上で行うこと」の 3 |
+| 失敗したとき | 通信が前の版に向いていることを読み戻して確かめ、原因を直してから載せ直す | T-5 | 失敗が起きたときだけ見る。わざとは起こさない（「載せ直しの確認」の「失敗したとき」） |
 
 ### 状態の移り方
 
@@ -522,16 +561,16 @@ T-1 には、H2 を使う結合のテストも含めて書いている。画面�
 
 ### 画面ごとの表示の決まり
 
-画面のプログラムの動きは、CI で流す単体のテスト（T-1）で確かめる。公開の前の確認では、画面の自動テスト（T-4）を流して確かめ、責任者も画面で触って確かめる（T-5）。
+画面のプログラムの動きは、CI で流す単体のテスト（T-1）で確かめる。公開の前の確認では、画面の自動テスト（T-4）を流して確かめ、責任者も画面で触って確かめる（T-5）。画面が変わる載せ直しの前にも、画面の自動テストを流して確かめる（「載せ直しの確認」）。
 
-単体のテストの名前は、`ファイルの名前「テストの名前」` の形で書く。右の列は、単体のテストが応答を偽物にし、ブラウザーを使わないために確かめられず、画面の自動テストだけで見る分である。段に T-4 がない行は、単体のテストで確かめる。右の列が「なし」の行も含め、単体のテストで確かめる行も、公開の前に画面の自動テストを流すことは変わらない。
+単体のテストの名前は、`ファイルの名前「テストの名前」` の形で書く。右の列は、単体のテストが応答を偽物にし、ブラウザーを使わないために確かめられず、画面の自動テストだけで見る分である。段に T-4 がない行は、単体のテストで確かめる。右の列が「なし」の行も含め、単体のテストで確かめる行も、公開の前と、画面が変わる載せ直しの前に画面の自動テストを流すことは変わらない。
 
 | 画面 | 確かめること | 段 | テストの名前 | 画面の自動テストだけで見る分 |
 |---|---|---|---|---|
 | S-1 | ログインできなかったときは、どの理由でも同じ表示 | T-1、T-4、T-5 | `login.test.js「S-1: ログインできなかったときは、理由にかかわらず同じ文を出す」`、`ErrorScreenIT.loginShowsFailures` | 本物のサーバーが、どの理由でも同じ応答を返し、画面の表示が同じになること |
-| S-2 | 自分の申請だけを表示する。申請中の申請には、扱った承認者と日時がない。取り消しと直しの操作がない。承認者の役割も持つ人は S-4 に移れる | T-1、T-4、T-5 | `my-applications.test.js「S-2: 番号の数の小さい順に並べ、番号、金額、内容、状態、扱った承認者と日時を出す」`、`my-applications.test.js「S-2: 申請がなければ、表を出さずに、ないことを出す」`、`my-applications.test.js「S-2: 取り消しと直しの操作はなく、本文から申請の画面に移れる」`、`common.test.js「S-2〜S-5: 上部は、表示の名前と役割、ホーム、役割で使える一覧、ログアウトの順に出る」`、`ContentScreenIT.listsAndDetailShowDecidedItems`、`ContentScreenIT.movesAlongEveryArrow`、`ContentScreenIT.narrowScreenKeepsTable`、`ContentScreenIT.bothRolesHeaderLinksOnEveryScreen` | サーバーが自分の申請だけを返すこと。リンクを押して移ること。幅の狭い画面の表 |
+| S-2 | 自分の申請だけを表示する。申請中の申請には、扱った承認者と日時がない。取り消しと直しの操作がない。承認者の役割も持つ人は S-4 に移れる | T-1、T-4、T-5 | `my-applications.test.js「S-2: 番号の数の小さい順に並べ、番号、金額、内容、申請した日時、状態、扱った承認者と日時を出す」`、`my-applications.test.js「S-2: 申請がなければ、表を出さずに、ないことを出す」`、`my-applications.test.js「S-2: 取り消しと直しの操作はなく、本文から申請の画面に移れる」`、`common.test.js「S-2〜S-5: 上部は、表示の名前と役割、ホーム、役割で使える一覧、ログアウトの順に出る」`、`ContentScreenIT.listsAndDetailShowDecidedItems`、`ContentScreenIT.movesAlongEveryArrow`、`ContentScreenIT.narrowScreenKeepsTable`、`ContentScreenIT.bothRolesHeaderLinksOnEveryScreen` | サーバーが自分の申請だけを返すこと。リンクを押して移ること。幅の狭い画面の表 |
 | S-3 | 入力が正しくないときに表示が出る | T-1、T-4、T-5 | `new-application.test.js「S-3: 入力が正しくない欄の近くに文を出し、打ち込んだ値を残して、次の送信で消す」`、`new-application.test.js「S-3: 数にできない金額は送らず、欄の近くに知らせて、欄を選ぶ」`、`new-application.test.js「S-3: 前後の空白を除いた半角の数字は、範囲にかかわらず数にして送る」`、`new-application.test.js「S-3: 内容は、打ち込んだまま送る(空、空白だけ、200文字を超えるものも、判定はサーバー)」`、`InputScreenIT.outOfRangeIsJudgedByServer`、`InputScreenIT.contentBoundaries` | 本物のサーバーが範囲の外の金額と内容を断り、内容の200文字を受け付けることと、画面の表示が合うこと |
-| S-4 | 自分の申請を表示しない。扱った申請は一覧から消える。申請者の役割も持つ人は S-2 に移れる | T-1、T-4、T-5 | `pending.test.js「S-4: 番号の数の小さい順に並べ、番号、申請者、金額、内容を出す」`、`pending.test.js「S-4: 申請がなければ、表を出さずに、ないことを出す」`、`common.test.js「S-2〜S-5: 上部は、表示の名前と役割、ホーム、役割で使える一覧、ログアウトの順に出る」`、`ContentScreenIT.listsAndDetailShowDecidedItems`、`FlowScreenIT.applyLogoutDecideAndSeeResult`、`ContentScreenIT.movesAlongEveryArrow`、`ContentScreenIT.bothRolesHeaderLinksOnEveryScreen` | サーバーが自分の申請と扱った申請を返さないこと。リンクを押して移ること |
+| S-4 | 自分の申請を表示しない。扱った申請は一覧から消える。申請者の役割も持つ人は S-2 に移れる | T-1、T-4、T-5 | `pending.test.js「S-4: 番号の数の小さい順に並べ、番号、申請者、金額、内容、申請した日時を出す」`、`pending.test.js「S-4: 申請がなければ、表を出さずに、ないことを出す」`、`common.test.js「S-2〜S-5: 上部は、表示の名前と役割、ホーム、役割で使える一覧、ログアウトの順に出る」`、`ContentScreenIT.listsAndDetailShowDecidedItems`、`FlowScreenIT.applyLogoutDecideAndSeeResult`、`ContentScreenIT.movesAlongEveryArrow`、`ContentScreenIT.bothRolesHeaderLinksOnEveryScreen` | サーバーが自分の申請と扱った申請を返さないこと。リンクを押して移ること |
 | S-5 | 見える申請だけを表示し、ほかは「ない」と表示する。自分の申請には承認と却下の操作を出さない。取り消しと直しの操作がない | T-1、T-4、T-5 | `detail.test.js「S-5: 承認者が他人の申請を開くと、中身と、承認と却下の操作と、申請中の一覧への戻りを出す」`、`detail.test.js「S-5: 自分の申請かは一覧の番号で見分け、承認と却下を出さず、扱った承認者と日時と自分の一覧への戻りを出す」`、`detail.test.js「S-5: 自分の一覧にない申請でも、承認者の役割がないか、申請中でなければ、承認と却下を出さない」`、`detail.test.js「S-5: 番号の指定がないか数字だけでないときは、詳細と自分の一覧を呼ばずに「ない」を出す」`、`detail.test.js「S-5: 申請がないか見る権限がない(E-4)ときは「ない」を出し、戻り先は役割で決まる」`、`detail.test.js「S-5: 開いている間に扱われて E-4 になったら、中身と操作を消して「ない」を出し、上部は残す」`、`detail.test.js「S-5: 承認と却下の前に、申請の中身を出して「やめる」が選ばれた確かめの表示を挟み、やめると送らない」`、`detail.test.js「S-5: 承認と却下は、CSRF トークンを付けて送り、成功したら印を残して申請中の一覧に移る」`、`AccessScreenIT.ownApplicationHasNoActions`、`AccessScreenIT.hiddenMissingAndUnreadableLookSame`、`ContentScreenIT.confirmationShowsContentAndCancelSendsNothing`、`ErrorScreenIT.handledWhileOpenBecomesNotFound` | サーバーが見えない申請を返さないこと。確かめの表示を Escape キーで閉じること。「戻る」のリンクを押して移ること |
 | S-2、S-4、S-5 | 申請の内容に `<script>alert(1)</script>` などの、画面の部品に見える文字を入れて申請し、どの画面でも文字のまま表示される（画面の部品として扱われず、プログラムも動かない） | T-1、T-4、T-5 | `my-applications.test.js「S-2: 内容と承認者の名前は、画面の部品にせず、文字のまま出す」`、`pending.test.js「S-4: 申請者の名前と内容は、画面の部品にせず、文字のまま出す」`、`detail.test.js「S-5: 申請者の名前と内容は、詳細でも確かめの表示でも、文字のまま出す」`、`common.test.js「S-2〜S-5: 表示の名前に画面の部品に見える文字があっても、文字のまま出す」`、`SafetyScreenIT.contentIsShownAsText`、`SafetyScreenIT.displayNameIsShownAsText` | 本物のブラウザーでプログラムが動かないこと。申請してから表示までを通すこと |
 | S-2〜S-5 | 上部のリンクが、どの画面でも、役割が足りない表示と「ない」の表示でも、同じ並び（ホーム、役割で使える一覧、ログアウト）になる。「ホーム」で役割のホームに、一覧のリンクでその一覧に移れる（両方の役割を持つ人は、S-3 から S-4 に、S-5 から S-2 と S-4 に移れる） | T-1、T-4、T-5 | `common.test.js「S-2〜S-5: 上部は、表示の名前と役割、ホーム、役割で使える一覧、ログアウトの順に出る」`、`common.test.js「S-2〜S-4: 役割が足りないときは、一覧の応答を待たずに、使えない表示と使える画面へのリンクを出す」`、`detail.test.js「S-5: 申請がないか見る権限がない(E-4)ときは「ない」を出し、戻り先は役割で決まる」`、`ContentScreenIT.bothRolesHeaderLinksOnEveryScreen`、`ContentScreenIT.movesAlongEveryArrow`、`FlowScreenIT.headerLeadsHomeAfterDecision` | リンクを押して実際に移ること |
@@ -544,6 +583,7 @@ T-1 には、H2 を使う結合のテストも含めて書いている。画面�
 | S-1〜S-5 | CSRF トークンと入力の値が URL と保存場所に残らない。結果の表示は1回だけ。プログラムが動かないときは送れない。`/favicon.ico` を求めず、読み込みの指定の違反が出ない | T-1、T-4 | `common.test.js「S-2〜S-5: CSRF トークンは読む要求に付けず、URL にも保存場所にも置かない」`、`new-application.test.js「S-3: 打ち込んだ値を、URL と保存場所に置かない」`、`login.test.js「S-1: 成功したら、役割のホームに移り、打ち込んだパスワードと印を残さない」`、`common.test.js「S-2〜S-5: 操作の結果の印は、API を呼ぶ前に読んで消し、読み込めたら1回だけ出す」`、`common.test.js「S-2〜S-5: 決まった形でない印は、結果の文を出さずに消す」`、`common.test.js「S-2〜S-5: 読み込みに失敗しても、ログインの画面に移っても、印は残らない」`、`common.test.js「S-2〜S-5: 保存場所が使えないときも、画面が開き、ログアウトで移れる」`、`new-application.test.js「S-3: 保存場所に書けないときも、結果を出さないだけで一覧に移る」`、`common.test.js「S-1〜S-5: 入力の欄と送信のボタンは、画面のプログラムが動き出すまで出ない」`、`SafetyScreenIT.secretsStayOutOfUrlAndStorage`、`SafetyScreenIT.flashIsShownOnceAndRemoved`、`SafetyScreenIT.nothingCanBeSentWithoutScript`、`SafetyScreenIT.faviconIcoIsNotRequested` | `/favicon.ico` を求めないことと、読み込みの指定の違反が出ないこと。プログラムを止めたブラウザーでの表示 |
 | S-2〜S-5 | CSRF トークン、自分の情報、一覧や詳細が、互いの応答を待たずに送られる。S-5 の自分の一覧は、申請者の役割があると分かってから送られ、承認者だけの人では送られない | T-1 | `common.test.js「S-2〜S-5: 開いたときは、CSRF トークン、自分の情報、一覧や詳細を、互いの応答を待たずに送る」`、`detail.test.js「S-5: 申請者の役割がある人は、役割が分かってから自分の一覧を呼び、CSRF トークンと詳細の応答は待たない」`、`detail.test.js「S-5: 承認者だけの人には、自分の一覧を呼ばない」` | なし |
 | S-2〜S-5 | CSRF トークン、自分の情報、役割、一覧や詳細の順に確かめる。失敗と決まったら残りの応答を待たない。「ない」は自分の一覧の結果を見てから出す | T-1 | `common.test.js「S-2〜S-5: CSRF トークン、自分の情報、一覧や詳細の順に確かめる」`、`common.test.js「S-2〜S-5: 失敗と決まったら残りの応答を待たず、あとで失敗しても受け取り手のない失敗にしない」`、`common.test.js「S-2〜S-4: 役割が足りないときは、一覧の応答を待たずに、使えない表示と使える画面へのリンクを出す」`、`detail.test.js「S-5: 詳細と自分の一覧の失敗は、詳細を先に扱う」`、`detail.test.js「S-5: 申請者の役割がある人は、「ない」を出す前に自分の一覧の結果を見る」` | なし |
+| S-2、S-4、S-5 | 申請した日時を日本時間で表示し、残っていない申請は「記録なし」と表示する。残っていない申請も承認と却下ができる。項目がないか日時として読めない応答は、読み込みの失敗にする。承認と却下の前の確かめの表示には、申請した日時を出さない | T-1、T-4、T-5 | `detail.test.js「S-5: 申請者の名前と内容は、詳細でも確かめの表示でも、文字のまま出す」`、`ContentScreenIT.confirmationShowsContentAndCancelSendsNothing`、`my-applications.test.js「S-2: 番号の数の小さい順に並べ、番号、金額、内容、申請した日時、状態、扱った承認者と日時を出す」`、`pending.test.js「S-4: 番号の数の小さい順に並べ、番号、申請者、金額、内容、申請した日時を出す」`、`detail.test.js「S-5: 申請した日時が残っていない申請は「記録なし」と出し、承認も却下もできる」`、`common.test.js「S-2、S-4、S-5: 申請した日時の項目がないか、日時として読めない応答は、読み込みの失敗にする」`、`ContentScreenIT.listsAndDetailShowDecidedItems`、`FlowScreenIT.applyLogoutDecideAndSeeResult`、`FlowScreenIT.applicationWithoutAppliedAtCanBeDecided` | 本物のサーバーが返す日時が3つの画面に出ること。残っていない申請を実際に承認と却下すること |
 | 画面のファイル | 使わないと決めた書き方がない。`form` はすべて `method="post"`。画面のしるしにプログラムがない | T-1 | `ScreenFileSourceTest.forbiddenWritingsAreNotUsed`、`ScreenFileSourceTest.htmlKeepsDecidedShape`、`ScreenFileSourceTest.faviconHasNoProgram` | なし（Java の単体のテストで確かめる） |
 
 画面の移り方（ログインの状態がないときは S-1 に移る、役割が足りない画面は使えない、など）も、あわせて画面で触って確かめる。
