@@ -7,6 +7,8 @@
 //   search-program.json     検索のプログラムの登録
 //   branches/、agents/      枝と依頼票の対応（片付けた印も）、役と依頼票の結び付け
 //   broken/                 作り直す前の壊れた記録と、終わって片付けた作業の記録。判定には使わない
+//   permits/                まとめて取った許可と登録（loop-permit.js）。独自の一覧を持ち、作業をまたぐ記録には数えない
+//                           （許可の記録だけがあるときや、それが壊れたときに、ほかの作業を止めないため）
 //   <Issue番号>/            作業ごとの記録
 //     index.txt             この作業の記録の一覧（1行に、中身の指紋と名前）
 //     ticket.json           依頼票。役が最初に読む
@@ -60,6 +62,12 @@ function randomName() {
 // 記録の置き場所。
 function storeDir() {
   return path.join(commonDir(), 'agent-loop');
+}
+
+// まとめて取った許可と登録の置き場所。
+const PERMITS = 'permits';
+function permitRoot() {
+  return path.join(storeDir(), PERMITS);
 }
 
 function issueDir(issue) {
@@ -123,11 +131,11 @@ function loadBook(dir, label) {
 // 作業をまたぐ記録
 // ---------------------------------------------------------------
 
-// 作業をまたぐ記録を読む。まだ何も書いていなければ、空の並び。
+// 作業をまたぐ記録を読む。まだ何も書いていなければ（許可の置き場所だけがあるときも）、空の並び。
 function loadShared() {
   const dir = storeDir();
   if (!fs.existsSync(dir)) return [];
-  const written = fs.readdirSync(dir).filter((name) => !name.startsWith('.tmp-'));
+  const written = fs.readdirSync(dir).filter((name) => !name.startsWith('.tmp-') && name !== PERMITS);
   return written.length === 0 ? [] : loadBook(dir, '作業をまたぐもの');
 }
 
@@ -515,7 +523,7 @@ function isAncestor(folder, first, second) {
 
 module.exports = {
   RUN_LIMIT, RUN_TEXT, ROLE_TEXT, INDEX,
-  sleep, fingerprint, randomName, storeDir, issueDir, writeWhole, addRecord, readBook, loadBook,
+  sleep, fingerprint, randomName, storeDir, permitRoot, issueDir, writeWhole, addRecord, readBook, loadBook,
   loadShared, branchList, addBranch, closeBranch, searchProgram, openBinding, bind, finishBinding, openBindings, abandonedBreakers,
   roleOf, readTicket, ticketId, addToIssue, writeTicket, loadIssue, countFailures,
   isSame, isFresh, isAccepted, usableReports, waitingSerious, openMismatches, breakerFiles, cleanBreakerReport,

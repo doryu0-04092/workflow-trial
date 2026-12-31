@@ -2,7 +2,7 @@
 // 存在理由: 壊す役が動かすテストのコードは、動いている間、どのファイルにも書ける。決めた場所のほかが変わっていないかを、
 // 壊す役が動く前と後の控えを比べて、機械で見つけるため。
 // 控えるもの: 今のコミットと枝、枝と印の一覧、Git の設定と hook、作業フォルダの変更、Git が無視するファイル、
-//   この仕組みの記録と、手元の CI を始めた印。
+//   この仕組みの記録と、手元の CI を始めた印、まとめて取った許可の記録（テストのコードが許可を偽造しても見つかるように）。
 // 控えには、名前と指紋だけを書く（中身は書かない）。
 //
 // 見ないもの:
@@ -15,8 +15,9 @@
 
 const path = require('path');
 const fs = require('fs');
+const { isInside } = require('./guard-paths.js');
 const { TEST_PLACES, commonDir, runGit, git, splitNul, headOf, uncommittedFiles } = require('./loop-diff.js');
-const { INDEX, sleep, fingerprint, storeDir, loadBook, branchList } = require('./loop-store.js');
+const { INDEX, sleep, fingerprint, storeDir, permitRoot, loadBook, branchList } = require('./loop-store.js');
 
 // 1つのファイルの中身の指紋。なければ「なし」、フォルダなど、ファイルとして読めないものは「読めない」。
 function fileMark(file) {
@@ -83,6 +84,7 @@ function takeSnapshot(state, folder) {
     changed: Object.fromEntries(uncommittedFiles(folder).map(({ code, file }) => [file, code + ' ' + fileMark(path.join(folder, file))])),
     ignored: marks(ignored, (name) => fileMark(path.join(folder, name))),
     runs: startMarks(state),
+    permits: marks(filesUnder(permitRoot()), (name) => fileMark(path.join(permitRoot(), name))),
     books: [storeDir(), state.dir].map((dir) => fs.readFileSync(path.join(dir, INDEX), 'utf8')),
   };
 }
@@ -104,10 +106,18 @@ function bookProblems(dir, before, label) {
   } catch (e) {
     return [e.message];
   }
-  // 一覧にないファイル。作業ごとのフォルダ（数字の名前）と、判定に使わないもの、書きかけ、始めた印（別に比べる）は除く。
-  return filesUnder(dir).filter((name) => !known.has(name)
+  // 一覧にないファイル。作業ごとのフォルダ（数字の名前）と、判定に使わないもの、書きかけ、始めた印と許可の記録（別に比べる）は除く。
+  const isPermit = (name) => isInside(permitRoot(), path.join(dir, name));
+  return filesUnder(dir).filter((name) => !known.has(name) && !isPermit(name)
     && !/^(?:\d+\/|broken\/|runs\/|now\.json$|index\.txt$)|(?:^|\/)\.tmp-/.test(name))
     .map((name) => label + 'の記録に、この仕組みのほかから足されたものがある: ' + name);
+}
+
+// 間に増えてよい、許可を使った印か。前の控えにもある許可の、決めた名前の形の、空のファイルだけ（名前の形は、loop-permit.js の初めのコメント）。
+//   ここで loop-permit.js を読み込まないのは、許可の部品が壊れても、壊す役の前後の比べを止めないため。
+function isNewUse(before, name, is) {
+  const found = /^now\/uses\/([0-9a-f]{16})-[1-9]\d*-(?:[1-9]|10)$/.exec(name);
+  return found !== null && before['now/permit/' + found[1] + '.json'] !== undefined && is === fingerprint('');
 }
 
 // 前の控えと今を比べて、変わってはいけないのに変わったものを、文の並びで返す。空なら、食い違いなし。
@@ -129,6 +139,7 @@ function compareSnapshot(state, folder, before) {
     ...list('Git が無視するファイルが変わった', differences(before.ignored, after.ignored)),
     // 新しく増えた印は、この仕組みが書いたものとみなす。
     ...list('手元の CI を始めた印が、消えたか変わった', differences(before.runs, after.runs, (name, was) => was === undefined)),
+    ...list('許可の記録が変わった', differences(before.permits, after.permits, (name, was, is) => was === undefined && isNewUse(before.permits, name, is))),
   ];
   const books = [[storeDir(), '作業をまたぐもの'], [state.dir, 'この作業']];
   for (const [n, [dir, label]] of books.entries()) {

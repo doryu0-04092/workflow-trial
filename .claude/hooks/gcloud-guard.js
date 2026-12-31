@@ -9,7 +9,7 @@
 // 標準入力に JSON（tool_name、tool_input、サブエージェントの中なら agent_id）が渡される。
 // 返し方は次のとおり。
 //   終了コード 2: 止める（ログインの情報のフォルダ、相談役でない役の呼び出し、想定外の異常）
-//   標準出力の JSON の "allow": 確認なしで通す（見るだけの gcloud の操作だけ）
+//   標準出力の JSON の "allow": 確認なしで通す（見るだけの gcloud の操作と、責任者が前もって許可したものだけ）
 //   標準出力の JSON の "ask": 確認の画面を出す（それ以外の道具の呼び出し）
 //   何も出さず終了コード 0: 何も決めない（道具の呼び出しがないコマンド）
 //
@@ -20,6 +20,8 @@
 //     鍵、通行証（ログインの代わりになる文字列）、通信の中身を表に出す操作、ログの中身を出す操作、Cloud Run の describe、
 //     結果をファイルに書き出す操作、ほかのコマンドとつないだ形、--format など、下の一覧にない指定の付いた操作、
 //     alpha・beta の付いた操作（部品の導入を求めることがあり、動きを確かめていないため）
+//   前もって許可したもの: 上で確認の画面を出すと決まったもののうち、責任者がまとめて許可した一覧か登録と、一字一句同じコマンドは、
+//     確認なしで通す。載せてよい操作と照らし合わせは loop-permit.js にある。照らし合わせに失敗したら、確認の画面を出す。
 // 役の操作では、見るだけのものも含めて、道具の呼び出しをすべて止める。
 // ログインの情報を保存するフォルダは、コマンドで名前を出す操作も、Read・Grep・Glob で指す操作も、相談役も含めて、だれの操作でも止める。
 //
@@ -126,6 +128,17 @@ function isReadOnly(command) {
   return READ_ONLY_COMMANDS.some((path) => path.every((part, i) => positionals[i] === part));
 }
 
+// 責任者が前もって許可したコマンドか（許可なら、ここで1回分を使う）。
+//   確認の画面を出すと決まったあとにだけ呼び、部品もここで初めて読み込む。部品を読み込めない、記録が壊れているなどの
+//   どんな失敗でも、許可がないものとして扱う（ほかの判定を止めも変えもしないため、ここだけの受け皿で包む）。
+function isPermitted(toolName, command) {
+  try {
+    return require('./loop-permit.js').usePermit(toolName, command) === true;
+  } catch (e) {
+    return false;
+  }
+}
+
 // "allow" か "ask" を返す。標準出力には、この JSON だけを出す。
 function decide(permissionDecision, permissionDecisionReason) {
   process.stdout.write(JSON.stringify({
@@ -165,6 +178,8 @@ function judge(text) {
 
   if (isReadOnly(command)) {
     decide('allow', 'gcloud の見るだけの操作です');
+  } else if (isPermitted(toolName, command)) {
+    decide('allow', '責任者が前もって許可した一覧か登録と、同じコマンドです');
   } else {
     decide('ask', 'Google Cloud の道具の操作です。見るだけと判断できないので、確認してください');
   }

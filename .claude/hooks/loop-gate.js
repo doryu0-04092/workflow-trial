@@ -2,7 +2,8 @@
 // 存在理由: 決めた順番と条件を、役への頼み方ではなく、機械で守らせるため。見るのは、次の5つ。
 //   1. 記録の置き場所（agent-loop/）への直接の書き込みを、だれの操作でも止める。
 //   2. この仕組みのスクリプトを、決めた形のほかで動かすことと、本来の作業フォルダの一番上のほかで動かすことを止める。
-//      役には、決めた形でも動かさせない。
+//      役には、決めた形でも動かさせない。責任者の許可が要る操作では、確認の画面を出す。まとめて取る許可と登録では、
+//      画面を出す前に一覧を確かめ、載せられないものがあれば、画面を出さずに止める（載せてよいものは loop-permit.js）。
 //   3. 役が依頼票を読んだときに、役と依頼票を結び付ける（入口）。確かめる役は、要る結果がそろうまで待たせるか、止める。
 //   4. 依頼票を読んでいない役が、依頼票のある作業フォルダと枝に書くことと、回数の上限に達したあとに作る役が書くことを止める。
 //   5. 相談役が外に出す前（プッシュとプルリクエストの作成）に、合格の記録がそろっているかを確かめる。
@@ -143,7 +144,11 @@ function checkStoreFile(file) {
 // 2. この仕組みのスクリプト
 // ---------------------------------------------------------------
 
-const LOOP_SCRIPT = /loop-(?:cli|ci|store|diff|snapshot|gate|finish)\.js/i;
+// この仕組みの部品の名前。node は、動かすファイルと読み込むファイルの拡張子を省けるので、.js のない形も当てる。
+//   .js のない形は、名前の全体が同じときだけ当てる。(?<!…) と (?!…) は、「前に…がない」「後ろに…がない」の意味。
+//   当てないもの: 試験のファイル（loop-permit.test.js）、名前の一部が同じもの（90-loop-gate）、種別のすぐ後ろに書いた枝の名前（fix/loop-gate）。
+const LOOP_PART = 'loop-(?:cli|ci|store|diff|snapshot|gate|finish|permit)';
+const LOOP_SCRIPT = new RegExp(LOOP_PART + '\\.js|(?<![\\w-]|\\b(?:docs|feat|fix|refactor|chore)/)' + LOOP_PART + '(?![\\w.-])', 'i');
 // 相談役が使う、単独の決まった形。引数は、つなぎ、変数、置き換え、引用符を含まない語だけ。
 const CLI_FORM = /^node \.claude\/hooks\/loop-cli\.js((?: [\w./:@+-]+)+)$/;
 // スクリプトのファイルを、動かさずに扱う Git の操作。
@@ -165,17 +170,33 @@ function seriousText(issue) {
   return [...names].join('、') + 'が報告した「重大な欠陥」を、直さずに通すこと';
 }
 
-// 確認の画面を出す操作と、何を許すことになるかの説明。ほかの操作は、何も決めない。
+// まとめて取る許可か登録の一覧を、画面に出す文にする。載せられないものがあれば、画面を出さずに止める。
+//   部品をここで初めて読み込むのは、許可の部品が壊れても、ほかの判定を止めないため。
+function listText(kind, { work, file, hash }, cwd) {
+  const { readList, itemText } = require('./loop-permit.js');
+  const { items, problems } = readList(kind, { work, hash, file: toAbsolute(cwd, file || '') });
+  if (problems.length > 0) block('この一覧は、全体が許可できません（確認の画面は出していません）。理由:\n' + problems.join('\n'));
+  return '見るだけの操作の結果（アプリの設定や記録の中身）は、確認なしで会話に出ます。\n'
+    + items.map((item, n) => (n + 1) + '. ' + itemText(item)).join('\n')
+    + '\n許すのは、上の ' + items.length + ' 件と一字一句同じコマンドだけで、使えるのは相談役だけです';
+}
+
+// 確認の画面を出す操作と、何を許すことになるかの説明。ほかの操作（取り消しなど）は、何も決めない。
 const CONFIRM_TEXT = {
+  permit: ([work, file, hash], cwd) => '作業「' + work + '」のために、下の操作を、それぞれ決めた回数まで、確認の画面を出さずに行うことを許します。'
+    + '24時間たつか、作業の記録を片付けるか、取り消すと、使えなくなります。' + listText('permit', { work, file, hash }, cwd),
+  register: ([file, hash], cwd) => '下の見るだけの操作を、このプロジェクトに登録し、取り消すまで、作業をまたいで何回でも、確認の画面を出さずに行うことを許します。'
+    + listText('register', { file, hash }, cwd),
   change: ([issue]) => '#' + issue + ' の依頼の内容（完了条件や、直してよいファイルなど）を、作業の途中で変えることを許します。変える前の結果と合格は使えなくなり、回数は引き継ぎます',
   extend: ([issue]) => '#' + issue + ' の、合格にならなかった回数の上限を1つ延ばし、AI にもう1周直させることを許します',
   accept: ([issue, what]) => '#' + issue + ' で、' + (what === 'serious' ? seriousText(issue)
     : ACCEPT_TEXT[what] || '決めていない種類のもの（' + what + '）を通すこと') + 'を許します。' + (what === 'breaker'
     ? '効くのは、これまでに見つかった食い違いのすべてです（今のコミットのものに限りません。このあとに見つかるものには効きません）'
     : '効くのは、今のコミットと今の依頼の内容だけです'),
-  repair: ([issue]) => (issue === 'shared' ? '作業をまたぐ' : '#' + issue + ' の') + '壊れた記録を別の場所に残して、作り直すことを許します。結果と合格は引き継がず、読めない記録があれば、回数は上限に達したものとして扱います',
+  repair: ([issue]) => (issue === 'shared' ? '作業をまたぐ' : '#' + issue + ' の') + '壊れた記録を別の場所に残して、作り直すことを許します。結果と合格は引き継がず、'
+    + (issue === 'shared' ? 'まとめて取った許可と登録もすべて' : 'この作業でまとめて取った許可も') + '取り消し、読めない記録があれば、回数は上限に達したものとして扱います',
   close: ([issue, number]) => '#' + issue + ' の確かめの記録を、終わった作業として片付けることを許します。動くのは、プルリクエスト（' + number
-    + '）がマージ済みで、枝とコミットが合格したものと同じときだけです。片付けると、結果、合格、回数は引き継がれず、この作業の枝に関わる止め方もなくなります',
+    + '）がマージ済みで、枝とコミットが合格したものと同じときだけです。片付けると、結果、合格、回数は引き継がれず、この作業の枝に関わる止め方と、この作業でまとめて取った許可もなくなります',
   'search-program': ([program, ...files]) => '公開してはいけないものを探すプログラムとして ' + program + (files.length > 0 ? '（一緒に読むファイル: ' + files.join('、') + '）' : '') + ' を登録し、これからの確かめで動かすことを許します',
 };
 
@@ -199,7 +220,7 @@ function checkLoopScript(call, cwd, isAgent) {
     if (isAgent) block('確かめの記録を動かすコマンド（loop-cli.js）は、相談役だけが使えます');
     if (!isMainScript(cwd)) block('loop-cli.js は、本来の作業フォルダの一番上でだけ動かせます。本来の作業フォルダの一番上に移ってから、もう一度打ってください');
     const [operation, ...args] = form[1].trim().split(' ');
-    if (Object.hasOwn(CONFIRM_TEXT, operation)) ask(CONFIRM_TEXT[operation](args) + '。行ってよいか確認してください');
+    if (Object.hasOwn(CONFIRM_TEXT, operation)) ask(CONFIRM_TEXT[operation](args, cwd) + '。行ってよいか確認してください');
     return true;
   }
   if (call.isReadOnly() || handlesFileOnly(call)) return false;
