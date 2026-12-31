@@ -14,6 +14,7 @@
 //
 // 一覧のファイルの形: 次の項目を持つものの、JSON の並び。
 //   tool: Bash か PowerShell   command: コマンドの全文   note: 何をする操作か（1行）   uses: 回数（permit だけ）
+//     command の初めの語は、gcloud だけ（gcloud.cmd と gcloud.ps1 は断る）。PowerShell では、引用符と「,」の書き方にも決まりがある（POWERSHELL_WORD）
 //   files: 結果をプログラムに渡す形のときだけ。スクリプトと、それが読むファイルの { "file": 絶対パス, "hash": 指紋（SHA-256） } の並び。
 //     指紋も一覧に書くのは、責任者が画面を見ている間に中身を変えられても、変えたものを許可しないため
 //
@@ -104,20 +105,35 @@ const OPERATIONS = [
 //   半角だけにするのは、PowerShell が、全角に見える引用符（’ など）でも文字列を終わらせるため。
 //   String.raw は、\ を書いたとおりに残す書き方。\x60 は ` の番号。(?!…) は「次の1文字が…でない」の意味。
 const WORD = String.raw`(?:[A-Za-z0-9\-=,./_:+]|@sha256:|'(?:(?!['$\x60\\&|^%])[ -~])*'|"(?:(?!["$\x60\\&|^%])[ -~])*")+`;
-// 1つの gcloud の呼び出しか、その結果を1つの node に渡す形。
-const COMMAND_FORM = new RegExp(String.raw`^gcloud(?:\.cmd|\.ps1)?(?: +${WORD})+(?: \| node(?: +${WORD})+)?$`);
-const FORM_REASON = '載せてよいコマンドの形ではありません（1つの gcloud の呼び出しだけ。前に付けた環境変数、場所を付けた gcloud、つなぎ、書き出し、置き換え、変数、改行は使えません）';
-const QUOTE_REASON = 'PowerShell では、値の中に " を含むコマンドを載せられません（別の指定に分かれて渡ることがあるため）。Bash の道具で打つ形にしてください';
+
+// PowerShell で打つときの、1つの語。上の WORD に当たる形のうち、書いた語と gcloud に渡る語が必ず同じになるものだけを認める。
+//   引用符のない語: 英字か _ か / で始まる語、-- と英字で始まる指定、-q のような1文字の指定、9桁までの整数。次の形は、渡る語が変わるので認めない。
+//     , を含む語（, が空白に変わる）、@ で始まる語（消える）、数字で始まるほかの語（1d や 1e5 は、数として読まれて、別の文字になりうる）
+//   引用符で囲む語: 語の全体か、--名前= の後ろの値の全体を、1組の引用符で囲む形だけ。次の形は、渡る語が変わるので認めない。
+//     閉じる引用符のすぐ後ろに続きがある形（'json'--log-http は、2つの語に分かれる）、空の値（消える）、値の中の "（別の語に分かれることがある）
+const POWERSHELL_QUOTED = String.raw`(?:'(?:(?!['"$\x60\\&|^%])[ -~])+'|"(?:(?!["$\x60\\&|^%])[ -~])+")`;
+const POWERSHELL_WORD = String.raw`(?:(?:--)?[A-Za-z_/](?:[A-Za-z0-9\-=./_:+]|@sha256:)*|-[A-Za-z]|0|[1-9]\d{0,8}|(?:--[A-Za-z][A-Za-z0-9-]*=)?${POWERSHELL_QUOTED})`;
+
+// 1つの gcloud の呼び出しか、その結果を1つの node に渡す形。word は、1つの語の形。
+//   gcloud.cmd と gcloud.ps1 を認めないのは、cmd が、値の中の < と > を書き出しなどの記号として読むことがあるため。
+const commandForm = (word) => new RegExp(String.raw`^gcloud(?: +${word})+(?: \| node(?: +${word})+)?$`);
+const COMMAND_FORM = commandForm(WORD);
+const POWERSHELL_FORM = commandForm(POWERSHELL_WORD);
+const FORM_REASON = '載せてよいコマンドの形ではありません（1つの gcloud の呼び出しだけ。初めの語は、拡張子も場所も付けない gcloud だけ。前に付けた環境変数、つなぎ、書き出し、置き換え、変数、改行は使えません）';
+const POWERSHELL_REASON = 'PowerShell で載せてよい語の形ではありません（書いた語と、渡る語が変わることがあるため）。引用符は、語の全体か、--名前= の後ろの値の全体を、1組で囲む形だけです。'
+  + '「,」を含む値と、数字で始まる値（9桁までの整数を除く）は、引用符で囲んでください。空の値と、中に " のある値は、使えません（" が要るときは、Bash の道具で打つ形にしてください）';
+const REDIRECT_REASON = 'PowerShell では、< か > のある値には、空白を入れてください（空白がないと、ファイルへの書き出しになることがあるため）。例: \'severity >= ERROR\'';
 
 // コマンドを載せてよいかを調べて、だめな理由を並びで返す。空なら、載せてよい。
 function commandProblems({ tool, command, files }, kind) {
   if (typeof command !== 'string' || !COMMAND_FORM.test(command)) return [FORM_REASON];
+  if (tool === 'PowerShell' && !POWERSHELL_FORM.test(command)) return [POWERSHELL_REASON];
   const segments = [...everySegment(command, tool === 'PowerShell' ? 'powershell' : 'bash')];
   const [cloud, program, ...more] = segments;
   if (more.length > 0 || segments.some(({ targets, sources }) => targets.length + sources.length > 0)) return [FORM_REASON];
-  // 古い PowerShell は、値の中の " を外のプログラムに正しく渡さず、1つの値が別の指定に分かれることがある。
-  //   値を囲む " は、語に分けるときに外れている。"a""b" は、PowerShell では値が a"b になるので、" が続く形も断る。
-  if (tool === 'PowerShell' && (command.includes('""') || segments.some(({ words }) => words.some((word) => word.includes('"'))))) return [QUOTE_REASON];
+  // PowerShell は、空白のない語を、引用符を付けずに外のプログラムに渡す。gcloud が gcloud.cmd に決まる環境では、
+  //   cmd が、その中の > を書き出しの記号として読む。空白のある語は、引用符が付いて渡るので、書き出しにならない。
+  if (tool === 'PowerShell' && segments.some(({ words }) => words.some((word) => /[<>]/.test(word) && !word.includes(' ')))) return [REDIRECT_REASON];
 
   const operation = OPERATIONS.find(({ steps }) => steps.every((step, i) => cloud.words[i + 1] === step));
   if (operation === undefined) return ['載せてよい操作の一覧にない操作です（確認なしで通る操作は、載せなくても使えます）'];

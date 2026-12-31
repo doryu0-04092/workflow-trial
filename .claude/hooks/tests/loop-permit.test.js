@@ -270,9 +270,9 @@ test('許可 完了条件5: 載せてよいと決めた変える操作は、決�
   const size = ' --memory=512Mi --cpu=1 --quiet --format=json';
   const service = size + ' --min=0 --max=2 --min-instances=0 --max-instances=2 --scaling=auto --no-cpu-throttling --timeout=300s --concurrency=80';
   for (const command of [
-    DEPLOY + service, DEPLOY.replace('--image=', '--image '), 'gcloud.cmd' + DEPLOY.slice('gcloud'.length),
+    DEPLOY + service, DEPLOY.replace('--image=', '--image '),
     'gcloud run services update sample-service --region=asia-southeast1' + PROJECT + service,
-    'gcloud run services update-traffic sample-service --region=asia-southeast1 --to-revisions=sample-service-00001-abc=50,sample-service-00002-def=50 -q' + PROJECT,
+    'gcloud run services update-traffic sample-service --region=asia-southeast1 --to-revisions="sample-service-00001-abc=50,sample-service-00002-def=50" -q' + PROJECT,
     'gcloud run jobs update sample-job --region=asia-southeast1 --image=' + APP + DIGEST + size + ' --task-timeout=10m --tasks=1 --parallelism=1 --max-retries=0' + PROJECT,
     EXECUTE + ' --task-timeout=10m --tasks=1',
     ...['run', 'pause', 'resume'].map((verb) => 'gcloud scheduler jobs ' + verb + ' sample-schedule --location=asia-southeast1' + PROJECT),
@@ -348,6 +348,7 @@ for (const [kind, cases] of Object.entries(REFUSED)) {
     for (const [command, reason] of cases) {
       assert.match(problemsOf(item(command), 'permit').join('\n'), reason, command);
       assert.match(problemsOf(entry(command), 'register').join('\n'), reason, command);
+      assert.notDeepStrictEqual(problemsOf(item(command, { tool: 'PowerShell' }), 'permit'), [], command);
     }
   });
 }
@@ -428,16 +429,64 @@ test('許可 完了条件5: 結果を渡すプログラムは、決めた形で�
   }
 });
 
-test('許可 完了条件5: 値の中に二重引用符を含むコマンドは、PowerShell では許可も登録もできず、Bash では載せられる', () => {
-  const both = (command, tool) => [problemsOf(item(command, { tool }), 'permit'), problemsOf(entry(command, { tool }), 'register')];
-  for (const command of [READS[8], DESCRIBE + " --format='a\"b'", DESCRIBE + ' --format=\'json" --other "x\'']) {
-    assert.deepStrictEqual(both(command, 'Bash'), [[], []], command);
-    for (const problems of both(command, 'PowerShell')) assert.match(problems.join('\n'), /PowerShell では、値の中に " を含む/, command);
+// 同じコマンドを、許可と登録の両方で確かめた結果。変える操作は登録できないので、登録では、その理由を除いて見る。
+const bothProblems = (command, tool) => [
+  problemsOf(item(command, { tool }), 'permit'),
+  problemsOf(entry(command, { tool }), 'register').filter((text) => !text.startsWith('登録できるのは、')),
+];
+const LOGS = 'gcloud logging read' + PROJECT + ' ';
+const TRAFFIC = 'gcloud run services update-traffic sample-service' + PROJECT + ' --to-revisions=';
+
+test('許可 完了条件5: PowerShell では、書いた語と渡る語が変わりうる形は、許可も登録もできず、Bash の判定は変わらない', () => {
+  // 後ろの真偽は、Bash で載せられるか。
+  const cases = [
+    [DESCRIBE + " --format 'json'--allow-unauthenticated", true], [DESCRIBE + ' --format "json"--log-http', true], [LOGS + "'x'--log-http", true],
+    [DESCRIBE + " --format='json'--log-http", true], [DESCRIBE + " --format=json'x'", true], [DESCRIBE + " --form'at'=json", true],
+    [DESCRIBE + ' --format json,--log-http', true], [TRAFFIC + 'a=1,b=2', true], [LOGS + "'a','b'", true],
+    [LOGS + "'a''b'", true], [LOGS + '"a""b"', true], [LOGS + '\'a\'"b"', true], [LOGS + "''", true], [LOGS + '""', true], [DESCRIBE + " --format=''", false],
+    [READS[8], true], [DESCRIBE + " --format='a\"b'", true], [DESCRIBE + ' --format=\'json" --other "x\'', true],
+    [LOGS + '@sha256:aa', true], [LOGS + '--freshness 1d', true], [LOGS + '1e5', true], [LOGS + '0x10', true], [LOGS + '--limit 020', true], [LOGS + '.5', true], [LOGS + '+5', true],
+    [DESCRIBE + ' -a.b', false], [DESCRIBE + ' -v:1', false],
+  ];
+  for (const [command, isBashOk] of cases) {
+    for (const problems of bothProblems(command, 'PowerShell')) assert.match(problems.join('\n'), /PowerShell で載せてよい語の形ではありません/, command);
+    for (const problems of bothProblems(command, 'Bash')) assert.strictEqual(problems.length === 0, isBashOk, command + '\n' + problems.join('\n'));
   }
-  // PowerShell では、続けて書いた二重引用符が、値の中の1つの二重引用符になる。
-  for (const problems of both(DESCRIBE + ' --format="a""b"', 'PowerShell')) assert.match(problems.join('\n'), /PowerShell では、値の中に " を含む/);
-  // 値を囲むだけの引用符は、どちらでも使える。
-  for (const tool of ['Bash', 'PowerShell']) assert.deepStrictEqual(both(READS[1], tool), [[], []], tool);
+  // 値を囲むだけの引用符と、ふつうの書き方は、どちらの道具でも使える。
+  for (const command of [
+    TRAFFIC + "'sample-service-00001-abc=50,sample-service-00002-def=50'", DESCRIBE + " --format='value(a, b)'", READS[1], DESCRIBE + ' --format json', DESCRIBE + " --format 'json'",
+    LOGS + "'severity >= ERROR'", LOGS + "'severity >= ERROR' --limit 20 --freshness=1d", LOGS + "--freshness '1d'", LOGS + '"a\'b"', DEPLOY + ' -q',
+  ]) {
+    for (const tool of ['Bash', 'PowerShell']) assert.deepStrictEqual(bothProblems(command, tool), [[], []], tool + ': ' + command);
+  }
+});
+
+test('許可 完了条件5: PowerShell では、空白のない値の中の < と > を断り、Bash の判定は変わらない', () => {
+  for (const command of [LOGS + "'severity>=ERROR'", LOGS + '"a<b"', DESCRIBE + " --format='a>b'", DESCRIBE + " --format 'a>b'"]) {
+    for (const problems of bothProblems(command, 'PowerShell')) assert.match(problems.join('\n'), /空白を入れてください.*'severity >= ERROR'/, command);
+    assert.deepStrictEqual(bothProblems(command, 'Bash'), [[], []], command);
+  }
+});
+
+test('許可 完了条件5: gcloud.cmd と gcloud.ps1 は、どちらの道具でも、許可も登録もできない', () => {
+  for (const name of ['gcloud.cmd', 'gcloud.ps1']) {
+    for (const command of [DESCRIBE, DEPLOY, LOGS + "'severity >= ERROR'"]) {
+      for (const tool of ['Bash', 'PowerShell']) {
+        for (const problems of bothProblems(name + command.slice('gcloud'.length), tool)) assert.match(problems.join('\n'), FORM, tool + ': ' + name);
+      }
+    }
+  }
+});
+
+test('許可 完了条件5: PowerShell の語の決まりは、結果を渡す node の側の語にも当たる', (t) => {
+  const { command, files } = putProgram(setUp(t));
+  const problems = (text) => problemsOf(item(text, { tool: 'PowerShell', files }), 'permit').join('\n');
+  const [script, data] = files.map(({ file }) => file);
+  assert.strictEqual(problems(command), '');
+  assert.strictEqual(problems(command.replace(data, "'" + data + "'")), '');
+  for (const text of [command.replace(script, "'" + script + "'--eval"), command.replace(' ' + data, ',' + data), command + " ''", command + ' @sha256:a', command + ' "a""b"']) {
+    assert.match(problems(text), /PowerShell で載せてよい語の形ではありません/, text);
+  }
 });
 
 test('許可 完了条件5: 記録に直接入れても、載せられないものは、照らし合わせのときに確認の画面になる', (t) => {
