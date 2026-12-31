@@ -119,7 +119,8 @@ function makeRepo(t) {
   // HOME と USERPROFILE は、node が利用者のフォルダを求めるときに見るもの（後ろが Windows）。
   const env = { ...process.env, CLAUDE_PROJECT_DIR: main, PATH: bin + path.delimiter + process.env.PATH, HOME: home, USERPROFILE: home };
   const node = (script, args, options) => run(process.execPath, [path.join(main, '.claude', 'hooks', script), ...args], { env, ...options });
-  // hook を1回動かして、{ decision: 'pass' | 'ask' | 'block', reason } を返す。決めたもののほかの終わり方は、誤りにする。
+  // hook を1回動かして、{ decision: 'pass' | 'ask' | 'allow' | 'block', reason } を返す。決めたもののほかの終わり方は、誤りにする。
+  //   allow（確認の画面を出さずに通す）は、Google Cloud の道具の守りだけが返す。
   const hook = (script, input) => {
     const result = node(script, [], { input: typeof input === 'string' ? input : JSON.stringify(input), cwd: main });
     if (result.status === 2 && result.stderr.startsWith('止めました: ')) return { decision: 'block', reason: result.stderr };
@@ -127,8 +128,9 @@ function makeRepo(t) {
     if (result.stdout === '') return { decision: 'pass', reason: '' };
     const said = JSON.parse(result.stdout);
     if (said.decision === 'block') return { decision: 'block', reason: said.reason };
-    assert.strictEqual(said.hookSpecificOutput.permissionDecision, 'ask');
-    return { decision: 'ask', reason: said.hookSpecificOutput.permissionDecisionReason };
+    const { permissionDecision, permissionDecisionReason } = said.hookSpecificOutput;
+    assert.ok(permissionDecision === 'ask' || (permissionDecision === 'allow' && script === 'gcloud-guard.js'), result.stdout);
+    return { decision: permissionDecision, reason: permissionDecisionReason };
   };
 
   const repo = {

@@ -1,7 +1,7 @@
 // 役の確かめを順番に回す仕組みの、相談役が動かすコマンド。
 // 存在理由: 依頼票を作る、回数の上限を延ばす、直さずに通す許可を残すなど、記録を変える操作の入口を1つにするため。
 //   役が動かすことと、決めた形のほかで動かすことは、loop-gate.js が止める。
-//   責任者の許可が要る操作（change、extend、accept、repair、close、search-program）は、loop-gate.js が確認の画面を出す。
+//   責任者の許可が要る操作（change、extend、accept、repair、close、search-program、permit、register）は、loop-gate.js が確認の画面を出す。
 //
 // 使い方（本来の作業フォルダの一番上で、単独で打つ）: node .claude/hooks/loop-cli.js 操作 引数
 //   start 依頼票のファイル          依頼票を確かめて、記録を作る。同じ依頼票の記録があれば、続ける
@@ -15,6 +15,11 @@
 //   repair 番号 [依頼票のファイル]  壊れた記録を別の場所に残して、作り直す。番号の代わりに shared で、作業をまたぐ記録を直す
 //   close 番号 プルリクエスト番号   終わった作業の記録を片付ける。合格したコミットのプルリクエストが、マージ済みのときだけ動く
 //   search-program プログラム [一緒に読むファイル …]   検索のプログラムを登録する
+//   permit 作業の名前 一覧のファイル 指紋   Google Cloud の操作の、作業ごとの許可をまとめて作る（作業の名前は、Issue の番号か短い名前）
+//   register 一覧のファイル 指紋    Google Cloud の見るだけの操作を、プロジェクトに登録する
+//   permits                         今ある許可と登録の、中身、残りの回数、期限を出す
+//   revoke work 作業の名前 | item 登録の番号 | all   許可か登録を取り消す。all は、記録が壊れていても動く
+// 一覧のファイルの形と、載せてよい操作は、loop-permit.js にある。指紋は、一覧のファイルの SHA-256（sha256sum で求める）。
 //
 // 2つの hook が決めたとおりに設定に登録されていないか、hook をすべて止める指定があれば、status のほかは動かない
 // （守りのないまま、回し始めないため）。
@@ -349,6 +354,7 @@ function repairIssue(issue, dir, file) {
   const failures = isWhole ? counted : Math.max(limit, counted);
   const base = fetchBase(ticket);
 
+  dropPermits(issue);
   if (fs.existsSync(dir)) fs.renameSync(dir, brokenPlace(String(issue)));
   addToIssue(issue, 'carries', { failures, limit }); // 途中で止まっても回数が残るように、最初に書く
   addToIssue(issue, 'bases', { commit: base });
@@ -372,6 +378,7 @@ function repairShared() {
       if (ticket === undefined) say('注意: #' + name + ' の依頼票を読めないので、枝との対応を確かめてください。');
       else entries.set(ticket.branch, ticket.issue);
     }
+    dropPermits();
     const place = brokenPlace('shared');
     fs.mkdirSync(place);
     for (const name of [INDEX, 'search-program.json', 'branches', 'agents']) {
@@ -406,7 +413,7 @@ function readPull(number) {
 }
 
 // 終わった作業の記録を片付ける。記録は消さずに、別の場所へ移す。片付けたあとは、同じ番号でも、もう一度 start できる。
-//   順番は、役の結び付けを終わらせる → 一覧から枝を外す → 記録を移す。記録を先に移すと、途中で落ちたときに枝だけが残り、
+//   順番は、許可を取り消す → 役の結び付けを終わらせる → 一覧から枝を外す → 記録を移す。記録を先に移すと、途中で落ちたときに枝だけが残り、
 //   「記録がなくなった」として、ほかの作業の操作も止まり続けるため。この順なら、もう一度 close を打てば続きができる。
 function close([issue, number]) {
   if (!/^[1-9]\d*$/.test(number || '')) stop('プルリクエストの番号を渡してください');
@@ -425,6 +432,7 @@ function close([issue, number]) {
   ].filter(([isGood]) => !isGood).map(([, text]) => text);
   if (wrong.length > 0) stop('#' + state.issue + ' の記録は、片付けられません: ' + wrong.join('。'));
 
+  dropPermits(state.issue);
   const shared = loadShared();
   for (const { finish } of openBindings(state, shared)) finish();
   if (branchList(shared).some((entry) => entry.branch === branch && entry.issue === state.issue)) closeBranch(branch, state.issue);
@@ -451,6 +459,70 @@ function registerSearch(files) {
     program: places[0], files: places.map((file) => ({ file, hash: fingerprint(fs.readFileSync(file)) })),
   });
   say('検索のプログラムを登録しました（中身が変わったら、登録し直すまで「失敗」になります）。');
+}
+
+// ---------------------------------------------------------------
+// まとめて取る許可と、プロジェクトの登録
+// ---------------------------------------------------------------
+
+// 許可の部品。使うときに初めて読み込む（部品が壊れても、ほかの操作を止めないため）。
+function permitParts() {
+  return require('./loop-permit.js');
+}
+
+// 許可か登録を1つ作る。loop-gate.js が画面を出す前に確かめたのと同じことを、書く前にもう一度確かめる
+// （画面を見ている間に、一覧やプログラムの中身が変わることがあるため）。
+function givePermit(kind, { work, file, hash }) {
+  const { readList, addPermit, itemText } = permitParts();
+  const { items, problems } = readList(kind, { work, hash, file: path.resolve(file || '') });
+  if (problems.length > 0) stop('この一覧は、全体を許可していません。理由:\n' + problems.join('\n'));
+  addPermit(kind, items, work);
+  say((kind === 'permit' ? '作業「' + work + '」の許可を作りました（24時間まで）。' : 'プロジェクトに登録しました（取り消すまで）。') + '次のコマンドが、確認の画面を出さずに通ります。');
+  items.forEach((item, n) => say((n + 1) + '. ' + itemText(item)));
+}
+
+function permit([work, file, hash]) {
+  givePermit('permit', { work, file, hash });
+}
+
+function register([file, hash]) {
+  givePermit('register', { file, hash });
+}
+
+// 今ある許可と登録を出す。使えなくなった許可も、取り消すまでは、その理由と一緒に出す。
+function listPermits() {
+  const { currentItems, itemText } = permitParts();
+  const items = currentItems();
+  if (items.length === 0) say('許可も登録もありません。');
+  for (const { kind, work, ref, item, left, until, isUsable } of items) {
+    say(kind === 'register' ? '- 登録の番号: ' + ref + '（取り消すまで）'
+      : '- 作業: ' + work + '  残りの回数: ' + left + '  期限: ' + new Date(until).toLocaleString('ja-JP') + (isUsable ? '' : '（もう使えません）'));
+    say('  ' + itemText(item));
+  }
+}
+
+function revokePermits([what, name]) {
+  const { revoke, revokeAll } = permitParts();
+  if (what === 'all') {
+    say(revokeAll() ? '許可と登録を、すべて取り消しました。' : '許可も登録もありません。');
+    return;
+  }
+  if (!['work', 'item'].includes(what) || name === undefined) stop('取り消すものを、work 作業の名前、item 登録の番号、all のどれかで渡してください');
+  const count = revoke({ [what]: name }); // [what] は、変数の中身を項目の名前にする書き方
+  if (count === 0) stop('当てはまる許可か登録がありません。permits で確かめてください');
+  say(count + '件を取り消しました。');
+}
+
+// 作業の片付けと、記録の作り直しで、許可を取り消す。issue を渡さなければ、登録も含めてすべて。
+//   許可の記録を読めないときは、注意だけを出す（読めない許可は使えないので、片付けや作り直しを止めないため）。
+function dropPermits(issue) {
+  try {
+    const { revoke, revokeAll } = permitParts();
+    const isDropped = issue === undefined ? revokeAll() : revoke({ work: String(issue) }) > 0;
+    if (isDropped) say((issue === undefined ? '許可と登録を、すべて' : '#' + issue + ' の許可を') + '取り消しました。');
+  } catch (e) {
+    say('注意: 許可の記録を取り消せませんでした。revoke all で、すべて取り消してください。');
+  }
 }
 
 // ---------------------------------------------------------------
@@ -527,6 +599,7 @@ function status([issue]) {
 
 const OPERATIONS = {
   start, change, sync, status, ci: rerun, github, extend, accept, repair, close, 'search-program': registerSearch,
+  permit, register, permits: listPermits, revoke: revokePermits,
 };
 
 try {
