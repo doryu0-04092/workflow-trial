@@ -1,6 +1,6 @@
 /*
  * 役割: ログインの受け口の単体のテスト。
- * 存在理由: ログインに成功したときの、ログインの状態と合言葉の作り直しを確かめるため。
+ * 存在理由: ログインに成功したときの、ログインの状態と CSRF トークンの作り直しを確かめるため。
  */
 package com.example.expense.controller;
 
@@ -50,7 +50,7 @@ class AuthControllerTest {
         SecurityContextHolder.clearContext();
     }
 
-    /** 成功したら前の状態を捨て、新しい状態と合言葉を作ることを確かめる。 */
+    /** 成功したら前の状態を捨て、新しい状態と CSRF トークンを作ることを確かめる。 */
     @Test
     void successCreatesNewSessionWithToken() {
         MockHttpSession previous = new MockHttpSession();

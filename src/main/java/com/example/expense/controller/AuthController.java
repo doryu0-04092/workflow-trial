@@ -1,5 +1,5 @@
 /*
- * 役割: ログイン(API-1)、ログアウト(API-2)、自分の確認(API-3)、合言葉の受け取り(API-10)の受け口。
+ * 役割: ログイン(API-1)、ログアウト(API-2)、自分の確認(API-3)、CSRF トークンの受け取り(API-10)の受け口。
  * 存在理由: HTTP の受け渡し(入力の形の確認、サービスの呼び出し、応答の形、ログインの状態の作り直し)をまとめる。
  */
 package com.example.expense.controller;
@@ -50,7 +50,7 @@ public class AuthController {
     /** ログインの情報を、ログインの状態に保存する部品。 */
     private final SecurityContextRepository contexts = new HttpSessionSecurityContextRepository();
 
-    /** ログインのサービス、操作の記録、合言葉の保存先を受け取る。 */
+    /** ログインのサービス、操作の記録、CSRF トークンの保存先を受け取る。 */
     public AuthController(LoginService loginService, OperationLog operationLog, CsrfTokenRepository csrfTokens) {
         this.loginService = loginService;
         this.operationLog = operationLog;
@@ -83,7 +83,7 @@ public class AuthController {
         return ResponseEntity.badRequest().body(ErrorResponse.invalidInput(List.of("loginName", "password")));
     }
 
-    /** ログアウトする。ログインの状態を消す(合言葉も一緒に消える)。 */
+    /** ログアウトする。ログインの状態を消す(CSRF トークンも一緒に消える)。 */
     @PostMapping("/api/logout")
     public ResponseEntity<Void> logout(
             @AuthenticationPrincipal LoginUser user,
@@ -101,13 +101,13 @@ public class AuthController {
         return toResponse(user);
     }
 
-    /** 合言葉を返す。ログインの前なら、ログインの前の状態が作られる。 */
+    /** CSRF トークンを返す。ログインの前なら、ログインの前の状態が作られる。 */
     @GetMapping("/api/csrf-token")
     public CsrfTokenResponse csrfToken(CsrfToken token) {
         return new CsrfTokenResponse(token.getToken(), token.getHeaderName());
     }
 
-    /** 前の状態を引き継がずに、新しいログインの状態と合言葉を作る。 */
+    /** 前の状態を引き継がずに、新しいログインの状態と CSRF トークンを作る。 */
     private void startSession(LoginUser user, HttpServletRequest request, HttpServletResponse response) {
         HttpSession previous = request.getSession(false);
         if (previous != null) {

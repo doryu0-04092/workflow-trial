@@ -59,7 +59,7 @@ public class NotificationService {
 
     private final TransactionOperations transaction;
 
-    /** 知らせの読み書き、メール送信の約束、記録、今の時刻、まとめて確定する単位の部品を受け取る。 */
+    /** 知らせの読み書き、メール送信のインターフェース、記録、今の時刻、まとめて確定する単位の部品を受け取る。 */
     public NotificationService(NotificationRepository notifications, MailSender mailSender,
             OperationLog operationLog, ErrorRecorder errorRecorder, Clock clock,
             TransactionOperations transaction) {

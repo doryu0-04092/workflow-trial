@@ -55,7 +55,7 @@ function assertLoadFailed(page, label) {
   assert.deepStrictEqual(page.requests.filter((request) => request.method !== "GET"), [], label);
 }
 
-test("S-2〜S-5: 開いたときは、合言葉、自分の情報、一覧や詳細を、互いの応答を待たずに送る", async () => {
+test("S-2〜S-5: 開いたときは、CSRF トークン、自分の情報、一覧や詳細を、互いの応答を待たずに送る", async () => {
   for (const screen of SCREENS) {
     const held = {};
     const answers = s.routes(screen.roles);
@@ -140,9 +140,9 @@ test("S-2〜S-5: 失敗と決まったら残りの応答を待たず、あとで
   }
 });
 
-test("S-2〜S-5: 合言葉、自分の情報、一覧や詳細の順に確かめる", async () => {
+test("S-2〜S-5: CSRF トークン、自分の情報、一覧や詳細の順に確かめる", async () => {
   for (const screen of SCREENS) {
-    // 合言葉の失敗は、自分の情報がログインしていないという応答より先に扱う
+    // CSRF トークンの失敗は、自分の情報がログインしていないという応答より先に扱う
     const first = await openedScreen(screen,
       { "GET /api/csrf-token": s.networkFailure(), "GET /api/me": s.error(401, "E-2") });
     assertLoadFailed(first, screen.id);
@@ -310,7 +310,7 @@ test("S-2〜S-5: 保存場所が使えないときも、画面が開き、ログ
   }
 });
 
-test("S-2〜S-5: ログアウトは、合言葉をヘッダーに付けて送り、成功したら印を消して S-1 に移る", async () => {
+test("S-2〜S-5: ログアウトは、CSRF トークンをヘッダーに付けて送り、成功したら印を消して S-1 に移る", async () => {
   for (const screen of SCREENS) {
     const page = await openedScreen(screen);
     page.window.sessionStorage.setItem("expense.flash", "applied:1");
@@ -326,7 +326,7 @@ test("S-2〜S-5: ログアウトは、合言葉をヘッダーに付けて送り
   }
 });
 
-test("S-2〜S-5: 合言葉は読む要求に付けず、URL にも保存場所にも置かない", async () => {
+test("S-2〜S-5: CSRF トークンは読む要求に付けず、URL にも保存場所にも置かない", async () => {
   for (const screen of SCREENS) {
     const page = await openedScreen(screen);
     await page.click(page.button("logout-form"));
@@ -385,7 +385,7 @@ test("S-2〜S-5: ログアウトに失敗したら画面に残り、上部はそ
   }
 });
 
-test("S-2〜S-5: 送信の E-1 は、API-3 で確かめて合言葉を受け取り直し、自動では送り直さない", async () => {
+test("S-2〜S-5: 送信の E-1 は、API-3 で確かめて CSRF トークンを受け取り直し、自動では送り直さない", async () => {
   for (const screen of SCREENS) {
     const page = await openedScreen(screen, { "POST /api/logout": s.error(403, "E-1") });
     const header = page.header();

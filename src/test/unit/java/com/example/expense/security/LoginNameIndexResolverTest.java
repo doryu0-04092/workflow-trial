@@ -40,7 +40,7 @@ class LoginNameIndexResolverTest {
                 resolver.resolveIndexesFor(session(context)));
     }
 
-    /** 値がない、合言葉、ほかの値、認証の情報がないときは、名前は「ない」になることを確かめる。 */
+    /** 値がない、CSRF トークン、ほかの値、認証の情報がないときは、名前は「ない」になることを確かめる。 */
     @Test
     void otherValuesHaveNoName() {
         for (Object value : new Object[] {

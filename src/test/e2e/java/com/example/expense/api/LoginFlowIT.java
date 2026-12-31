@@ -90,7 +90,7 @@ class LoginFlowIT {
     @Autowired
     private UserRepository users;
 
-    /** Cookie と合言葉を覚えて送る。Secure の Cookie は http では自動で送られないので、自分で付ける。 */
+    /** Cookie と CSRF トークンを覚えて送る。Secure の Cookie は http では自動で送られないので、自分で付ける。 */
     private final class Browser {
 
         private final HttpClient client = HttpClient.newHttpClient();
@@ -99,7 +99,7 @@ class LoginFlowIT {
 
         private String token;
 
-        /** 覚えている Cookie と合言葉を付けて送り、返った Cookie を覚える。 */
+        /** 覚えている Cookie と CSRF トークンを付けて送り、返った Cookie を覚える。 */
         private HttpResponse<String> send(String method, String path, String body)
                 throws IOException, InterruptedException {
             HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
@@ -121,7 +121,7 @@ class LoginFlowIT {
             return response;
         }
 
-        /** 本文の送り方と形式を指定して、覚えている Cookie と合言葉(あるとき)を付けて送る。headers は、ほかに足すヘッダー。 */
+        /** 本文の送り方と形式を指定して、覚えている Cookie と CSRF トークン(あるとき)を付けて送る。headers は、ほかに足すヘッダー。 */
         private HttpResponse<String> exchange(String method, String path, HttpRequest.BodyPublisher body,
                 String contentType, Map<String, String> headers) throws IOException, InterruptedException {
             HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
@@ -149,13 +149,13 @@ class LoginFlowIT {
             return send("GET", path, null);
         }
 
-        /** 合言葉を受け取って覚える。 */
+        /** CSRF トークンを受け取って覚える。 */
         private String fetchToken() throws IOException, InterruptedException {
             token = JsonPath.read(get("/api/csrf-token").body(), "$.token");
             return token;
         }
 
-        /** 合言葉を受け取ってから、ログインする。 */
+        /** CSRF トークンを受け取ってから、ログインする。 */
         private HttpResponse<String> login(String name, String password)
                 throws IOException, InterruptedException {
             fetchToken();
@@ -210,7 +210,7 @@ class LoginFlowIT {
         assertEquals(STARTUP_NAME, session.get("principal_name"));
         assertEquals(login.body(), browser.get("/api/me").body());
 
-        // ログインの前の合言葉は使えない
+        // ログインの前の CSRF トークンは使えない
         browser.token = oldToken;
         assertEquals(403, browser.send("POST", "/api/logout", null).statusCode());
         browser.fetchToken();
@@ -270,7 +270,7 @@ class LoginFlowIT {
         assertTrue(SerializedProbe.built());
     }
 
-    /** 合言葉のない送信で、何も変わらないことを確かめる。 */
+    /** CSRF トークンのない送信で、何も変わらないことを確かめる。 */
     @Test
     void requestWithoutTokenChangesNothing() throws Exception {
         String password = TestUsers.newPassword();
@@ -359,7 +359,7 @@ class LoginFlowIT {
         // 部品が用意するログインの画面と、ログアウトの URL は使われない
         assertEquals(401, anonymous.get("/login").statusCode());
         assertEquals(403, loggedIn.get("/logout").statusCode());
-        // ログインしていない人は、合言葉があってもログアウトできない
+        // ログインしていない人は、CSRF トークンがあってもログアウトできない
         anonymous.fetchToken();
         assertEquals(401, anonymous.send("POST", "/api/logout", null).statusCode());
         anonymous.token = null;
@@ -404,7 +404,7 @@ class LoginFlowIT {
         UserAccount second = TestUsers.applicant(TestUsers.uniqueName(), TestUsers.newPassword());
         String json = list(first, second);
         String count = "SELECT COUNT(*) FROM users WHERE login_name = ?";
-        // 表の定義を変える文では、値を差し込みの印で渡せないので、テストが作った名前を文に直接入れる
+        // 表の定義を変える文では、値をプレースホルダーで渡せないので、テストが作った名前を文に直接入れる
         jdbc.execute("ALTER TABLE users ADD CONSTRAINT users_test_reject_name CHECK (login_name <> '"
                 + second.loginName() + "')");
         try {
@@ -471,7 +471,7 @@ class LoginFlowIT {
         }
     }
 
-    /** ログインしていない人、合言葉のない要求、ない URL、GET の本文でも、超えたら E-9 になることを確かめる。 */
+    /** ログインしていない人、CSRF トークンのない要求、ない URL、GET の本文でも、超えたら E-9 になることを確かめる。 */
     @Test
     void oversizedIsRefusedBeforeLoginAndForgeryChecks() throws Exception {
         Browser anonymous = new Browser();
@@ -489,7 +489,7 @@ class LoginFlowIT {
         assertEquals(sessions, allSessions());
     }
 
-    /** E-9 の応答の守りのヘッダーが、ほかのエラーの応答と同じで、暗号化した通信なら HSTS も付くことを確かめる。 */
+    /** E-9 の応答のセキュリティヘッダーが、ほかのエラーの応答と同じで、暗号化した通信なら HSTS も付くことを確かめる。 */
     @Test
     void oversizedResponseHasSameSecurityHeaders() throws Exception {
         for (Map<String, String> forwarded : List.of(Map.<String, String>of(),
@@ -566,7 +566,7 @@ class LoginFlowIT {
         }
     }
 
-    /** 区切りの崩れた本文の 400 にも、ほかの応答と同じ守りのヘッダーがすべて付くことを確かめる。 */
+    /** 区切りの崩れた本文の 400 にも、ほかの応答と同じセキュリティヘッダーがすべて付くことを確かめる。 */
     @Test
     void brokenChunkResponseHasSameSecurityHeaders() throws Exception {
         for (Map<String, String> forwarded : List.of(Map.<String, String>of(),
@@ -613,7 +613,7 @@ class LoginFlowIT {
         String csrf = "_csrf=" + token;
         String form = "application/x-www-form-urlencoded";
         String missing = "/api/applications/999999999/approve";
-        // { URL, 形式, 本文, 合言葉をヘッダーに付けるか, 期待する状態コード }
+        // { URL, 形式, 本文, CSRF トークンをヘッダーに付けるか, 期待する状態コード }
         Object[][] cases = {
             {missing, form, csrf, false, 403},
             {missing, "Application/X-WWW-Form-Urlencoded", csrf, false, 403},

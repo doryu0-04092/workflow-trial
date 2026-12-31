@@ -1,6 +1,6 @@
 /*
  * 役割: E2E テストの「通し」(テスト計画書の T-3)のうち、画面のファイルの配り方の分。本物のサーバーに HTTP で送る。
- * 存在理由: 本物のサーバーでも、画面のファイルの読み込みがログインの状態に触れず、守りのヘッダーが付くことを確かめるため。
+ * 存在理由: 本物のサーバーでも、画面のファイルの読み込みがログインの状態に触れず、セキュリティヘッダーが付くことを確かめるため。
  */
 package com.example.expense.api;
 
@@ -40,7 +40,7 @@ class ScreenFileIT {
 
     private final HttpClient client = HttpClient.newHttpClient();
 
-    /** 画面のファイルの応答に付く、守りのヘッダーの値。 */
+    /** 画面のファイルの応答に付く、セキュリティヘッダーの値。 */
     private static final Map<String, String> SCREEN_HEADERS = Map.of(
             "Cache-Control", "no-cache, no-store, max-age=0, must-revalidate",
             "Pragma", "no-cache",

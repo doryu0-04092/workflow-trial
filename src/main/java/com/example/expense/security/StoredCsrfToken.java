@@ -1,6 +1,6 @@
 /*
- * 役割: ログインの状態に保存する「合言葉」の形。
- * 存在理由: データベースから読んだ値が、部品が作る形の合言葉のときだけ、合言葉を組み立てるため。
+ * 役割: ログインの状態に保存する「CSRF トークン」の形。
+ * 存在理由: データベースから読んだ値が、部品が作る形の CSRF トークンのときだけ、CSRF トークンを組み立てるため。
  * ヘッダーと項目の名前は値に入れず、部品の初めの名前で作る。
  */
 package com.example.expense.security;
@@ -13,9 +13,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * 合言葉の保存の形。
+ * CSRF トークンの保存の形。
  *
- * @param token 合言葉の値(部品が作る、36文字の UUID)
+ * @param token CSRF トークンの値(部品が作る、36文字の UUID)
  */
 record StoredCsrfToken(String token) {
 
@@ -35,7 +35,7 @@ record StoredCsrfToken(String token) {
             Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
 
     /**
-     * ログインの状態に入れようとしている合言葉から作る。名前か値の形が部品の初めのものと違えば空
+     * ログインの状態に入れようとしている CSRF トークンから作る。名前か値の形が部品の初めのものと違えば空
      * (違う形を保存すると、読み戻したときに別の中身になるか、読めなくなるため)。
      */
     static Optional<StoredCsrfToken> from(DefaultCsrfToken token) {
@@ -53,7 +53,7 @@ record StoredCsrfToken(String token) {
         return StoredValues.text(node.get("token")).flatMap(StoredCsrfToken::of);
     }
 
-    /** 合言葉の形のときだけ作る。 */
+    /** CSRF トークンの形のときだけ作る。 */
     private static Optional<StoredCsrfToken> of(String token) {
         return TOKEN.matcher(token).matches() ? Optional.of(new StoredCsrfToken(token)) : Optional.empty();
     }
@@ -64,8 +64,8 @@ record StoredCsrfToken(String token) {
     }
 
     /**
-     * 合言葉を組み立てる。部品の DefaultCsrfToken を使う。この部品は文字にしても値が出ないので、
-     * ほかの部品が中の値を記録に書いても、合言葉は出ない。
+     * CSRF トークンを組み立てる。部品の DefaultCsrfToken を使う。この部品は文字にしても値が出ないので、
+     * ほかの部品が中の値を記録に書いても、CSRF トークンは出ない。
      */
     DefaultCsrfToken toCsrfToken() {
         return new DefaultCsrfToken(HEADER_NAME, PARAMETER_NAME, token);

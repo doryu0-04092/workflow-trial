@@ -59,7 +59,7 @@ class ApplicationFlowIT {
     @Autowired
     private UserRepository users;
 
-    /** Cookie と合言葉を覚えて送る。Secure の Cookie は http では自動で送られないので、自分で付ける。 */
+    /** Cookie と CSRF トークンを覚えて送る。Secure の Cookie は http では自動で送られないので、自分で付ける。 */
     private final class Browser {
 
         private final HttpClient client = HttpClient.newHttpClient();
@@ -72,7 +72,7 @@ class ApplicationFlowIT {
 
         private String name;
 
-        /** 覚えている Cookie と合言葉を付けて送り、返った Cookie を覚える。 */
+        /** 覚えている Cookie と CSRF トークンを付けて送り、返った Cookie を覚える。 */
         private HttpResponse<String> send(String method, String path, String body)
                 throws IOException, InterruptedException {
             HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
@@ -104,13 +104,13 @@ class ApplicationFlowIT {
             return send("POST", "/api/applications", json);
         }
 
-        /** 合言葉を受け取って覚える。 */
+        /** CSRF トークンを受け取って覚える。 */
         private void fetchToken() throws IOException, InterruptedException {
             token = JsonPath.read(get("/api/csrf-token").body(), "$.token");
         }
     }
 
-    /** 役割を指定した人を入れて、ログインし、合言葉を受け取る。 */
+    /** 役割を指定した人を入れて、ログインし、CSRF トークンを受け取る。 */
     private Browser person(boolean applicant, boolean approver) throws Exception {
         Browser browser = new Browser();
         browser.name = TestUsers.uniqueName();
@@ -380,7 +380,7 @@ class ApplicationFlowIT {
                 "SELECT COUNT(*) FROM notifications WHERE application_id = ?", Integer.class, id));
     }
 
-    /** 承認と却下の入口でも、偽の送信とログインしていない人を、この順に拒み、行が変わらないことを確かめる。 */
+    /** 承認と却下の入口でも、CSRF とログインしていない人を、この順に拒み、行が変わらないことを確かめる。 */
     @Test
     void forgedAndAnonymousDecisionsChangeNothing(CapturedOutput output) throws Exception {
         Browser me = person(true, false);
@@ -447,7 +447,7 @@ class ApplicationFlowIT {
         return json + " ".repeat(bytes - json.getBytes(StandardCharsets.UTF_8).length);
     }
 
-    /** 覚えている Cookie と合言葉を付けて POST を送る。chunked が真なら、大きさを知らせずに分割して送る。 */
+    /** 覚えている Cookie と CSRF トークンを付けて POST を送る。chunked が真なら、大きさを知らせずに分割して送る。 */
     private HttpResponse<String> post(Browser browser, String path, String body, boolean chunked)
             throws IOException, InterruptedException {
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);

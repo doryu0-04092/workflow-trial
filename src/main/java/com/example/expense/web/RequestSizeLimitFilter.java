@@ -1,6 +1,6 @@
 /*
  * 役割: 要求の本文の大きさに上限を掛け、超えた要求を、全部読み込む前に E-9 で断る。
- * 存在理由: 大きな本文を読み込むと、メモリーを使いすぎる恐れがあるため。ログインの状態と合言葉の確かめより前で断るので、
+ * 存在理由: 大きな本文を読み込むと、メモリーを使いすぎる恐れがあるため。ログインの状態と CSRF トークンの確かめより前で断るので、
  * 断る要求ではログインの状態を読まず、作らず、データベースを使わない。
  */
 package com.example.expense.web;
@@ -35,7 +35,7 @@ public class RequestSizeLimitFilter extends OncePerRequestFilter {
     static final int MAX_BODY_BYTES = 5120;
 
     /**
-     * ここで返す応答は Spring Security を通らないので、守りのヘッダーを自分で付ける。
+     * ここで返す応答は Spring Security を通らないので、セキュリティヘッダーを自分で付ける。
      * Spring Security が使うものと同じ書く部品を、初めの値のまま使う。HSTS の部品は、暗号化した通信
      * (要求の isSecure が真)のときだけ書く。
      */
@@ -102,7 +102,7 @@ public class RequestSizeLimitFilter extends OncePerRequestFilter {
         writer.write(response, HttpServletResponse.SC_REQUEST_ENTITY_TOO_LARGE, ErrorResponse.TOO_LARGE);
     }
 
-    /** 守りのヘッダーを付ける。 */
+    /** セキュリティヘッダーを付ける。 */
     private void writeSecurityHeaders(HttpServletRequest request, HttpServletResponse response) {
         securityHeaders.forEach(header -> header.writeHeaders(request, response));
     }

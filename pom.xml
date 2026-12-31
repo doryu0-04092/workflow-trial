@@ -45,7 +45,7 @@
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-jdbc</artifactId>
     </dependency>
-    <!-- 認証と認可、偽の送信の防止、守りのヘッダー -->
+    <!-- 認証と認可、CSRF の防止、セキュリティヘッダー -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-security</artifactId>

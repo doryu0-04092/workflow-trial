@@ -75,7 +75,7 @@ abstract class ScreenTestSupport {
     /** 送られた要求(順)。 */
     final List<Request> requests = new CopyOnWriteArrayList<>();
 
-    /** 画面のプログラムの例外、守りの指定の違反、ブラウザーの確認の表示。あってはならない。 */
+    /** 画面のプログラムの例外、CSP(Content-Security-Policy)の指定の違反、ブラウザーの確認の表示。あってはならない。 */
     final List<String> problems = new CopyOnWriteArrayList<>();
 
     /** テストで使う人。 */
@@ -230,7 +230,7 @@ abstract class ScreenTestSupport {
                 .filter(request -> request.method().equals("POST") && request.url().endsWith(pathEnd)).count();
     }
 
-    /** 次の1回の要求の合言葉を、違う値にする(サーバーが E-1 を返す)。 */
+    /** 次の1回の要求の CSRF トークンを、違う値にする(サーバーが E-1 を返す)。 */
     void breakTokenOnce(String urlGlob) {
         page.route(urlGlob, route -> {
             Map<String, String> headers = new java.util.HashMap<>(route.request().headers());

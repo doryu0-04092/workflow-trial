@@ -50,7 +50,7 @@ class SessionFormIntegrationTest {
     /** ログインした人の値の名前。 */
     private static final String CONTEXT = "SPRING_SECURITY_CONTEXT";
 
-    /** 合言葉の値の名前。 */
+    /** CSRF トークンの値の名前。 */
     private static final String CSRF = "org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository.CSRF_TOKEN";
 
     private static final String UNREADABLE = "操作=ログインの状態を読めなかった 利用する人=番号なし(読めない)";
@@ -71,7 +71,7 @@ class SessionFormIntegrationTest {
     private record LoggedIn(String name, String password, ApiClient client) {
     }
 
-    /** 新しい申請者を入れて、ログインし、合言葉を受け取る。 */
+    /** 新しい申請者を入れて、ログインし、CSRF トークンを受け取る。 */
     private LoggedIn loggedIn() throws Exception {
         String name = TestUsers.uniqueName();
         String password = TestUsers.newPassword();
@@ -111,7 +111,7 @@ class SessionFormIntegrationTest {
         assertEquals(Set.of("code", "message"), JsonPath.<Map<String, Object>>read(body, "$").keySet());
     }
 
-    /** 同じ Cookie のまま、合言葉を受け取り直してログインし直すと、ふつうに使えることを確かめる。 */
+    /** 同じ Cookie のまま、CSRF トークンを受け取り直してログインし直すと、ふつうに使えることを確かめる。 */
     private void assertCanLoginAgain(LoggedIn person) throws Exception {
         ApiClient client = person.client();
         String cookie = client.session.getValue();
@@ -174,7 +174,7 @@ class SessionFormIntegrationTest {
         assertTrue(SerializedProbe.built());
     }
 
-    /** 合言葉の値を直列化した部品に書き換えても、組み立てず、合言葉が違うときと同じになることを確かめる。 */
+    /** CSRF トークンの値を直列化した部品に書き換えても、組み立てず、CSRF トークンが違うときと同じになることを確かめる。 */
     @Test
     void serializedPartInTokenValueIsNotBuilt() throws Exception {
         LoggedIn person = loggedIn();
@@ -225,7 +225,7 @@ class SessionFormIntegrationTest {
         }
     }
 
-    /** ログインした人の値と合言葉の値を入れ替えても、どちらとしても通らないことを確かめる。 */
+    /** ログインした人の値と CSRF トークンの値を入れ替えても、どちらとしても通らないことを確かめる。 */
     @Test
     void swappedValuesAreNotAccepted(CapturedOutput output) throws Exception {
         LoggedIn person = loggedIn();
@@ -251,7 +251,7 @@ class SessionFormIntegrationTest {
         assertCanLoginAgain(person);
     }
 
-    /** 入れ替わった値のままで、先に合言葉を受け取っても失敗せず、ログインし直せることを確かめる。 */
+    /** 入れ替わった値のままで、先に CSRF トークンを受け取っても失敗せず、ログインし直せることを確かめる。 */
     @Test
     void tokenCanBeFetchedRightAfterSwap() throws Exception {
         LoggedIn person = loggedIn();
@@ -267,7 +267,7 @@ class SessionFormIntegrationTest {
     @Test
     @SuppressWarnings({"unchecked", "rawtypes"})
     void otherValuesAreNotSaved() throws Exception {
-        // 部品の中の状態の型は外から使えないので、約束の型にして呼ぶ
+        // 部品の中の状態の型は外から使えないので、インターフェースの型にして呼ぶ
         SessionRepository<Session> repository = (SessionRepository) sessions;
         Session created = repository.createSession();
         created.setAttribute("other", "secret-value");

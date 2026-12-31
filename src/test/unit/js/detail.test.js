@@ -57,7 +57,7 @@ async function decide(page, action) {
   await page.click("confirm-ok");
 }
 
-test("S-5: 申請者の役割がある人は、役割が分かってから自分の一覧を呼び、合言葉と詳細の応答は待たない", async () => {
+test("S-5: 申請者の役割がある人は、役割が分かってから自分の一覧を呼び、CSRF トークンと詳細の応答は待たない", async () => {
   const csrf = s.hold();
   const me = s.hold();
   const detail = s.hold();
@@ -223,7 +223,7 @@ test("S-5: 承認と却下の前に、申請の中身を出して「やめる」
   assert.strictEqual(page.requests.filter((request) => request.method === "POST").length, 0);
 });
 
-test("S-5: 承認と却下は、合言葉を付けて送り、成功したら印を残して申請中の一覧に移る", async () => {
+test("S-5: 承認と却下は、CSRF トークンを付けて送り、成功したら印を残して申請中の一覧に移る", async () => {
   const cases = [
     { action: "approve", key: APPROVE, flash: "approved:3" },
     { action: "reject", key: REJECT, flash: "rejected:3" }
@@ -315,7 +315,7 @@ test("S-5: 承認と却下を送れなかったときは決まった文を出し
   }
 });
 
-test("S-5: 承認と却下の E-2 は S-1 に移り、E-1 は合言葉を受け取り直して送り直しを促す", async () => {
+test("S-5: 承認と却下の E-2 は S-1 に移り、E-1 は CSRF トークンを受け取り直して送り直しを促す", async () => {
   for (const [action, key] of [["approve", APPROVE], ["reject", REJECT]]) {
     const expired = await openedDetail(APPROVER, { [key]: s.error(401, "E-2") });
     await decide(expired, action);

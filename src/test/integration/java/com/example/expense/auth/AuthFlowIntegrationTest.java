@@ -1,6 +1,6 @@
 /*
  * 役割: ログインに関わる API を、受け口、守りの設定、サービス、H2 のデータベースまでつないで確かめる(T-1b)。
- * 存在理由: 仕様の順と形でエラーが返ること、ログインの状態と合言葉の扱い、記録に出してはいけない値を確かめるため。
+ * 存在理由: 仕様の順と形でエラーが返ること、ログインの状態と CSRF トークンの扱い、記録に出してはいけない値を確かめるため。
  */
 package com.example.expense.auth;
 
@@ -35,7 +35,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-/** ログイン、ログアウト、自分の確認、合言葉の流れ。 */
+/** ログイン、ログアウト、自分の確認、CSRF トークンの流れ。 */
 @UseFakeMail
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -82,7 +82,7 @@ class AuthFlowIntegrationTest {
         return JsonPath.<java.util.Map<String, Object>>read(body(result), "$").keySet();
     }
 
-    /** ログイン、自分の確認、ログアウトの順に通り、ログアウトの後は前の状態と合言葉が使えないことを確かめる。 */
+    /** ログイン、自分の確認、ログアウトの順に通り、ログアウトの後は前の状態と CSRF トークンが使えないことを確かめる。 */
     @Test
     void loginMeLogout() throws Exception {
         String password = TestUsers.newPassword();
@@ -112,7 +112,7 @@ class AuthFlowIntegrationTest {
         assertNotEquals(oldToken, client.fetchToken());
     }
 
-    /** 合言葉の応答が合言葉とヘッダーの名前だけを持ち、ログインの前の状態ができることを確かめる。 */
+    /** CSRF トークンの応答が CSRF トークンとヘッダーの名前だけを持ち、ログインの前の状態ができることを確かめる。 */
     @Test
     void csrfTokenResponseHasTokenAndHeaderName() throws Exception {
         ApiClient client = new ApiClient(mockMvc);
@@ -125,7 +125,7 @@ class AuthFlowIntegrationTest {
         assertTrue(client.session != null);
     }
 
-    /** ログインで状態と合言葉が作り直され、前のものが使えないことを確かめる。 */
+    /** ログインで状態と CSRF トークンが作り直され、前のものが使えないことを確かめる。 */
     @Test
     void loginRecreatesSessionAndToken() throws Exception {
         String password = TestUsers.newPassword();
@@ -138,7 +138,7 @@ class AuthFlowIntegrationTest {
                 .content("{\"loginName\":\"" + name + "\",\"password\":\"" + password + "\"}"));
 
         assertNotEquals(beforeSession.getValue(), client.session.getValue());
-        // 前の合言葉は使えない
+        // 前の CSRF トークンは使えない
         client.token = before;
         assertEquals(403, status(client.send(client.postWithToken("/api/logout"))));
         client.fetchToken();
@@ -171,7 +171,7 @@ class AuthFlowIntegrationTest {
         assertEquals(401, status(client.send(get("/api/me"))));
     }
 
-    /** ログインしたままログインに失敗しても、今の状態と合言葉が残ることを確かめる。 */
+    /** ログインしたままログインに失敗しても、今の状態と CSRF トークンが残ることを確かめる。 */
     @Test
     void failedLoginWhileLoggedInKeepsState() throws Exception {
         String password = TestUsers.newPassword();
@@ -322,7 +322,7 @@ class AuthFlowIntegrationTest {
         }
     }
 
-    /** 合言葉がないか違う送信は E-1 で拒み、何も変えないことを確かめる。 */
+    /** CSRF トークンがないか違う送信は E-1 で拒み、何も変えないことを確かめる。 */
     @Test
     void missingOrWrongTokenIsRejectedWithoutChange() throws Exception {
         String password = TestUsers.newPassword();
@@ -347,7 +347,7 @@ class AuthFlowIntegrationTest {
         assertEquals(200, status(client.send(get("/api/me"))));
     }
 
-    /** 合言葉の確かめが、ログインの確かめより先であることを確かめる。 */
+    /** CSRF トークンの確かめが、ログインの確かめより先であることを確かめる。 */
     @Test
     void forgedCheckComesBeforeLoginCheck() throws Exception {
         ApiClient client = new ApiClient(mockMvc);
@@ -390,7 +390,7 @@ class AuthFlowIntegrationTest {
         }
     }
 
-    /** 守りのヘッダーが付き、ほかのサイトからの読み取りを許さないことを確かめる。 */
+    /** セキュリティヘッダーが付き、ほかのサイトからの読み取りを許さないことを確かめる。 */
     @Test
     void securityHeadersAndNoCors() throws Exception {
         MvcResult result = mockMvc.perform(get("/api/csrf-token").secure(true)

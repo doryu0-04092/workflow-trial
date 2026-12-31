@@ -43,7 +43,7 @@ public class SecurityErrorHandlers implements AuthenticationEntryPoint, AccessDe
     }
 
     /**
-     * 合言葉がないか違う(E-1)、ログインしている人の役割が足りない(E-3)、
+     * CSRF トークンがないか違う(E-1)、ログインしている人の役割が足りない(E-3)、
      * または、ログインしている人が挙げていない入口に来た(403 だけを返す)。
      */
     @Override

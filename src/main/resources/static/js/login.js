@@ -10,7 +10,7 @@
   const button = form.querySelector("button");
   let sending = false;
 
-  // E-1 は、ログインの状態を確かめずに、合言葉を受け取り直す
+  // E-1 は、ログインの状態を確かめずに、CSRF トークンを受け取り直す
   async function handleError(result) {
     if (app.isError(result, 403, "E-1")) {
       if (await app.fetchToken()) {
