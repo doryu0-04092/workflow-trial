@@ -66,7 +66,7 @@ const CHANGE_FLAGS = { ...READ_FLAGS, '--quiet': null, '-q': null };
 const SERVICE_FLAGS = {
   ...CHANGE_FLAGS, ...REGION, '--image': IMAGE,
   '--min': COUNT, '--max': COUNT, '--min-instances': COUNT, '--max-instances': COUNT, '--scaling': /^(?:auto|\d+)$/,
-  '--memory': SIZE, '--cpu': CPU, '--cpu-throttling': null, '--no-cpu-throttling': null, '--timeout': TIME, '--concurrency': COUNT,
+  '--memory': SIZE, '--cpu': CPU, '--cpu-throttling': null, '--no-cpu-throttling': null, '--timeout': TIME,
 };
 
 // steps: グループと動詞の並び。flags: 使ってよい指定。needs: なければ断る指定。
@@ -84,12 +84,9 @@ const OPERATIONS = [
   // --wait と --execute-now は、更新のあとにそのまま実行するので、載せない。
   {
     steps: 'run jobs update',
-    flags: {
-      ...CHANGE_FLAGS, ...REGION, '--image': IMAGE, '--memory': SIZE, '--cpu': CPU,
-      '--task-timeout': TIME, '--tasks': COUNT, '--parallelism': COUNT, '--max-retries': COUNT,
-    },
+    flags: { ...CHANGE_FLAGS, ...REGION, '--image': IMAGE, '--memory': SIZE, '--cpu': CPU, '--task-timeout': TIME },
   },
-  { steps: 'run jobs execute', flags: { ...CHANGE_FLAGS, ...REGION, '--wait': null, '--task-timeout': TIME, '--tasks': COUNT } },
+  { steps: 'run jobs execute', flags: { ...CHANGE_FLAGS, ...REGION, '--wait': null, '--task-timeout': TIME } },
   ...['scheduler jobs run', 'scheduler jobs pause', 'scheduler jobs resume']
     .map((steps) => ({ steps, flags: { ...CHANGE_FLAGS, ...LOCATION } })),
   { steps: 'artifacts repositories create', flags: { ...CHANGE_FLAGS, ...LOCATION, '--repository-format': /^[a-z]+$/ } },

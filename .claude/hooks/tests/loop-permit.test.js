@@ -268,17 +268,25 @@ test('許可 完了条件4: 変える操作と、結果をプログラムに渡�
 
 test('許可 完了条件5: 載せてよいと決めた変える操作は、決めた指定を付けて載せられる', () => {
   const size = ' --memory=512Mi --cpu=1 --quiet --format=json';
-  const service = size + ' --min=0 --max=2 --min-instances=0 --max-instances=2 --scaling=auto --no-cpu-throttling --timeout=300s --concurrency=80';
+  const service = size + ' --min=0 --max=2 --min-instances=0 --max-instances=2 --scaling=auto --no-cpu-throttling --timeout=300s';
   for (const command of [
     DEPLOY + service, DEPLOY.replace('--image=', '--image '),
     'gcloud run services update sample-service --region=asia-southeast1' + PROJECT + service,
     'gcloud run services update-traffic sample-service --region=asia-southeast1 --to-revisions="sample-service-00001-abc=50,sample-service-00002-def=50" -q' + PROJECT,
-    'gcloud run jobs update sample-job --region=asia-southeast1 --image=' + APP + DIGEST + size + ' --task-timeout=10m --tasks=1 --parallelism=1 --max-retries=0' + PROJECT,
-    EXECUTE + ' --task-timeout=10m --tasks=1',
+    'gcloud run jobs update sample-job --region=asia-southeast1 --image=' + APP + DIGEST + size + ' --task-timeout=10m' + PROJECT,
+    EXECUTE + ' --task-timeout=10m',
     ...['run', 'pause', 'resume'].map((verb) => 'gcloud scheduler jobs ' + verb + ' sample-schedule --location=asia-southeast1' + PROJECT),
     'gcloud artifacts repositories create sample-repo --location=asia-southeast1 --repository-format=docker' + PROJECT,
   ]) {
     for (const tool of ['Bash', 'PowerShell']) assert.deepStrictEqual(problemsOf(item(command, { tool }), 'permit'), [], command);
+  }
+});
+
+test('許可 完了条件5: 同時に受ける数、やり直しの回数、タスクの数、並べて動かす数の指定は、どの操作でも載せられない', () => {
+  for (const command of [DEPLOY, 'gcloud run services update sample-service' + PROJECT, 'gcloud run jobs update sample-job' + PROJECT, EXECUTE]) {
+    for (const flag of ['--concurrency', '--max-retries', '--tasks', '--parallelism']) {
+      assert.deepStrictEqual(problemsOf(item(command + ' ' + flag + '=1'), 'permit'), ['この操作に載せてよい指定の一覧にない指定です: ' + flag], command);
+    }
   }
 });
 
