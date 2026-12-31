@@ -80,7 +80,10 @@ class ContentScreenIT extends ScreenTestSupport {
         logout();
     }
 
-    /** 一覧と詳細に決めた項目が出て、自分の申請は一覧 S-4 に出ないことを確かめる。 */
+    /**
+     * 一覧と詳細に決めた項目が出て、自分の申請は一覧 S-4 に出ないことを確かめる。
+     * 申請した日時は日本時間で出て、残っていない申請では「記録なし」になる。
+     */
     @Test
     void listsAndDetailShowDecidedItems() {
         Person both = person(true, true);
@@ -90,26 +93,36 @@ class ContentScreenIT extends ScreenTestSupport {
         handle(done, approver, "APPROVED");
         long waiting = application(both, 1, "待ち");
         long others = application(other, 3480, "本の代金");
+        setAppliedAt(done);
+        setAppliedAt(others);
+        long old = application(other, 500, "前の版の分");
 
         login(both);
         assertThat(page.locator("#rows tr")).hasCount(2);
         assertThat(page.locator("#rows tr").first().locator("td")).hasText(new String[] {
-            "" + done, "1,000,000円", "1行目\n  2行目", "承認済み", approver.displayName(), "2030-01-02 12:04"});
+            "" + done, "1,000,000円", "1行目\n  2行目", "2030-01-02 00:00", "承認済み", approver.displayName(),
+            "2030-01-02 12:04"});
         assertThat(page.locator("#rows tr").nth(1).locator("td")).hasText(
-                new String[] {"" + waiting, "1円", "待ち", "申請中", "", ""});
+                new String[] {"" + waiting, "1円", "待ち", "記録なし", "申請中", "", ""});
         assertEquals("1行目\n  2行目",
                 page.locator("#rows tr").first().locator("td[data-field=content]").innerText());
         open(PENDING);
-        assertThat(page.locator("#rows tr")).hasCount(1);
-        assertThat(page.locator("#rows td")).hasText(
-                new String[] {"" + others, other.displayName(), "3,480円", "本の代金"});
+        assertThat(page.locator("#rows tr")).hasCount(2);
+        assertThat(page.locator("#rows tr").first().locator("td")).hasText(
+                new String[] {"" + others, other.displayName(), "3,480円", "本の代金", "2030-01-02 00:00"});
+        assertThat(page.locator("#rows tr").nth(1).locator("td")).hasText(
+                new String[] {"" + old, other.displayName(), "500円", "前の版の分", "記録なし"});
         open(DETAIL + others);
+        assertThat(page.locator("#detail td:visible")).hasText(new String[] {
+            "" + others, other.displayName(), "3,480円", "本の代金", "2030-01-02 00:00", "申請中"});
+        assertThat(page.locator("#actions")).isVisible();
+        open(DETAIL + old);
         assertThat(page.locator("#detail td:visible")).hasText(
-                new String[] {"" + others, other.displayName(), "3,480円", "本の代金", "申請中"});
+                new String[] {"" + old, other.displayName(), "500円", "前の版の分", "記録なし", "申請中"});
         assertThat(page.locator("#actions")).isVisible();
         open(DETAIL + waiting);
         assertThat(page.locator("#detail td:visible")).hasText(
-                new String[] {"" + waiting, both.displayName(), "1円", "待ち", "申請中", "", ""});
+                new String[] {"" + waiting, both.displayName(), "1円", "待ち", "記録なし", "申請中", "", ""});
     }
 
     /** 確かめの表示は、申請の中身を出して「やめる」が選ばれ、やめると何も送らないことを確かめる。 */
@@ -164,7 +177,7 @@ class ContentScreenIT extends ScreenTestSupport {
         login(applicant);
 
         assertThat(page.getByRole(AriaRole.ROW)).hasCount(2);
-        assertThat(page.getByRole(AriaRole.CELL)).hasCount(6);
+        assertThat(page.getByRole(AriaRole.CELL)).hasCount(7);
         assertEquals(true, page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth"));
     }
 }

@@ -206,6 +206,19 @@ test("S-2〜S-5: 開いたときの読み込みに失敗したら、読み込み
   }
 });
 
+test("S-2、S-4、S-5: 申請した日時の項目がないか、日時として読めない応答は、読み込みの失敗にする", async () => {
+  // 項目がない形(undefined の項目は JSON にすると消える)、数、日時として読めない文字
+  const broken = [undefined, 0, "", "yesterday"];
+  for (const screen of SCREENS.filter((one) => one.content !== null)) {
+    for (const value of broken) {
+      const item = s.item(3, { appliedAt: value });
+      const body = screen.id === "S-5" ? item : [item];
+      const page = await openedScreen(screen, { [screen.content]: s.reply(200, body) });
+      assertLoadFailed(page, screen.id + " " + JSON.stringify(body));
+    }
+  }
+});
+
 test("S-2〜S-5: 上部は、表示の名前と役割、ホーム、役割で使える一覧、ログアウトの順に出る", async () => {
   const cases = [
     { roles: APPLICANT, names: "申請者", links: LINKS.APPLICANT, home: "/s2-my-applications.html",

@@ -87,7 +87,7 @@ test("S-5: 承認者が他人の申請を開くと、中身と、承認と却下
   for (const roles of [APPROVER, BOTH]) {
     const page = await openedDetail(roles, { [MINE]: s.reply(200, [s.item(4)]) });
 
-    assert.deepStrictEqual(fields(page), ["3", "鈴木", "100円", "電車", "申請中"]);
+    assert.deepStrictEqual(fields(page), ["3", "鈴木", "100円", "電車", "2026-12-20 09:00", "申請中"]);
     assert.strictEqual(page.visible("actions"), true);
     assert.strictEqual(page.visible("back-pending"), true);
     assert.strictEqual(page.visible("back-mine"), false);
@@ -102,7 +102,7 @@ test("S-5: 自分の申請かは一覧の番号で見分け、承認と却下を
   for (const roles of [APPLICANT, BOTH]) {
     const page = await openedDetail(roles, { [MINE]: s.reply(200, [s.item(3)]) });
 
-    assert.deepStrictEqual(fields(page), ["3", "鈴木", "100円", "電車", "申請中", "", ""]);
+    assert.deepStrictEqual(fields(page), ["3", "鈴木", "100円", "電車", "2026-12-20 09:00", "申請中", "", ""]);
     assert.strictEqual(page.visible("actions"), false);
     assert.strictEqual(page.visible("back-mine"), true);
     assert.strictEqual(page.visible("back-pending"), false);
@@ -111,8 +111,24 @@ test("S-5: 自分の申請かは一覧の番号で見分け、承認と却下を
   }
   const handled = s.item(3, { status: "APPROVED", handledByName: "佐藤", handledAt: "2026-12-27T15:30:00Z" });
   const page = await openedDetail(APPLICANT, { [MINE]: s.reply(200, [handled]), [DETAIL]: s.reply(200, handled) });
-  assert.deepStrictEqual(fields(page), ["3", "鈴木", "100円", "電車", "承認済み", "佐藤", "2026-12-28 00:30"]);
+  assert.deepStrictEqual(fields(page),
+    ["3", "鈴木", "100円", "電車", "2026-12-20 09:00", "承認済み", "佐藤", "2026-12-28 00:30"]);
   assert.strictEqual(page.visible("actions"), false);
+});
+
+test("S-5: 申請した日時が残っていない申請は「記録なし」と出し、承認も却下もできる", async () => {
+  const old = s.item(3, { appliedAt: null });
+  for (const [action, key] of [["approve", APPROVE], ["reject", REJECT]]) {
+    const page = await openedDetail(APPROVER, { [DETAIL]: s.reply(200, old) });
+    assert.deepStrictEqual(fields(page), ["3", "鈴木", "100円", "電車", "記録なし", "申請中"]);
+
+    await decide(page, action);
+
+    assert.strictEqual(page.sent(key).length, 1, action);
+    assert.deepStrictEqual(page.moves, ["assign /s4-pending.html"], action);
+  }
+  const mine = await openedDetail(APPLICANT, { [MINE]: s.reply(200, [old]), [DETAIL]: s.reply(200, old) });
+  assert.deepStrictEqual(fields(mine), ["3", "鈴木", "100円", "電車", "記録なし", "申請中", "", ""]);
 });
 
 test("S-5: 自分の一覧にない申請でも、承認者の役割がないか、申請中でなければ、承認と却下を出さない", async () => {
@@ -131,6 +147,9 @@ test("S-5: 申請者の名前と内容は、詳細でも確かめの表示でも
   await page.click(page.button("approve-form"));
 
   assert.deepStrictEqual(fields(page).slice(1, 4), ["<b>x</b>", "100円", content]);
+  // 確かめの表示に出すのは、番号、申請者、金額、内容だけ(申請した日時は出さない)
+  assert.strictEqual(page.byId("confirm").textContent.includes("申請した日時"), false);
+  assert.strictEqual(page.byId("confirm").textContent.includes("2026-12-20"), false);
   assert.strictEqual(page.text("confirm-applicant"), "<b>x</b>");
   assert.strictEqual(page.text("confirm-content"), content);
   assert.strictEqual(page.document.querySelector("main script, main img, main b"), null);

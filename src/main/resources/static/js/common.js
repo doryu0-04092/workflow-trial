@@ -12,6 +12,7 @@
 
   const ROLE_NAMES = { APPLICANT: "申請者", APPROVER: "承認者" };
   const STATUS_NAMES = { PENDING: "申請中", APPROVED: "承認済み", REJECTED: "却下" };
+  const NO_RECORD = "記録なし";
 
   /* E-7 の欄ごとの文 */
   const FIELD_MESSAGES = {
@@ -116,14 +117,19 @@
         && data.roles.every(function (role) { return has(ROLE_NAMES, role); });
   }
 
+  // 日時の項目は、null か、日時として読める文字
+  function isDateTimeOrNull(value) {
+    return value === null || (typeof value === "string" && !Number.isNaN(Date.parse(value)));
+  }
+
   function isHandled(data) {
     return (data.handledByName === null || typeof data.handledByName === "string")
-        && (data.handledAt === null
-            || (typeof data.handledAt === "string" && !Number.isNaN(Date.parse(data.handledAt))));
+        && isDateTimeOrNull(data.handledAt);
   }
 
   function isItem(data) {
-    return isObject(data) && isNumber(data.id) && isNumber(data.amount) && typeof data.content === "string";
+    return isObject(data) && isNumber(data.id) && isNumber(data.amount) && typeof data.content === "string"
+        && isDateTimeOrNull(data.appliedAt);
   }
 
   function isMine(data) {
@@ -420,6 +426,9 @@
       cell.textContent = formatAmount(value);
     } else if (field === "handledAt") {
       cell.textContent = value === null ? "" : formatDateTime(value);
+    } else if (field === "appliedAt") {
+      // 申請した日時がないのは、日時を残す前の版が受け付けた申請。空欄にせず、残っていないことを出す
+      cell.textContent = value === null ? NO_RECORD : formatDateTime(value);
     } else {
       cell.textContent = value === null ? "" : String(value);
     }

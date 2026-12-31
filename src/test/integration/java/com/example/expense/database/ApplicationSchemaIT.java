@@ -5,6 +5,7 @@
 package com.example.expense.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.example.expense.domain.InputRules;
@@ -121,6 +122,24 @@ class ApplicationSchemaIT {
             assertRejected("23514", userId, 1, "a", status, userId, null);
             assertRejected("23514", userId, 1, "a", status, null, OffsetDateTime.now());
             assertRejected("23503", userId, 1, "a", status, -1L, OffsetDateTime.now());
+        }
+    }
+
+    /**
+     * 申請した日時は、指定せずに入れられて、空のままになる(初めの値がない)ことを確かめる。
+     * 前の版のアプリは、この列を指定せずに行を入れる。
+     */
+    @Test
+    void appliedAtCanBeOmittedAndStaysEmpty() throws SQLException {
+        insert(application());
+
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT applied_at FROM applications WHERE applicant_id = ?")) {
+            statement.setLong(1, userId);
+            try (ResultSet rows = statement.executeQuery()) {
+                rows.next();
+                assertNull(rows.getObject(1));
+            }
         }
     }
 

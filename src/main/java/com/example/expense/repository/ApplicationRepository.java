@@ -22,8 +22,8 @@ public interface ApplicationRepository {
 
     /** 申請中の申請を1件入れる。振られた番号は、引数の id に書き込まれる。入れた件数を返す。 */
     @Insert("""
-            INSERT INTO applications (applicant_id, amount, content, status)
-            VALUES (#{applicantId}, #{amount}, #{content}, 'PENDING')
+            INSERT INTO applications (applicant_id, amount, content, status, applied_at)
+            VALUES (#{applicantId}, #{amount}, #{content}, 'PENDING', #{appliedAt})
             """)
     // useGeneratedKeys は、データベースが振った番号(id の列)を、引数に書き戻す指定
     @Options(useGeneratedKeys = true, keyProperty = "id", keyColumn = "id")
@@ -32,7 +32,7 @@ public interface ApplicationRepository {
     /** その申請者の申請を、番号の大きい順に読む。 */
     @Select("""
             SELECT a.id, u.display_name AS applicant_name, a.amount, a.content, a.status,
-                   h.display_name AS handled_by_name, a.handled_at
+                   h.display_name AS handled_by_name, a.handled_at, a.applied_at
             FROM applications a
             JOIN users u ON u.id = a.applicant_id
             LEFT JOIN users h ON h.id = a.handled_by
@@ -44,7 +44,7 @@ public interface ApplicationRepository {
     /** 番号が合い、申請者も合う申請を読む。 */
     @Select("""
             SELECT a.id, u.display_name AS applicant_name, a.amount, a.content, a.status,
-                   h.display_name AS handled_by_name, a.handled_at
+                   h.display_name AS handled_by_name, a.handled_at, a.applied_at
             FROM applications a
             JOIN users u ON u.id = a.applicant_id
             LEFT JOIN users h ON h.id = a.handled_by
@@ -55,7 +55,7 @@ public interface ApplicationRepository {
     /** 申請中の申請のうち、指定の人の申請でないものを、番号の大きい順に読む。 */
     @Select("""
             SELECT a.id, u.display_name AS applicant_name, a.amount, a.content, a.status,
-                   h.display_name AS handled_by_name, a.handled_at
+                   h.display_name AS handled_by_name, a.handled_at, a.applied_at
             FROM applications a
             JOIN users u ON u.id = a.applicant_id
             LEFT JOIN users h ON h.id = a.handled_by
@@ -67,7 +67,7 @@ public interface ApplicationRepository {
     /** 番号が合い、申請中で、指定の人の申請でないものを読む。 */
     @Select("""
             SELECT a.id, u.display_name AS applicant_name, a.amount, a.content, a.status,
-                   h.display_name AS handled_by_name, a.handled_at
+                   h.display_name AS handled_by_name, a.handled_at, a.applied_at
             FROM applications a
             JOIN users u ON u.id = a.applicant_id
             LEFT JOIN users h ON h.id = a.handled_by

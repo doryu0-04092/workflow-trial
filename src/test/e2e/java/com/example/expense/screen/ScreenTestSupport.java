@@ -145,10 +145,16 @@ abstract class ScreenTestSupport {
         return person("人 " + TestUsers.uniqueName(), applicant, approver);
     }
 
-    /** 申請中の申請を、データベースに入れて番号を返す。 */
+    /** 申請中の申請を、データベースに入れて番号を返す。申請した日時は入れない(残っていない申請になる)。 */
     long application(Person applicant, int amount, String content) {
         return jdbc.queryForObject("INSERT INTO applications (applicant_id, amount, content, status)"
                 + " VALUES (?, ?, ?, 'PENDING') RETURNING id", Long.class, applicant.id(), amount, content);
+    }
+
+    /** 申請に、決まった申請した日時(日本時間では 2030-01-02 00:00)を入れる。 */
+    void setAppliedAt(long id) {
+        jdbc.update("UPDATE applications SET applied_at = TIMESTAMP WITH TIME ZONE '2030-01-01 15:00:00+00'"
+                + " WHERE id = ?", id);
     }
 
     /** 申請を、扱い終わった状態にする。 */

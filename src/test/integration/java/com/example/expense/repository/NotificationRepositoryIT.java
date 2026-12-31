@@ -83,7 +83,7 @@ class NotificationRepositoryIT {
 
     /** 扱った日時を指定して、承認済みの申請と、未送信の知らせを入れる。 */
     private long unsent(Instant handledAt, Instant nextSendAt) {
-        Application application = new Application(applicant, 500, "内容");
+        Application application = new Application(applicant, 500, "内容", NOW);
         applications.insert(application);
         applications.handle(application.getId(), approver, "APPROVED", handledAt);
         notifications.insert(application.getId(), nextSendAt);
@@ -136,7 +136,7 @@ class NotificationRepositoryIT {
     /** 指定した申請者の申請を指定した承認者が扱った形にして、未送信の知らせを入れ、読み出されるはずの1行を返す。 */
     private NotificationRow unsentOf(long applicantId, long approverId, int amount, String content, String result,
             Instant handledAt) {
-        Application application = new Application(applicantId, amount, content);
+        Application application = new Application(applicantId, amount, content, NOW);
         applications.insert(application);
         applications.handle(application.getId(), approverId, result, handledAt);
         notifications.insert(application.getId(), NOW);
